@@ -3392,6 +3392,24 @@ body.db-dragging-now, body.db-dragging-now * { cursor: grabbing !important; }
 .tk-back:hover { text-decoration: underline; }
 
 /* «Реэкспорт всех расшифровок» (static/js/app.js obsidianExportAll): what to write, and to complete */
+/* Settings → «Экспорт» → «Содержимое заметки»: the parts of the note by group, two columns each, and a sketch of
+   the note beside them (app/obsidian.PARTS). Every box one height, so the rows of the two columns line up */
+.mdc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px); gap: 20px; align-items: start; }
+@media (max-width: 900px) { .mdc { grid-template-columns: minmax(0, 1fr); } }
+.mdc-groups { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.mdc-group { min-width: 0; }
+.mdc-cap { font-size: var(--fs-label); font-weight: 600; color: var(--hc-dim, #8E8E93); margin-bottom: 2px; }
+.mdc-list { columns: 2; column-gap: 16px; }
+.mdc-cell { break-inside: avoid; }
+.mdc-item { display: flex; align-items: center; gap: 8px; height: 28px; cursor: pointer; font-size: var(--fs-caption); color: #F5F5F7; }
+.mdc-item input { margin: 0; accent-color: var(--accent); flex: none; width: 14px; height: 14px; }
+.mdc-item.mdc-dep { padding-left: 22px; }
+.mdc-item:has(input:disabled) { opacity: 0.45; cursor: default; }
+.mdc-preview { min-width: 0; }
+.mdc-pre { margin: 0; padding: 10px 12px; max-height: 420px; overflow: auto; border-radius: 8px; border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.08));
+  background: var(--bg); font-family: var(--font-mono); font-size: 11px; line-height: 1.5; color: var(--hc-dim, #8E8E93); white-space: pre-wrap; word-break: break-word; }
+.mdc-pre .mdc-h { color: #F5F5F7; font-weight: 600; }
+.mdc-pre .mdc-y { color: rgb(var(--accent-rgb) / 0.85); }
 .obs-rx-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: var(--fs-ui); color: #F5F5F7; }
 .obs-rx-row:hover { background: rgba(255, 255, 255, 0.06); }
 .obs-rx-row input { margin: 2px 0 0; accent-color: var(--accent); flex: none; }

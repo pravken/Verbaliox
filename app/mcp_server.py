@@ -117,7 +117,7 @@ def get_meeting(id: int, sections: Optional[List[str]] = None) -> Dict[str, Any]
         raise ValueError("No meeting with this id")
     wanted = [s for s in (sections or []) if s]
     with_text = not wanted or "transcript" in wanted
-    every = {k: "true" for k in ("obsidian_summary", "obsidian_tasks", "obsidian_chapters", "obsidian_stats", "obsidian_more")}
+    every = {k: "true" for k in obsidian.PARTS}  # every part, whatever the note in the vault holds
     note = obsidian.build_note(m, {**_settings(), **every, "obsidian_transcript": "true" if with_text else "false"})
     # every section by its marks; «analysis» holds the others, it is not one
     found = re.findall(r"<!-- verbaliox:((?!analysis:)[a-z0-9_]+):start -->\n(.*?)<!-- verbaliox:\1:end -->", note, re.S)

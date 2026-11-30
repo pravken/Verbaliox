@@ -711,6 +711,31 @@ await step('settings search finds renamed options', async () => {
   expect(Object.values(found).every(Boolean), `settings search: ${JSON.stringify(found)}`);
 });
 
+// «Содержимое заметки» (asked by the user: what the Markdown note holds): a box taken off leaves its heading out of the
+// example at once and is saved; the boxes of each group line up in two columns
+await step('note content boxes', async () => {
+  await page.evaluate(() => { openModal('settings', 'general'); selectSettingsTab('export'); });
+  await sleep(500);
+  const has = h => page.evaluate(h => document.getElementById('obs-md-preview').textContent.includes(h), h);
+  expect(await has('## Решения') && await has('## Расшифровка'), 'the example lacks the parts switched on');
+  await page.click('#set-obsidian-decisions');
+  await page.click('#set-obsidian-transcript');
+  await sleep(1200);
+  expect(!(await has('## Решения')) && !(await has('## Расшифровка')), 'the example kept the parts switched off');
+  const dep = await page.evaluate(() => document.getElementById('set-obsidian-transcript_times').disabled);
+  expect(dep, 'the timestamps box is on without the transcript');
+  const v = await page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
+  expect(v.obsidian_decisions === 'false' && v.obsidian_transcript === 'false', `not saved: ${v.obsidian_decisions}, ${v.obsidian_transcript}`);
+  const cols = await page.evaluate(() => [...document.querySelectorAll('.mdc-list')].map(l =>
+    new Set([...l.querySelectorAll('.mdc-item:not(.mdc-dep)')].map(x => Math.round(x.getBoundingClientRect().left))).size));
+  expect(cols.every(n => n <= 2), `the boxes are not in two columns: ${cols}`);
+  await page.click('#set-obsidian-decisions');
+  await page.click('#set-obsidian-transcript');
+  await sleep(1200);
+  expect(await has('## Решения'), 'the example did not come back');
+  await page.evaluate(() => closeModal('settings'));
+});
+
 // A press in a dialog's field released over the backdrop keeps the dialog (1.1)
 await step('dialog keeps a selection', async () => {
   await page.evaluate(() => { askText('Название', 'текст'); });

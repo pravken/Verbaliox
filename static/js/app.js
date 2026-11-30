@@ -1651,7 +1651,11 @@ function openRecordingsDir() {
 }
 
 // --- Obsidian settings ---
-const OBSIDIAN_TOGGLES = ['auto', 'generate', 'summary', 'tasks', 'chapters', 'transcript', 'feature_folders', 'more', 'stats'];
+// The parts of the note (app/obsidian.PARTS), each on unless turned off; Settings → «Экспорт» → «Содержимое заметки»
+const OBSIDIAN_PARTS = ['props', 'participants_line', 'contents', 'summary', 'decisions', 'tasks', 'tasks_checklist', 'promises',
+  'chapters', 'since_last', 'followup', 'synopsis', 'templates', 'answers', 'stats', 'notes', 'transcript', 'transcript_times',
+  'transcript_speakers'];
+const OBSIDIAN_TOGGLES = ['auto', 'generate', 'feature_folders', ...OBSIDIAN_PARTS];
 
 function fillObsidianSettings(s) {
   for (const k of OBSIDIAN_TOGGLES) {
@@ -1669,6 +1673,56 @@ function fillObsidianSettings(s) {
   vault.title = s.obsidian_vault || '';
   vault.dataset.path = s.obsidian_vault || '';
   updateObsidianPreview();
+  updateObsidianMdPreview();
+}
+
+// A sketch of the note as the boxes of «Содержимое заметки» make it (app/obsidian.build_note): its properties and
+// headings, for the open recording (its title, participants, the user's templates) or an example meeting.
+// A part the recording does not have is left out of the note itself; here every part switched on is shown
+function updateObsidianMdPreview() {
+  const box = document.getElementById('obs-md-preview');
+  if (!box) return;
+  const on = k => !!document.getElementById(`set-obsidian-${k}`)?.checked;
+  for (const [dep, parent] of [['tasks_checklist', 'tasks'], ['transcript_times', 'transcript'], ['transcript_speakers', 'transcript']]) {
+    const el = document.getElementById(`set-obsidian-${dep}`);
+    if (el) el.disabled = !on(parent);
+  }
+  const m = state.activeMeeting && state.activeMeeting.id ? state.activeMeeting : null;
+  const people = m ? Object.entries(m.speakers || {}).map(([k, v]) => (v && v.name) || k) : [];
+  const names = people.length ? people : t('obsMdDemoPeople').split(', ');
+  const title = (m && m.title) || t('obsExampleTitle');
+  const dt = meetingDate(m);
+  const p2 = n => String(n).padStart(2, '0');
+  const tpls = (state.summaryTemplates || []).map(x => x.name).filter(Boolean);
+  const out = [];  // [text, kind]: 'h' a heading, 'y' a property, '' the rest
+  const heads = [];
+  const sec = (head, ...body) => { heads.push(head); out.push([`## ${head}`, 'h'], ...body.map(x => [x, '']), ['', '']); };
+  if (on('props')) {
+    out.push(['---', 'y'], [`title: "${title}"`, 'y'], [`date: ${dt.getFullYear()}-${p2(dt.getMonth() + 1)}-${p2(dt.getDate())}`, 'y'],
+      ['duration: …', 'y'], ['participants: …', 'y'], ['tags: [verbaliox, meeting]', 'y'], ['sections: …', 'y'], ['---', 'y']);
+  }
+  out.push([`# ${title}`, 'h'], ['', '']);
+  if (on('participants_line') && names.length) out.push([`**${t('obsMdPeople')}:** ${names.join(', ')}`, ''], ['', '']);
+  const at = out.length;  // the contents go here, once the headings are known
+  if (on('notes')) sec(t('obsIncNotes'), '…');
+  if (on('summary')) { sec(t('obsMdSummary'), '…'); sec(t('obsMdOverview'), '…'); }
+  if (on('promises')) sec(t('obsIncPromises'), '…');
+  if (on('tasks')) sec(t('obsIncTasks'), on('tasks_checklist') ? '- [ ] …' : '- …');
+  if (on('chapters')) sec(t('obsIncChapters'), '…');
+  if (on('stats')) sec(t('obsMdPeople'), '| … |');
+  if (on('decisions')) sec(t('obsIncDecisions'), '…');
+  if (on('followup')) sec(t('obsIncFollowup'), '…');
+  if (on('synopsis')) sec(t('obsIncSynopsis'), '…');
+  if (on('since_last')) sec(t('obsIncSinceLast'), '…');
+  if (on('answers')) sec(t('obsMdAnswer'), '…');
+  if (on('templates')) for (const name of (tpls.length ? tpls : [t('obsMdDemoTpl')])) sec(name, '…');
+  if (on('transcript')) {
+    const line = (who, sec_) => (on('transcript_speakers') ? `**${who}** ` : '') + (on('transcript_times') ? `\`${sec_}\` ` : '') + '…';
+    sec(t('obsIncTranscript'), line(names[0], '00:00'), '', line(names[1] || names[0], '00:12'));
+  }
+  if (on('contents') && heads.length > 1) out.splice(at, 0, [`**${t('obsIncContents')}:** ` + heads.map(h => `[[#${h}]]`).join(' · '), ''], ['', '']);
+  out.push([`## ${t('obsMdMine')}`, 'h']);
+  box.innerHTML = out.map(([text, kind]) => kind ? `<span class="mdc-${kind}">${escapeHtml(text)}</span>` : escapeHtml(text)).join('\n');
 }
 
 function obsidianSettingsPayload() {
