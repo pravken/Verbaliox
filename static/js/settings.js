@@ -224,6 +224,7 @@ ${t('modelsFolder')}: ${data.paths.models}`;
     document.getElementById('set-auto-summary').checked = s.auto_summary !== 'false';
     document.getElementById('set-analysis-after-meetings').checked = s.analysis_after_meetings !== 'false';
     document.getElementById('set-auto-title').checked = s.auto_title !== 'false';
+    fillAnalysisLangSelect(document.getElementById('set-analysis-lang'), s.analysis_lang || 'auto');
     document.getElementById('set-summary-grounding').checked = s.summary_grounding !== 'false';
     document.getElementById('set-analysis-chain').checked = s.analysis_chain !== 'false';
     document.getElementById('set-auto-commitments').checked = s.auto_commitments !== 'false';
@@ -2670,6 +2671,7 @@ function settingsFormValues() {
     auto_summary: String(document.getElementById('set-auto-summary').checked),
     analysis_after_meetings: String(document.getElementById('set-analysis-after-meetings').checked),
     auto_title: String(document.getElementById('set-auto-title').checked),
+    analysis_lang: document.getElementById('set-analysis-lang').value || 'auto',
     summary_grounding: String(document.getElementById('set-summary-grounding').checked),
     analysis_chain: String(document.getElementById('set-analysis-chain').checked),
     auto_commitments: String(document.getElementById('set-auto-commitments').checked),
@@ -3138,6 +3140,7 @@ const SETTINGS_RESET = {
     ['set-onnx-gigaam-device', 'onnx_gigaam_device', 'value'],
     ['set-onnx-parakeet-device', 'onnx_parakeet_device', 'value'], ['set-asr-ensemble', 'asr_ensemble', 'check']],
   analysis: [['set-auto-summary', 'auto_summary', 'check'], ['set-analysis-after-meetings', 'analysis_after_meetings', 'check'], ['set-auto-title', 'auto_title', 'check'],
+    ['set-analysis-lang', 'analysis_lang', 'value'],
     ['set-summary-grounding', 'summary_grounding', 'check'], ['set-analysis-chain', 'analysis_chain', 'check'], ['set-auto-commitments', 'auto_commitments', 'check'],
     ['set-semantic', 'semantic_search', 'check'], ['set-live-tr-quality', 'live_translate_model_quality', 'value'],
     ['set-live-tr-fast', 'live_translate_model_fast', 'value']],
@@ -3157,7 +3160,7 @@ const SETTINGS_DEFAULTS = {
   queue_when: 'always', queue_cpu_max: '30', queue_gpu_max: '30', queue_from: '19:00', queue_to: '08:00',
   record_source_mode: 'both', live_whisper_model: 'auto', call_auto_record: 'false', rec_echo_cancel: 'true', teams_captions: 'false', rec_sounds: 'true', import_copy: 'false', rec_voice_filter: 'true',
   diarization_enabled: 'true', voice_profiles: 'true', vad_filter: 'true', proc_denoise: 'true', proc_loudnorm: 'true', proc_leveling: 'true', ask_import_params: 'true', clean_fillers: 'true', onnx_gpu: 'true', onnx_gigaam_device: 'auto', onnx_parakeet_device: 'auto', asr_ensemble: 'false',
-  auto_summary: 'true', analysis_after_meetings: 'true', auto_title: 'true', summary_grounding: 'true', analysis_chain: 'true', auto_commitments: 'true', semantic_search: 'false', dictionary_fuzzy: 'true', feature_suggest: 'true',
+  auto_summary: 'true', analysis_after_meetings: 'true', auto_title: 'true', analysis_lang: 'auto', summary_grounding: 'true', analysis_chain: 'true', auto_commitments: 'true', semantic_search: 'false', dictionary_fuzzy: 'true', feature_suggest: 'true',
   live_translate_model_quality: '', live_translate_model_fast: '',
   work_day_start: '09:00', work_day_end: '18:00', meet_auto_all: 'false', meet_ask_inperson: 'true',  // as the controls show them
   holiday_country: '', holiday_subdiv: '', meet_notify: 'true', meet_notify_before: '300', worktime_track: 'true', apps_track: 'false', work_remind_hours: '8',

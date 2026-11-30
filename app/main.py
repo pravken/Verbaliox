@@ -546,7 +546,10 @@ def api_get_meeting(meeting_id: int) -> Dict[str, Any]:
     path = m.get("media_path") or ""
     # The file was moved or its disk is not there: the page offers «Указать файл…»
     missing = bool(path) and not m.get("media_removed") and m.get("status") != "mixing" and not Path(path).is_file()
-    return {**m, "media_missing": missing}
+    from app.analysis_lang import resolve as analysis_lang
+
+    # the language the next analysis is made in: the «Язык» chip of «Анализ» shows it until an overview is made
+    return {**m, "media_missing": missing, "analysis_lang_next": analysis_lang(m)}
 
 
 def _recordings_dir() -> Path:

@@ -741,8 +741,18 @@
         </div>
 
         <!-- What runs by itself after a transcription -->
-        <div class="settings-card" data-sx-keys="обзор overview summary протокол minutes задачи tasks обещания не мешать на встречах по шагам пересказ названия">
+        <div class="settings-card" data-sx-keys="обзор overview summary протокол minutes задачи tasks обещания не мешать на встречах по шагам пересказ названия язык language">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="afterTitle">После расшифровки</h4></div>
+          <!-- the language of the analysis (app/analysis_lang.py): its languages are added by static/js/settings.js -->
+          <div class="sx-row">
+            <span class="sx-row-text"><label for="set-analysis-lang" class="sx-row-label" data-i18n="analysisLangLabel">Язык анализа</label>
+              <span class="sx-row-cap" data-i18n="analysisLangHint">Обзор, задачи, темы и название записи. У записи можно выбрать свой язык во вкладке «Анализ»</span></span>
+            <div class="sx-row-ctl">
+              <select id="set-analysis-lang" class="sx-select sx-narrow">
+                <option value="auto" data-i18n="recAnLangAuto">Как в записи</option>
+              </select>
+            </div>
+          </div>
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="autoSummaryToggle">Создавать обзор</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-auto-summary" checked />

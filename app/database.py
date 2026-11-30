@@ -253,6 +253,7 @@ def init_db() -> None:
             "asr_ensemble": "false",  # the precise mode for new recordings (several models + merging)
             "asr_ensemble_models": "",  # its models, comma separated; "" = the most accurate installed ones
             "auto_chapters": "true",  # the topics above the timeline, after the automatic summary (> 10 min)
+            "analysis_lang": "auto",  # the language of the analysis: "auto" as in the recording, or one (app/analysis_lang.py)
             "delete_media_after": "false",  # the sound deleted once a recording is transcribed (privacy)
             "media_retention_days": "0",  # the sound of older recordings deleted; 0: kept
             "update_auto": "true",  # download updates by themselves, install on exit (app/updater.py)
@@ -504,6 +505,10 @@ _MEETING_EXTRA_COLUMNS = {
     "return_status": "TEXT DEFAULT ''",
     # When a backup's restore put the sound back (app/backup.py): the retention counts its days from then too
     "media_restored_at": "TEXT DEFAULT ''",
+    # The language of the analysis chosen for this recording ('' — the setting decides, app/analysis_lang.py),
+    # and the one its overview was made in ('' — none made since this was kept)
+    "analysis_lang": "TEXT DEFAULT ''",
+    "summary_lang": "TEXT DEFAULT ''",
 }
 
 _HAS_TRANSCRIPT = "(COALESCE({row}.segments_json, '') NOT IN ('', '[]'))"  # recordings stored before the segments table
@@ -1374,12 +1379,23 @@ def save_summary_templates(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return clean
 
 
-def merge_summaries(meeting_id: int, updates: Dict[str, Any], remove: tuple = ()) -> Dict[str, Any]:
+def merge_summaries(meeting_id: int, updates: Dict[str, Any], remove: tuple = (),
+                    lang: Optional[str] = None) -> Dict[str, Any]:
     """Sets some summaries of a recording, keeping the others: two analyses running at once (each
     takes minutes) must not overwrite each other's result. The names of the speakers in the new texts are
-    kept as references to them (app/speaker_refs). Returns all summaries, with the speakers' names."""
+    kept as references to them (app/speaker_refs). Returns all summaries, with the speakers' names.
+    A new overview keeps the language it was made in (lang; by default the one app/analysis_lang.py gives
+    the recording now, as its makers asked for it): the «Язык» chip of «Анализ» shows it."""
     from app.speaker_refs import mark_summaries, resolve
 
+    made_in = None
+    if updates.get("protocol"):
+        try:
+            from app import analysis_lang
+
+            made_in = lang or analysis_lang.for_meeting(meeting_id)
+        except Exception:
+            traceback.print_exc()
     with _db_lock:
         conn = get_connection()
         row = conn.execute("SELECT summaries_json, speakers_json FROM meetings WHERE id = ?", (meeting_id,)).fetchone()
@@ -1393,6 +1409,8 @@ def merge_summaries(meeting_id: int, updates: Dict[str, Any], remove: tuple = ()
             current.pop(k, None)
         conn.execute("UPDATE meetings SET summaries_json = ? WHERE id = ?",
                      (json.dumps(current, ensure_ascii=False), meeting_id))
+        if made_in:
+            conn.execute("UPDATE meetings SET summary_lang = ? WHERE id = ?", (made_in, meeting_id))
         conn.commit()
         conn.close()
     return resolve(current, speakers)
@@ -1509,7 +1527,7 @@ def restore_segments_backup(meeting_id: int) -> bool:
 def update_meeting_fields(meeting_id: int, **fields: Any) -> None:
     allowed = {"title", "model_name", "language", "language_choice", "num_speakers_hint", "folder_id", "title_is_default", "obsidian_path", "obsidian_hash", "user_notes", "mfu",
                "transcript_verified", "audio_path", "transcript_made_with",
-               "series_id", "calendar_json"}
+               "series_id", "calendar_json", "analysis_lang"}
     items = [(k, v) for k, v in fields.items() if k in allowed]
     if not items:
         return
@@ -1822,6 +1840,18 @@ def speaker_seconds(meeting_ids: Iterable[int]) -> Dict[int, Dict[str, float]]:
                     _speaker_seconds_cache[mid] = dict(out[mid])
         time.sleep(0.002)  # the lock is not handed over by itself: a thread waiting for it gets it now
     return {**out, **cached}
+
+
+def meeting_langs(meeting_id: int) -> Dict[str, Any]:
+    """The languages of a recording without its transcript: the one heard, the analysis' choice, the overview's."""
+    with _db_lock:
+        conn = get_connection()
+        try:
+            row = conn.execute("SELECT language, analysis_lang, summary_lang FROM meetings WHERE id = ?",
+                               (meeting_id,)).fetchone()
+        finally:
+            conn.close()
+    return dict(row) if row else {}
 
 
 def get_meeting(meeting_id: int) -> Optional[Dict[str, Any]]:

@@ -3088,6 +3088,54 @@ await step('name chip in the analysis', async () => {
   expect(/готовит Олег/.test(back), 'the name did not come back');
 });
 
+// The language of the analysis (found by the user: an English recording got its overview in English after the
+// transcription and in Russian when made again from the page): the «Язык» chip of «Анализ» shows the overview's
+// language, and choosing another one makes the overview again in it (the request names it; app/analysis_lang.py)
+await step('analysis language chip', async () => {
+  await page.evaluate(() => { switchAppView('library'); openMeeting(1); });
+  await until(() => state.activeMeeting && state.activeMeeting.id === 1 && (state.activeMeeting.segments || []).length > 0, 'the recording did not open', 8000);
+  await page.evaluate(() => { switchWorkspaceTab('summary'); selectSummaryTab('protocol'); });
+  await until(() => !!document.getElementById('an-lang-chip'), 'no language chip');
+  const shown = await page.textContent('#an-lang-chip');
+  expect(/Русский/.test(shown), `the chip: ${shown}`);
+  const en = await page.evaluate(() => langName('en'));  // the name in the interface's language
+  const sums = await page.evaluate(() => state.activeMeeting.summaries);
+  const sent = [];
+  const route = '**/api/meetings/1/summary';
+  await page.route(route, r => {
+    const b = r.request().postDataJSON();
+    sent.push(b);
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ key: 'protocol', summary: sums.protocol, summaries: sums,
+      lang: b.lang, analysis_lang: b.lang, analysis_lang_next: b.lang, summary_lang: b.lang }) });
+  });
+  await page.evaluate(() => { window.__aiAvailable = aiAvailable; window.aiAvailable = () => true; });  // no Ollama here
+  try {
+    await page.click('#an-lang-chip');
+    await until(() => !!document.querySelector('#text-menu'), 'the list of languages did not open');
+    const items = await page.$$eval('#text-menu button', els => els.map(e => e.textContent.trim()));
+    expect(items[0] === 'По умолчанию · Русский' && items.includes(en) && items.includes('Русский'), `the list: ${items.join(' | ')}`);
+    await page.locator('#text-menu button', { hasText: new RegExp(`^${en}$`) }).click();
+    for (let i = 0; i < 50 && !sent.length; i++) await sleep(100);
+    expect(sent.length === 1 && sent[0].lang === 'en' && sent[0].template === 'protocol', `the request: ${JSON.stringify(sent)}`);
+    await until(x => (document.getElementById('an-lang-chip')?.textContent || '').includes(x), 'the chip does not show English', 5000, en);
+    const kept = await page.evaluate(() => fetch('/api/meetings/1').then(r => r.json()).then(m => m.analysis_lang));
+    expect(kept === 'en', `the recording's choice: ${kept}`);
+    // the list again: the choice lit, the overview's language marked
+    await page.click('#an-lang-chip');
+    await until(() => !!document.querySelector('#text-menu'), 'the list did not open again');
+    const marked = await page.$$eval('#text-menu button.tm-on', els => els.map(e => e.textContent.trim()));
+    expect(marked.length === 1 && marked[0] === `${en}текущий обзор`, `the list after the choice: ${marked.join(' | ')}`);
+    await page.evaluate(() => closeTextMenu());
+  } finally {
+    await page.unroute(route);
+    await page.evaluate(async () => {
+      window.aiAvailable = window.__aiAvailable;
+      await fetch('/api/meetings/1/analysis-lang', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang: '' }) });
+      Object.assign(state.activeMeeting, { analysis_lang: '', summary_lang: 'ru' });
+    });
+  }
+});
+
 // The names in a brief: the speakers of the recordings it cites are buttons; «Это другой человек…» renames the
 // speaker there and in the answer's text
 await step('name chip in a brief', async () => {

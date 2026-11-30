@@ -2759,10 +2759,61 @@ function recAnalysisBar() {
       <button class="an-chip" data-click="recTemplateMenu" data-click-args='[{"$": "el"}]' aria-haspopup="menu" title="${escapeHtml(t('recTemplateTip'))}">${escapeHtml(t('sumProtocol'))}${VX_CARET}</button>
       <span class="an-sumbar-k">${escapeHtml(t('recModel'))}</span>
       <button class="an-chip${opt && opt.dataset.off === '1' ? ' an-model-off' : ''}" data-click="openAnalysisMenu" data-click-args='["model", {"$": "el"}]' aria-haspopup="menu" title="${escapeHtml(t('anModelTip'))}">${escapeHtml(opt ? opt.textContent : '—')}${VX_CARET}</button>
+      <span class="an-sumbar-k">${escapeHtml(t('recAnLang'))}</span>
+      <button class="an-chip" id="an-lang-chip" data-click="recAnalysisLangMenu" data-click-args='[{"$": "el"}]' aria-haspopup="menu" title="${escapeHtml(t('recAnLangTip'))}">${escapeHtml(langName(anLangShown()))}${VX_CARET}</button>
       <span class="flex-1"></span>
       <button class="an-btn" data-click="openAnalysisMenu" data-click-args='["cfg", {"$": "el"}]' title="${escapeHtml(t('anCfgTip'))}">${escapeHtml(t('anCfg'))}</button>
       <button class="an-btn" data-click="generateSummaryForActiveTab" ${busy ? 'disabled' : ''} ${ai ? '' : 'aria-disabled="true"'} title="${escapeHtml(ai ? t('tipGenerateSummary') : t('anNeedModel'))}">${AI_MARK} ${escapeHtml(busy ? t('anMaking') : t('recRegenAnalysis'))}</button>
     </div>`;
+}
+
+// The languages an analysis can be asked in: the ones the prompts name (app/ollama_client._LANG_PHRASES;
+// tests/test_analysis_lang.py keeps the two lists the same)
+const ANALYSIS_LANGS = ['ru', 'en', 'uk', 'be', 'kk', 'de', 'fr', 'es', 'it', 'pt', 'zh', 'ja'];
+
+// The list of the setting «Язык анализа»: «Как в записи», then the languages by name
+function fillAnalysisLangSelect(sel, value) {
+  if (!sel) return;
+  sel.innerHTML = `<option value="auto">${escapeHtml(t('recAnLangAuto'))}</option>`
+    + ANALYSIS_LANGS.map(c => `<option value="${c}">${escapeHtml(langName(c))}</option>`).join('');
+  sel.value = ANALYSIS_LANGS.includes(value) ? value : 'auto';
+}
+
+// The language the «Язык» chip shows: the overview's when one is made (app/analysis_lang.py keeps it), else the
+// one the next analysis is made in
+function anLangShown() {
+  const m = state.activeMeeting || {};
+  if (anHasContent('protocol') && m.summary_lang) return m.summary_lang;
+  return m.analysis_lang || m.analysis_lang_next || 'ru';
+}
+
+// The languages, the overview's marked; a language other than the overview's makes the overview again in it.
+// «Как в записи» gives the choice back to the setting «Язык анализа»
+function recAnalysisLangMenu(el) {
+  const m = state.activeMeeting;
+  if (!m) return;
+  const r = el.getBoundingClientRect();
+  const has = anHasContent('protocol');
+  const made = has ? (m.summary_lang || '') : '';  // '' — an overview made before its language was kept
+  const before = m.analysis_lang || '';
+  const pick = async (code) => {
+    const res = await fetch(`/api/meetings/${m.id}/analysis-lang`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang: code }) });
+    const data = await readJson(res);
+    if (!res.ok) { showError(serverText(data.detail)); return; }
+    Object.assign(m, { analysis_lang: data.analysis_lang, analysis_lang_next: data.analysis_lang_next });
+    if (state.activeMeeting !== m) return;
+    // the overview in another language is made again (the busy section shows in the meantime; one of an unknown
+    // language: when the choice changed); none made: the chip shows the language the analysis will be made in
+    const other = made ? data.analysis_lang_next !== made : (data.analysis_lang || '') !== before;
+    if (has && other && aiAvailable() && !anIsBusy('protocol')) createAnalysisSection('protocol');
+    else renderSummaryPanel();
+  };
+  // «По умолчанию · English»: the language the setting gives it now (as in the recording, or a fixed one)
+  const auto = m.analysis_lang ? '' : (m.analysis_lang_next || '');
+  const items = [{ label: `${t('recAnLangDefault')}${auto ? ` · ${langName(auto)}` : ''}`, on: !m.analysis_lang, run: () => pick('') },
+    { sep: true },
+    ...ANALYSIS_LANGS.map(c => ({ label: langName(c), on: m.analysis_lang === c, key: c === made ? t('recAnLangMade') : '', run: () => pick(c) }))];
+  setTimeout(() => openTextMenuAt(items, r.left, r.bottom + 6, { maxHeight: 420 }), 0);
 }
 
 // «Шаблон ▾»: the overview and the user's own templates (each opens its section), the editor of the templates
