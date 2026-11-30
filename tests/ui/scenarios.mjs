@@ -3253,9 +3253,10 @@ await step('name chip in the analysis', async () => {
   expect(/готовит Олег/.test(back), 'the name did not come back');
 });
 
-// The language of the analysis (found by the user: an English recording got its overview in English after the
-// transcription and in Russian when made again from the page): the «Язык» chip of «Анализ» shows the overview's
-// language, and choosing another one makes the overview again in it (the request names it; app/analysis_lang.py)
+// The language of the analysis (found by the user: an English recording got its summary in English after the
+// transcription and in Russian when made again from the page): the «Язык» chip of «Анализ» shows the summary's
+// language. Choosing another one keeps it for the recording and lights «Пересоздать на английском» without making
+// anything (asked by the user); that button makes the summary in it (the request names it; app/analysis_lang.py)
 await step('analysis language chip', async () => {
   await page.evaluate(() => { switchAppView('library'); openMeeting(1); });
   await until(() => state.activeMeeting && state.activeMeeting.id === 1 && (state.activeMeeting.segments || []).length > 0, 'the recording did not open', 8000);
@@ -3280,17 +3281,27 @@ await step('analysis language chip', async () => {
     const items = await page.$$eval('#text-menu button', els => els.map(e => e.textContent.trim()));
     expect(items[0] === 'По умолчанию · Русский' && items.includes(en) && items.includes('Русский'), `the list: ${items.join(' | ')}`);
     await page.locator('#text-menu button', { hasText: new RegExp(`^${en}$`) }).click();
-    for (let i = 0; i < 50 && !sent.length; i++) await sleep(100);
-    expect(sent.length === 1 && sent[0].lang === 'en' && sent[0].template === 'protocol', `the request: ${JSON.stringify(sent)}`);
     await until(x => (document.getElementById('an-lang-chip')?.textContent || '').includes(x), 'the chip does not show English', 5000, en);
+    await sleep(800);
+    expect(!sent.length, `the choice made the summary by itself: ${JSON.stringify(sent)}`);
     const kept = await page.evaluate(() => fetch('/api/meetings/1').then(r => r.json()).then(m => m.analysis_lang));
     expect(kept === 'en', `the recording's choice: ${kept}`);
-    // the list again: the choice lit, the overview's language marked
+    const btn = () => page.evaluate(() => { const b = document.getElementById('an-regen-btn'); return { text: b.textContent.trim(), lit: b.classList.contains('an-btn-primary') }; });
+    let b = await btn();
+    expect(b.lit && b.text.endsWith('Пересоздать на английском'), `the button after the choice: ${JSON.stringify(b)}`);
+    // the list again: the choice lit, the summary's language marked
     await page.click('#an-lang-chip');
     await until(() => !!document.querySelector('#text-menu'), 'the list did not open again');
     const marked = await page.$$eval('#text-menu button.tm-on', els => els.map(e => e.textContent.trim()));
-    expect(marked.length === 1 && marked[0] === `${en}текущие итоги`, `the list after the choice: ${marked.join(' | ')}`);
+    expect(marked.length === 1 && marked[0] === en, `the list after the choice: ${marked.join(' | ')}`);
     await page.evaluate(() => closeTextMenu());
+    // the button makes it, in the language chosen
+    await page.click('#an-regen-btn');
+    for (let i = 0; i < 50 && !sent.length; i++) await sleep(100);
+    expect(sent.length === 1 && sent[0].lang === 'en' && sent[0].template === 'protocol', `the request: ${JSON.stringify(sent)}`);
+    await until(() => !document.getElementById('an-regen-btn')?.classList.contains('an-btn-primary'), 'the button stayed lit after the summary was made', 5000);
+    b = await btn();
+    expect(b.text.endsWith('Пересоздать анализ'), `the button after the summary: ${JSON.stringify(b)}`);
   } finally {
     await page.unroute(route);
     await page.evaluate(async () => {
