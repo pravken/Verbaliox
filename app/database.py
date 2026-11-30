@@ -504,6 +504,10 @@ _MEETING_EXTRA_COLUMNS = {
     "return_status": "TEXT DEFAULT ''",
     # When a backup's restore put the sound back (app/backup.py): the retention counts its days from then too
     "media_restored_at": "TEXT DEFAULT ''",
+    # «Кто был на встрече»: the names the user listed for the recording, typed while it is recognized too (its
+    # voices are split only at the end): the voices left unnamed are matched to them after. '' — never set
+    # (the calendar's invitees stand for it, app/people.meeting_attendees), '[]' — emptied by the user
+    "attendees_json": "TEXT DEFAULT ''",
 }
 
 _HAS_TRANSCRIPT = "(COALESCE({row}.segments_json, '') NOT IN ('', '[]'))"  # recordings stored before the segments table
@@ -1509,7 +1513,7 @@ def restore_segments_backup(meeting_id: int) -> bool:
 def update_meeting_fields(meeting_id: int, **fields: Any) -> None:
     allowed = {"title", "model_name", "language", "language_choice", "num_speakers_hint", "folder_id", "title_is_default", "obsidian_path", "obsidian_hash", "user_notes", "mfu",
                "transcript_verified", "audio_path", "transcript_made_with",
-               "series_id", "calendar_json"}
+               "series_id", "calendar_json", "attendees_json"}
     items = [(k, v) for k, v in fields.items() if k in allowed]
     if not items:
         return
@@ -2368,6 +2372,8 @@ def _deserialize_meeting(d: Dict[str, Any], conn: sqlite3.Connection) -> Dict[st
     d["processing"] = effective_processing(_loads_dict(d.pop("processing_json", None)))
     d["merged_models"] = _loads_list(d.pop("merged_models_json", None)) if d.get("transcript_model") == "merged" else []
     d["speaker_marks"] = _loads_list(d.pop("speaker_marks_json", None))
+    raw_attendees = d.pop("attendees_json", "")
+    d["attendees"] = [a for a in _loads_list(raw_attendees) if isinstance(a, str)] if raw_attendees else None
     from app import app_status
 
     d["asr_now"] = app_status.asr_model(d["id"])  # the model recognizing it right now, if any
