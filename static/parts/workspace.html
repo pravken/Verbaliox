@@ -772,6 +772,15 @@
           </div>
         </div>
 
+        <!-- Voices left without a name while names of «Кто был на встрече» are free (people.js spRenderVoicesHint):
+             one line, «Сопоставить» opens «Участники» at «Сопоставить голоса» -->
+        <div id="tx-voices-hint" class="hidden border-b apple-border bg-apple-bg/95 px-6 py-1.5 shrink-0">
+          <div class="max-w-3xl mx-auto flex items-center gap-2 min-w-0">
+            <span id="tx-voices-text" class="tx-hint-t"></span>
+            <button id="tx-voices-match" class="chapter-all" data-click="spOpenVoiceMatch" data-i18n="txVoicesMatch">Сопоставить</button>
+          </div>
+        </div>
+
         <!-- Chapters (from the "Chapters" analysis): a clickable table of contents above the text -->
         <div id="chapters-bar" class="hidden border-b apple-border bg-apple-bg/95 px-6 py-1.5 shrink-0">
           <div class="max-w-3xl mx-auto flex items-center gap-2 min-w-0">

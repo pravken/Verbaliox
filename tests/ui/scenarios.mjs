@@ -4069,6 +4069,14 @@ await step('names listed while recognized, voices matched after', async () => {
     busy = false;
     await page.evaluate(mid => selectMeeting(mid, false), id);
     await until(() => document.querySelectorAll('#sp-attendees .sp-match-row').length === 3, 'no «Сопоставить голоса» for three voices');
+    // «Расшифровка» says so in one line; «Сопоставить» leads to the matching
+    await page.evaluate(() => openRecordTab('transcript'));
+    await until(() => !document.getElementById('tx-voices-hint').classList.contains('hidden'), 'no line about the voices on «Расшифровка»');
+    const line = (await page.textContent('#tx-voices-text')).trim();
+    expect(line === '3 голоса без имени', `the line: ${line}`);
+    await page.click('#tx-voices-match');
+    await until(() => state.activeWorkspaceTab === 'speakers' && document.querySelectorAll('#sp-attendees .sp-match-row').length === 3
+      && document.getElementById('sp-attendees').getBoundingClientRect().top < innerHeight, '«Сопоставить» did not open «Сопоставить голоса»');
     const boxes = await page.evaluate(() => [...document.querySelectorAll('#sp-attendees .sp-match-row')].map(row => {
       const x = sel => Math.round(row.querySelector(sel).getBoundingClientRect().left);
       return { play: x('.sp-match-play'), chips: x('.sp-guests'), names: row.querySelectorAll('.sp-guests .sp-chip:not(.sp-chip-other)').length };
@@ -4083,6 +4091,7 @@ await step('names listed while recognized, voices matched after', async () => {
     expect(await page.evaluate(() => document.querySelectorAll('#sp-attendees .sp-match-row').length === 1), 'the last voice was not asked');
     await page.click('#sp-attendees .sp-match-row[data-spk="SPEAKER_02"] .sp-chip:text-is("Дана Ким")');
     await until(() => document.getElementById('sp-attendees').classList.contains('hidden'), '«Сопоставить голоса» stayed with every voice named');
+    expect(await page.evaluate(() => document.getElementById('tx-voices-hint').classList.contains('hidden')), 'the line about the voices stayed with every voice named');
     expect(JSON.stringify(patched) === JSON.stringify([['SPEAKER_00', 'Вера Лосева'], ['SPEAKER_01', 'Глеб Орлов'], ['SPEAKER_02', 'Дана Ким']]),
       `the renames sent: ${JSON.stringify(patched)}`);
   } finally {

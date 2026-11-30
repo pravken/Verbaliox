@@ -57,6 +57,7 @@ function spMatchState(m, ctx) {
 }
 
 function spRenderAttendees(m, ctx) {
+  spRenderVoicesHint(m, ctx);
   const box = document.getElementById('sp-attendees');
   if (!box) return null;
   const match = spMatchState(m, ctx);
@@ -107,6 +108,22 @@ function spRenderAttendees(m, ctx) {
   box.dataset.mode = mode;
   box.dataset.mid = String(m.id);
   return mode;
+}
+
+// «Расшифровка» of a finished recording: «2 голоса без имени — Сопоставить» while names of «Кто был на встрече» are
+// free (asked by the user: the matching was found only on «Участники»)
+function spRenderVoicesHint(m, ctx) {
+  const bar = document.getElementById('tx-voices-hint');
+  if (!bar) return;
+  const match = m && m.status === 'completed' && m === state.activeMeeting ? spMatchState(m, ctx) : null;
+  bar.classList.toggle('hidden', !match);
+  if (match) document.getElementById('tx-voices-text').textContent = plural(match.unnamed.length, t('txVoicesUnnamedForms'));
+}
+
+// «Сопоставить» of that line: «Участники», at «Сопоставить голоса»
+function spOpenVoiceMatch() {
+  openRecordTab('speakers');
+  requestAnimationFrame(() => document.getElementById('sp-attendees')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
 }
 
 function spAttKey(ev) {
