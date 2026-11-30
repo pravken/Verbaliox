@@ -388,7 +388,7 @@
             </div>
           </div>
           <div class="sx-row">
-            <span class="sx-row-text"><label for="set-teams-captions" class="sx-row-label" data-i18n="teamsToggle">Субтитры и участники из Teams</label>
+            <span class="sx-row-text"><label for="set-teams-captions" class="sx-row-label" data-i18n="teamsToggle">Субтитры и говорящие из Teams</label>
               <span class="sx-row-cap" data-i18n="teamsHint">Имена говорящих и текст субтитров Teams попадают в запись. Нужны включённые субтитры Teams</span>
               <span class="flex flex-wrap gap-x-4 mt-0.5 text-[11.5px]">
                 <button type="button" class="vs-link text-apple-blue hover:underline" data-click="showTeamsHelp" data-i18n="teamsHelpLink">Как включить субтитры в Teams</button>
@@ -538,15 +538,15 @@
 
         <!-- The speakers: separation by voice, Nemotron 3 (app/nemotron_diar.py, downloaded on request, ECAPA
              otherwise) and the voices remembered (voice profiles) -->
-        <div class="settings-card" data-sx-keys="обработка диаризация diarization Nemotron точное разделение голоса voices участники speakers">
-          <div class="sx-head"><h4 class="sx-card-title" data-i18n="processingTitle">Участники</h4></div>
+        <div class="settings-card" data-sx-keys="обработка диаризация diarization Nemotron точное разделение по говорящим голоса voices участники speakers">
+          <div class="sx-head"><h4 class="sx-card-title" data-i18n="processingTitle">Разделение по говорящим</h4></div>
           <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="diarizationToggle">Разделение участников по голосам</span></span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="diarizationToggle">Разделять говорящих по голосам</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-diarization" checked data-change="syncVoiceProfilesToggle" />
           </label>
           <div id="nemotron-box" class="sx-row sx-dep">
             <span class="sx-row-text"><label for="set-nemotron" class="sx-row-label" data-i18n="nemotronToggle">Улучшенное разделение по голосам (Nemotron 3)</label>
-              <span class="sx-row-cap" data-i18n="nemotronHint">Ошибается в участниках втрое реже. До 8 участников. Загружается отдельно</span>
+              <span class="sx-row-cap" data-i18n="nemotronHint">Ошибается в говорящих втрое реже. До 8 говорящих. Загружается отдельно</span>
               <span class="sx-row-cap"><span id="nemotron-status"></span></span></span>
             <div class="sx-row-ctl">
               <button data-click="installNemotron" id="nemotron-install" class="hidden ui-btn ui-btn-subtle" data-i18n="nemotronInstall">Скачать</button>
@@ -555,8 +555,8 @@
             </div>
           </div>
           <div id="voice-profiles-box" class="sx-row sx-dep">
-            <span class="sx-row-text"><label for="set-voice-profiles" class="sx-row-label" data-i18n="voiceProfilesToggle">Запоминать голоса участников</label>
-              <span class="sx-row-cap" data-i18n="voiceProfilesHint">Названный участник узнаётся в новых записях. Голоса хранятся только на этом ПК</span></span>
+            <span class="sx-row-text"><label for="set-voice-profiles" class="sx-row-label" data-i18n="voiceProfilesToggle">Запоминать голоса говорящих</label>
+              <span class="sx-row-cap" data-i18n="voiceProfilesHint">Названный говорящий узнаётся в новых записях. Голоса хранятся только на этом ПК</span></span>
             <div class="sx-row-ctl">
               <button data-click="applyVoiceProfilesToLibrary" class="ui-btn ui-btn-subtle" data-i18n="voiceApplyAll">Найти в старых записях</button>
               <input type="checkbox" role="switch" class="vs-switch" id="set-voice-profiles" checked />
