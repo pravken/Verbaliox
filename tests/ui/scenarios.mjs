@@ -1095,11 +1095,14 @@ await step('today open a day', async () => {
   await until(k => { const el = document.querySelector(`#td-cal .cal-col[data-daykey="${k}"]`);
     return !!el && getComputedStyle(el).cursor === 'pointer'; }, 'no hand over the day', 5000, key);
   // the week may be drawn once more meanwhile: the column of that drawing is measured
-  let box = null;
-  for (let i = 0; i < 30 && !box; i++) { box = await col.boundingBox().catch(() => null); if (!box) await sleep(100); }
-  expect(!!box, 'the column of the day is gone');
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 12);
-  await sleep(900);
+  // (a click on a drawing replaced right under it is lost: measured and clicked again, at most three times)
+  for (let attempt = 0; attempt < 3 && !(await page.isVisible('#td-day')); attempt++) {
+    let box = null;
+    for (let i = 0; i < 30 && !box; i++) { box = await col.boundingBox().catch(() => null); if (!box) await sleep(100); }
+    expect(!!box, 'the column of the day is gone');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 12);
+    await sleep(900);
+  }
   expect(await page.isVisible('#td-day') && !(await page.isVisible('#td-cal')), 'the click on a day did not open «День»');
   const shown = await page.evaluate(() => ({ title: document.getElementById('td-title').textContent, card: document.getElementById('hm-mt-title').textContent,
     view: hmViewDate() && calKey(hmViewDate()), meetings: [...document.querySelectorAll('#hm-timeline .hm-mt')].map(x => x.textContent),
@@ -2617,11 +2620,13 @@ await step('today counts the time in meetings', async () => {
     const keepEv = home.events; home.events = [];
     const min = Math.round(tdMeetingMinutesToday());
     state.meetings = keep; home.events = keepEv;
+    // today's day view, whatever an earlier step left (another day, the week)
+    TD.cal.anchor = null; dbSave({ span: 'day' });
     switchAppView('home'); renderHomeNow();
-    return [min, [...document.querySelectorAll('.td-pill')].some(x => /на встречах/.test(x.textContent))];
+    return [min];
   });
   expect(Math.abs(r[0] - 50) <= 1, `the minutes in meetings: ${r[0]} (50 expected: 40 overlapping, 10 of the running one)`);
-  expect(r[1], 'no «на встречах» in the head of «Сегодня»');
+  await until(() => [...document.querySelectorAll('.td-pill')].some(x => /на встречах/.test(x.textContent)), 'no «на встречах» in the head of «Сегодня»');
 });
 
 // «Очередь» as the island of the top strip and the load of the status bar: each opens its window next to it, Escape
