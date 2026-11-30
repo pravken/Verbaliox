@@ -466,6 +466,9 @@ _MEETING_EXTRA_COLUMNS = {
     "source": "TEXT DEFAULT 'import'",  # 'recording' (made in the app), 'import' (copied in), 'local' (used in place)
     "owns_media": "INTEGER DEFAULT 0",  # 1: the media file was created by the app and is deleted with the recording
     "recorded_at": "TEXT DEFAULT ''",  # when the meeting took place (file date for imports)
+    # where recorded_at came from: 'meta' (the file's metadata), 'file' (its modification date), 'recording'
+    # (made in the program), 'link' (the site's date), 'added' (none: the date added); '' — not known yet (app/media_date.py)
+    "recorded_from": "TEXT DEFAULT ''",
     "title_is_default": "INTEGER DEFAULT 0",  # 1: the title came from a file name and may be replaced
     "obsidian_path": "TEXT DEFAULT ''",
     "obsidian_hash": "TEXT DEFAULT ''",  # sha256 of the part of the note Verbaliox wrote last
@@ -910,8 +913,11 @@ def create_meeting(
     recorded_at: str = "",
     title_is_default: bool = False,
     has_video: Optional[bool] = None,
+    recorded_from: str = "",
 ) -> Dict[str, Any]:
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    if not recorded_from:  # made in the program: its start; otherwise without a date: the day it is added
+        recorded_from = "recording" if source in ("recording", "dictation") else ("" if recorded_at else "added")
     with _db_lock:
         conn = get_connection()
         cur = conn.cursor()
@@ -925,12 +931,12 @@ def create_meeting(
             INSERT INTO meetings (
                 title, filename, media_path, status, progress, stage_text,
                 language, model_name, num_speakers_hint, created_at,
-                folder_id, source, owns_media, recorded_at, title_is_default, has_video, media_size
-            ) VALUES (?, ?, ?, 'queued', 0, 'В очереди на обработку...', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                folder_id, source, owns_media, recorded_at, title_is_default, has_video, media_size, recorded_from
+            ) VALUES (?, ?, ?, 'queued', 0, 'В очереди на обработку...', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (title, filename, media_path, language, model_name, num_speakers_hint, now,
              folder_id, source, 1 if owns_media else 0, recorded_at or now, 1 if title_is_default else 0,
-             None if has_video is None else int(bool(has_video)), _file_size(media_path)),
+             None if has_video is None else int(bool(has_video)), _file_size(media_path), recorded_from),
         )
         meeting_id = cur.lastrowid
         conn.commit()
@@ -1849,7 +1855,7 @@ def get_meeting(meeting_id: int) -> Optional[Dict[str, Any]]:
 
 _LIST_COLUMNS = """id, title, filename, media_path, duration, status, progress, stage_text,
     error_message, language, model_name, num_speakers_hint,
-    speakers_json, created_at, completed_at, folder_id, source, recorded_at, has_video, media_size, series_id,
+    speakers_json, created_at, completed_at, folder_id, source, recorded_at, recorded_from, has_video, media_size, series_id,
     transcript_verified, transcript_model,
     obsidian_path, exports_json,
     has_transcript, has_summary,

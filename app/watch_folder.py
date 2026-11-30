@@ -170,12 +170,15 @@ def scan_once(add: Callable[[Path], None], now: Optional[float] = None) -> int:
 def _add_file(p: Path) -> None:
     from app.main import _file_time, create_meeting, enqueue_meeting_job
 
+    from app import media_date
+
     settings = get_all_settings()
+    recorded_at, recorded_from = media_date.recorded_time(p, _file_time(p))
     m = create_meeting(
         title=p.stem, filename=p.name, media_path=str(p.resolve()),
         language=settings.get("language", "auto"), model_name=speech_route.default_choice(settings),
         num_speakers_hint=as_int(settings.get("num_speakers"), 0), source="local",
-        recorded_at=_file_time(p), title_is_default=True,
+        recorded_at=recorded_at, recorded_from=recorded_from, title_is_default=True,
     )
     enqueue_meeting_job(m["id"])
     print(f"[watch] imported {p}", flush=True)

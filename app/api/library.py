@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from app import __version__
-from app import speech_route
+from app import media_date, speech_route
 from app.paths import UPLOADS_DIR
 from app.settings_schema import as_int
 from app.database import create_meeting, delete_meeting, edit_meeting, get_all_settings, get_meeting, list_meetings, update_meeting_fields, update_meeting_progress, update_settings
@@ -366,13 +366,17 @@ async def api_upload_meetings(
             dest_path.unlink(missing_ok=True)  # no half file left behind
             raise HTTPException(status_code=507, detail=f"Не удалось сохранить «{orig_name}»: {e}")
 
-        recorded_at = ""
-        if not is_recording and i < len(last_modified):
-            try:
-                ms = float(last_modified[i])
-                recorded_at = _local_time(ms / 1000.0) if ms > 0 else ""
-            except (ValueError, OSError, OverflowError):
-                recorded_at = ""
+        recorded_at, recorded_from = "", ""
+        if not is_recording:
+            file_date = ""  # the browser's File.lastModified: the upload itself is dated now
+            if i < len(last_modified):
+                try:
+                    ms = float(last_modified[i])
+                    file_date = _local_time(ms / 1000.0) if ms > 0 else ""
+                except (ValueError, OSError, OverflowError):
+                    file_date = ""
+            # the time the camera or the phone wrote into the file comes first (a read of its tags, ~0.1 s)
+            recorded_at, recorded_from = await run_in_threadpool(media_date.recorded_time, dest_path, file_date)
         m = create_meeting(
             title=(title.strip()[:300] if title.strip() and len(files) == 1 else safe_stem),
             filename=orig_name,
@@ -384,6 +388,7 @@ async def api_upload_meetings(
             folder_id=folder_id,
             owns_media=True,
             recorded_at=recorded_at,
+            recorded_from=recorded_from,
             title_is_default=True,
         )
         _keep_processing(m["id"], chosen_processing)
@@ -619,6 +624,7 @@ def api_add_local_path(payload: LocalPathPayload) -> Dict[str, Any]:
                 part.unlink(missing_ok=True)
                 raise HTTPException(status_code=507, detail=f"Не удалось сохранить «{mf.name}»: {e}")
             source_path = dest
+        recorded_at, recorded_from = media_date.recorded_time(mf, _file_time(mf))
         m = create_meeting(
             title=mf.stem,
             filename=mf.name,
@@ -628,7 +634,8 @@ def api_add_local_path(payload: LocalPathPayload) -> Dict[str, Any]:
             model_name=chosen_model,
             num_speakers_hint=chosen_speakers,
             source="local",
-            recorded_at=_file_time(mf),
+            recorded_at=recorded_at,
+            recorded_from=recorded_from,
             title_is_default=True,
         )
         _keep_processing(m["id"], payload.processing)
