@@ -5721,3 +5721,7 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 /* The quick translation of the transcript: the icon of translation before the language («文A EN») */
 .quick-lang-tr { display: inline-flex; align-items: center; gap: 5px; }
 .quick-lang-ic { width: 14px; height: 14px; flex: none; }
+
+/* the player's «Удалить запись»: red, as the menu's own item */
+.rp-icon-btn.rp-danger { color: #FF6B61; }
+.rp-icon-btn.rp-danger:hover { background: rgba(255, 69, 58, 0.16); color: #FF453A; }

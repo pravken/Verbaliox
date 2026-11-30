@@ -2551,6 +2551,33 @@ await step('studio entry without a recording', async () => {
   await page.evaluate(() => switchAppView('home'));
 });
 
+// The recording open: the red button of the player and the key Delete ask to delete it (asked by the user); not while typing
+await step('delete from the open recording', async () => {
+  await page.evaluate(async () => { switchAppView('library'); await openMeeting(1); });
+  await until(() => !!state.activeMeeting && !document.getElementById('workspace-content').classList.contains('hidden'), 'the recording did not open');
+  const ask = async (how) => {
+    await how();
+    await until(() => !!document.getElementById('del-dlg-title'), 'no question to delete');
+    const r = await page.evaluate(() => document.getElementById('del-dlg-title').closest('[role=dialog]').textContent);
+    await page.click('[role=dialog] button[data-a="no"]');
+    await until(() => !document.getElementById('del-dlg-title'), 'the question did not close');
+    return r;
+  };
+  const viaButton = await ask(() => page.click('#rp-delete-btn'));
+  expect(viaButton.includes(await page.evaluate(() => state.activeMeeting.title)), `the button asked about another recording: ${viaButton}`);
+  await page.evaluate(() => document.activeElement?.blur());
+  await ask(() => page.keyboard.press('Delete'));
+  // typing in the search of the text: Delete is the field's
+  await page.focus('#transcript-search, input[type=search]').catch(() => {});
+  const typing = await page.evaluate(() => /INPUT|TEXTAREA/.test(document.activeElement?.tagName || ''));
+  if (typing) {
+    await page.keyboard.press('Delete');
+    await sleep(300);
+    expect(!(await page.evaluate(() => !!document.getElementById('del-dlg-title'))), 'Delete in a text field asked to delete the recording');
+  }
+  expect(await page.evaluate(() => state.meetings.some(m => m.id === 1)), 'the recording was deleted by a cancel');
+});
+
 // «Очередь» as the island of the top strip and the load of the status bar: each opens its window next to it, Escape
 // and a click outside close it
 await step('queue and load windows', async () => {

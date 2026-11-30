@@ -773,6 +773,25 @@ function deleteQuery(choice, m) {
   return s ? `?${s}` : '';
 }
 
+// The recording open: the red button of its player and the key Delete (asked by the user) ask the same as the menu
+function deleteActiveRecording() {
+  if (!state.activeMeeting) return;
+  state.contextMeetingId = state.activeMeeting.id;
+  ctxDeleteRecording();
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Delete' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+  if (state.appView !== 'library' || !state.activeMeeting || state.multi?.size || anyModalOpen()) return;
+  const a = document.activeElement;
+  // typing, an edit of the text or a menu open: the key is theirs
+  if (a && (/INPUT|TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable)) return;
+  if (!document.getElementById('recording-context-menu')?.classList.contains('hidden')) return;
+  if (document.getElementById('workspace-content')?.classList.contains('hidden')) return;
+  e.preventDefault();
+  deleteActiveRecording();
+});
+
 async function ctxDeleteRecording() {
   hideContextMenu();
   const m = state.meetings.find(x => x.id === state.contextMeetingId);

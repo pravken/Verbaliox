@@ -1073,6 +1073,11 @@
                 </button>
                 <div id="rp-pop-more" class="rp-pop rp-menu hidden" role="menu"></div>
               </div>
+              <!-- Delete the recording right from the player (asked by the user), the key Delete does the same -->
+              <button id="rp-delete-btn" class="rp-icon-btn rp-danger" data-click="deleteActiveRecording"
+                data-i18n-title="rdPlyrDeleteRec" title="Удалить запись (Delete)" data-i18n-aria="rdPlyrDeleteRec" aria-label="Удалить запись (Delete)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>
+              </button>
               <!-- Minimize the player to one line and back (rpToggleMini; the title and the label are set by rpApplyMini,
                    again on a change of the language) -->
               <button id="rp-min-btn" class="rp-icon-btn" data-click="rpToggleMini" aria-expanded="true" title="Свернуть проигрыватель" aria-label="Свернуть проигрыватель">
