@@ -477,6 +477,7 @@ function setUILanguage(lang) {
   if (typeof refreshTasksCount === 'function') refreshTasksCount(true);
   if (typeof scheduleFitTopbar === 'function') scheduleFitTopbar();
   if (typeof rpApplyMini === 'function') rpApplyMini();  // the minimize button's title and label
+  if (typeof miniPlayerSync === 'function') miniPlayerSync(true);  // the labels of the status bar's mini player
   if (state.system) {
     const p = state.system.paths;
     const dirEl = document.getElementById('settings-data-dir');

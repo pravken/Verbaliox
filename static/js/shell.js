@@ -67,6 +67,7 @@ function switchAppView(view) {
   updateRecordButtonState();
   renderTopbar();
   navRecord();
+  if (typeof miniPlayerSync === 'function') miniPlayerSync();  // what plays stays in sight away from its recording
   if (document.getElementById('toast')?.children.length) liftToasts();  // a notice shown stays clear of the new view
 }
 

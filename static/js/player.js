@@ -155,3 +155,158 @@ function toggleStudioVoiceEnhancer(quiet) {
   rpRenderSoundChip();
   if (quiet !== true) showToast(state.studioVoiceActive ? t('uiStudioVoiceEnabled') : t('uiOriginalAudio'));
 }
+
+// --- The mini player of the status bar (reported by the user: a recording played on after another section was
+// opened, and nothing said what was playing or where). In sight while the recording's media has been played in
+// this session and its own player is not on screen; the title leads back to it at the same moment ---
+const MINI = { armed: false, shown: false, drag: false };
+
+function miniEl(id) { return document.getElementById(id); }
+
+// The recording the media element holds (its source names it), or null
+function miniLoadedId() {
+  const p = miniEl('media-player');
+  const m = p && (p.currentSrc || p.getAttribute('src') || '').match(/\/api\/meetings\/(\d+)\//);
+  return m ? Number(m[1]) : null;
+}
+
+function miniTitle(id) {
+  const a = state.activeMeeting;
+  const m = (a && a.id === id) ? a : (state.meetings || []).find(x => x.id === id);
+  return (m && m.title) || t('tkUntitled');
+}
+
+// The recording's own player is on screen: its view is open (the theatre keeps the player in its own frame)
+function miniOwnShown() {
+  if (state.theatre) return true;
+  const f = miniEl('player-footer');
+  if (state.appView !== 'library' || !f) return false;
+  return f.checkVisibility ? f.checkVisibility() : !!f.getClientRects().length;
+}
+
+function miniDuration(p) {
+  const a = state.activeMeeting;
+  return (isFinite(p.duration) && p.duration) || (a && a.id === miniLoadedId() && a.duration) || 0;
+}
+
+// Shows, hides and fills the mini player. Cheap when it stays hidden: it returns before touching the page
+function miniPlayerSync(force) {
+  const p = miniEl('media-player'), box = miniEl('sb-mini');
+  if (!p || !box) return;
+  const id = MINI.armed ? miniLoadedId() : null;
+  const show = id != null && !miniOwnShown();
+  if (show !== MINI.shown) {
+    MINI.shown = show;
+    box.classList.toggle('hidden', !show);
+    force = true;
+  }
+  if (!show) return;
+  const title = miniTitle(id);
+  const tb = miniEl('sb-mini-title');
+  if (force || tb.textContent !== title) {
+    tb.textContent = title;
+    const tip = t('miniOpen').replace('{title}', () => title);
+    tb.title = tip;
+    tb.setAttribute('aria-label', tip);
+  }
+  const playing = !p.paused && !p.ended;
+  const pb = miniEl('sb-mini-play');
+  if (force || pb.dataset.on !== String(playing)) {
+    pb.dataset.on = String(playing);
+    miniEl('sb-mini-ic-play').classList.toggle('hidden', playing);
+    miniEl('sb-mini-ic-pause').classList.toggle('hidden', !playing);
+    const label = t(playing ? 'miniPause' : 'miniPlay');
+    pb.title = label;
+    pb.setAttribute('aria-label', label);
+  }
+  const dur = miniDuration(p), cur = Math.min(p.currentTime || 0, dur || Infinity);
+  const time = `${formatTime(cur)} / ${formatTime(dur)}`;
+  const te = miniEl('sb-mini-time');
+  if (te.textContent !== time) te.textContent = time;
+  const tr = miniEl('sb-mini-track');
+  tr.style.setProperty('--mini-pos', dur ? String(Math.max(0, Math.min(1, cur / dur))) : '0');
+  tr.setAttribute('aria-valuemax', String(Math.round(dur)));
+  tr.setAttribute('aria-valuenow', String(Math.round(cur)));
+  tr.setAttribute('aria-valuetext', time);
+  const rate = p.playbackRate || 1, sp = miniEl('sb-mini-speed');
+  const normal = Math.abs(rate - 1) < 0.01;
+  sp.classList.toggle('hidden', normal);
+  if (!normal) {
+    const label = typeof rpSpeedLabel === 'function' ? rpSpeedLabel(rate) : `${rate}×`;
+    if (sp.textContent !== label) sp.textContent = label;
+  }
+}
+
+// ✕: the sound stops and the mini player goes; the recording stays loaded where it was
+function miniPlayerClose() {
+  MINI.armed = false;
+  miniEl('media-player')?.pause();
+  miniPlayerSync();
+}
+
+// The title: back to the recording, on its transcript, at the moment it has reached
+async function miniPlayerOpen() {
+  const p = miniEl('media-player'), id = miniLoadedId();
+  if (!p || id == null) return;
+  if (state.activeMeeting && state.activeMeeting.id === id) {
+    switchAppView('library');
+    if (state.activeWorkspaceTab !== 'transcript') switchWorkspaceTab('transcript');
+  } else {
+    // the media of a recording that is not the open one (not expected): opened again at the same moment
+    const pos = p.currentTime || 0, playing = !p.paused;
+    await openMeeting(id);
+    switchWorkspaceTab('transcript');
+    const go = () => { p.currentTime = pos; if (playing) p.play().catch(() => {}); };
+    if (p.readyState >= 1) go(); else p.addEventListener('loadedmetadata', go, { once: true });
+  }
+  miniPlayerSync();
+  // the focus goes with it to the recording's own play button, not to the start of the page
+  nextFrame(() => document.getElementById('play-pause-btn')?.focus({ preventScroll: true }));
+}
+
+function miniSeekTo(sec) {
+  const p = miniEl('media-player');
+  if (!p || p.readyState < 1) return;
+  p.currentTime = Math.max(0, Math.min(miniDuration(p) || 0, sec));
+  miniPlayerSync();
+}
+
+// The line from the keyboard: arrows 5 seconds (Shift — 15), Home / End the start and the end
+function miniPlayerKey(e) {
+  const p = miniEl('media-player');
+  if (!p) return;
+  const step = e.shiftKey ? 15 : 5;
+  const to = { ArrowLeft: p.currentTime - step, ArrowDown: p.currentTime - step, ArrowRight: p.currentTime + step,
+    ArrowUp: p.currentTime + step, Home: 0, End: miniDuration(p) }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  e.stopPropagation();
+  miniSeekTo(to);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const p = miniEl('media-player'), tr = miniEl('sb-mini-track');
+  if (!p || !tr) return;
+  p.addEventListener('play', () => { MINI.armed = true; miniPlayerSync(); });
+  // another source (another recording, another track) or the end: what was played is no longer playing
+  p.addEventListener('emptied', () => { MINI.armed = false; miniPlayerSync(); });
+  p.addEventListener('ended', () => { MINI.armed = false; miniPlayerSync(); });
+  // timeupdate comes about four times a second while it plays, and not at all while it does not
+  for (const ev of ['pause', 'timeupdate', 'ratechange', 'durationchange']) p.addEventListener(ev, () => { if (MINI.armed) miniPlayerSync(); });
+  // a click or a drag on the line
+  const at = (e) => {
+    const r = tr.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / (r.width || 1))) * miniDuration(p);
+  };
+  tr.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    MINI.drag = true;
+    tr.setPointerCapture(e.pointerId);
+    tr.classList.add('sb-mini-drag');
+    miniSeekTo(at(e));
+  });
+  tr.addEventListener('pointermove', (e) => { if (MINI.drag) miniSeekTo(at(e)); });
+  const end = () => { MINI.drag = false; tr.classList.remove('sb-mini-drag'); };
+  tr.addEventListener('pointerup', end);
+  tr.addEventListener('pointercancel', end);
+});

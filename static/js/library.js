@@ -1468,6 +1468,9 @@ function renderLibSelectionBar() {
 // The open recording was deleted: its screen goes to «Записи», so another recording opened in its place by
 // the list (loadMeetingsList) is not met there by a second «Удалить»
 function leaveDeletedRecording() {
+  // its sound goes with it: it played on from the loaded file, and the mini player showed a recording that was gone
+  const p = document.getElementById('media-player');
+  if (p && p.getAttribute('src')) { p.pause(); p.removeAttribute('src'); p.load(); }
   if (state.appView === 'library') switchAppView('libtable');
 }
 
