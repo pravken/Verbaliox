@@ -131,8 +131,8 @@
         </div>
 
         <!-- Memory: models unloaded when idle (app/idle_unload.py), the memory kept for other programs
-             (app/mem_reserve.py), the «Только запись» mode (app/economy.py: off, or on for a time) -->
-        <div class="settings-card" data-sx-keys="оставлять системе ОЗУ RAM VRAM видеопамять выгрузить unload экономия economy recording only">
+             (app/mem_reserve.py) -->
+        <div class="settings-card" data-sx-keys="оставлять системе ОЗУ RAM VRAM видеопамять выгрузить unload простой idle">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="idleUnloadTitle">Память</h4></div>
           <div class="sx-row">
             <span class="sx-row-text"><label for="set-idle-unload" class="sx-row-label" data-i18n="idleUnloadLabel">Выгрузка неиспользуемых моделей</label>
@@ -161,6 +161,14 @@
                 <select id="set-mem-reserve-vram" class="sx-select sx-narrow"></select></label>
             </div>
           </div>
+        </div>
+
+        <!-- «Фоновая обработка»: what holds the automatic work of the queue — the transcription, the analysis and the
+             mix of the tracks — from the widest to the narrowest: «Только запись» (app/economy.py) holds everything,
+             the meetings (app/meeting_guard.py) hold it while one goes on, and «Обрабатывать очередь»
+             (app/queue_window.py) says when it may start otherwise -->
+        <div class="settings-card" data-sx-keys="очередь queue фоновая обработка background расписание schedule простой idle нагрузка load процессор видеокарта ночью только запись recording only экономия economy не мешать на встречах do not disturb откладывать во время встреч postpone meetings">
+          <div class="sx-head"><h4 class="sx-card-title" data-i18n="queueWhenTitle">Фоновая обработка</h4></div>
           <div class="sx-row">
             <span class="sx-row-text"><label for="set-economy-for" class="sx-row-label" data-i18n="economyToggle">Режим «Только запись»</label>
               <span class="sx-row-cap" data-i18n="economyHint">Пока включено, работает только запись; остальное ждёт</span></span>
@@ -176,12 +184,11 @@
               </select>
             </div>
           </div>
-        </div>
-
-        <!-- «Фоновая обработка»: when the automatic work of the queue may start — the transcription, the analysis
-             and the mix of the tracks (app/queue_window.py) -->
-        <div class="settings-card" data-sx-keys="очередь queue фоновая обработка background расписание schedule простой idle нагрузка load процессор видеокарта ночью">
-          <div class="sx-head"><h4 class="sx-card-title" data-i18n="queueWhenTitle">Фоновая обработка</h4></div>
+          <label class="sx-row">
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="afterMeetingsToggle">Откладывать расшифровку и анализ во время встреч</span>
+              <span class="sx-row-cap" data-i18n="afterMeetingsHint">Модели выгружаются, субтитры не включаются автоматически. Ручной запуск работает сразу</span></span>
+            <input type="checkbox" role="switch" class="vs-switch" id="set-analysis-after-meetings" checked />
+          </label>
           <div class="sx-row">
             <span class="sx-row-text"><label for="set-queue-when" class="sx-row-label" data-i18n="queueWhenLabel">Обрабатывать очередь</label>
               <span class="sx-row-cap" data-i18n="queueWhenHint">Когда начинать автоматическую расшифровку, анализ и сведение дорожек. Начатая задача не прерывается; запущенное вручную идёт сразу</span></span>
@@ -766,11 +773,6 @@
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="autoTitleToggle">Называть записи по содержанию</span>
               <span class="sx-row-cap" data-i18n="autoTitleHint">Записи с типовым названием получают название по тексту. Названия, заданные вручную, не меняются</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-auto-title" checked />
-          </label>
-          <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="afterMeetingsToggle">Не мешать на встречах</span>
-              <span class="sx-row-cap" data-i18n="afterMeetingsHint">Во время встречи расшифровка и анализ ждут, модели выгружаются. Ручной запуск работает сразу</span></span>
-            <input type="checkbox" role="switch" class="vs-switch" id="set-analysis-after-meetings" checked />
           </label>
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="chainToggle">Согласованный анализ (решения, задачи, протокол)</span>

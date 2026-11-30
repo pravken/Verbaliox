@@ -703,13 +703,24 @@ await step('settings search finds renamed options', async () => {
   const found = await page.evaluate(() => Object.fromEntries([['эхо', 'set-echo-cancel'], ['шум', 'set-voice-filter'],
     ['MCP', 'set-mcp-local-only'], ['Obsidian', 'set-obsidian-auto'], ['CFG', 'set-dub-cfg'], ['vault', 'set-obsidian-auto'],
     ['потоки', 'set-cpu-threads'], ['Резерв памяти', 'set-mem-reserve-ram'], ['Подготовка звука', 'set-proc-denoise'],
-    ['Эксперименты', 'set-dub-workers']].map(([q, id]) => {
+    ['Эксперименты', 'set-dub-workers'], ['Не мешать на встречах', 'set-analysis-after-meetings'],
+    ['Откладывать расшифровку', 'set-analysis-after-meetings'], ['Только запись', 'set-economy-for']].map(([q, id]) => {
     settingsSearch(q);
     const card = document.getElementById(id).closest('.settings-card');
     return [q, !card.classList.contains('hidden') && !card.closest('[data-stab]').classList.contains('hidden')];
   })));
   await page.evaluate(() => { clearSettingsSearch(); closeModal('settings'); });
   expect(Object.values(found).every(Boolean), `settings search: ${JSON.stringify(found)}`);
+  // the three settings of when the background work runs share one card on «Общие», in order: «Только запись» holds
+  // everything, then the meetings, then «Обрабатывать очередь»
+  const bg = await page.evaluate(() => {
+    const ids = ['set-economy-for', 'set-analysis-after-meetings', 'set-queue-when'];
+    const cards = ids.map(id => document.getElementById(id).closest('.settings-card'));
+    const rows = ids.map(id => document.getElementById(id).closest('.sx-row'));
+    return { one: cards.every(c => c === cards[0]), tab: settingsTabOf(cards[0].closest('[data-stab]').dataset.stab),
+      order: rows.every((r, i) => !i || !!(rows[i - 1].compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING)) };
+  });
+  expect(bg.one && bg.tab === 'general' && bg.order, `the background card: ${JSON.stringify(bg)}`);
 });
 
 // «Содержимое заметки» (asked by the user: what the Markdown note holds): a box taken off leaves its heading out of the

@@ -712,7 +712,8 @@ class TrayController:
             self.window.evaluate_js(f"window.openFromNotice && window.openFromNotice({json.dumps(target)})")
 
     # ---- «Только запись»: no model works, until turned off or for a time (app/economy.py; also in
-    # Settings → Общие); «Не мешать на встречах»: the analysis waits while a meeting goes on (app/meeting_guard.py)
+    # Settings → Общие); «Откладывать расшифровку и анализ во время встреч»: the transcription and the analysis
+    # wait while a meeting goes on (app/meeting_guard.py)
     def _economy(self) -> bool:
         from app import economy
 
@@ -924,7 +925,7 @@ class TrayController:
             *self._record_items(st),
             *self._dictation_item(st),
             (None, None, 0),
-            (tr("Не мешать на встречах", "Do not disturb in meetings"), "meetings_quiet",
+            (tr("Откладывать расшифровку и анализ во время встреч", "Postpone transcription and analysis during meetings"), "meetings_quiet",
              0x8 if self._meetings_quiet() else 0),  # MF_CHECKED
             *self._economy_items(),
             (None, None, 0),
