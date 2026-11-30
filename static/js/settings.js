@@ -889,7 +889,7 @@ function updateWhisperModelsUI(models) {
       } else if (item.installed && isSelected) {
         actionHtml = `
           <div class="flex items-center gap-1.5">
-            <span class="ui-btn ui-btn-state bg-apple-green/20 text-apple-green">${SVG_ICONS.check}<span>${t('uiActive')}</span></span>
+            <span class="ui-btn ui-btn-state bg-apple-green/20 text-apple-green">${SVG_ICONS.check}<span>${t(speechRoutingOn() ? 'mmMainExceptRu' : 'mmMain')}</span></span>
             <button data-id="${escapeHtml(item.id)}" data-click="${item.engine === 'onnx' ? 'deleteOnnxModel' : 'deleteWhisperModel'}" data-click-args='[{"$": "data", "k": "id"}]' title="${escapeHtml(t('tipDeleteModel'))}"
               class="ui-btn ui-btn-subtle ui-btn-sq hover:text-apple-red" aria-label="${escapeHtml(t('tipDeleteModel'))}">${SVG_ICONS.trash}</button>
           </div>
