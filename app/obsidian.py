@@ -25,10 +25,10 @@ _lock = threading.Lock()
 _gen_lock = threading.Lock()  # the overview and tasks of a note made by the model, one recording at a time
 
 _LABELS = {
-    "ru": {"summary": "Резюме", "overview": "Обзор", "tasks": "Задачи", "chapters": "Главы", "transcript": "Расшифровка",
+    "ru": {"summary": "Кратко", "overview": "Итоги", "tasks": "Задачи", "chapters": "Главы", "transcript": "Расшифровка",
            "participants": "Участники", "untitled": "Запись", "notes": "Заметки со встречи", "promises": "Задачи по людям",
            "contents": "Содержание", "people": "Участники"},
-    "en": {"summary": "Summary", "overview": "Overview", "tasks": "Tasks", "chapters": "Chapters", "transcript": "Transcript",
+    "en": {"summary": "In short", "overview": "Summary", "tasks": "Tasks", "chapters": "Chapters", "transcript": "Transcript",
            "participants": "Participants", "untitled": "Recording", "notes": "Notes from the meeting", "promises": "Tasks by person",
            "contents": "Contents", "people": "Participants"},
 }

@@ -3241,7 +3241,7 @@ await step('analysis language chip', async () => {
     await page.click('#an-lang-chip');
     await until(() => !!document.querySelector('#text-menu'), 'the list did not open again');
     const marked = await page.$$eval('#text-menu button.tm-on', els => els.map(e => e.textContent.trim()));
-    expect(marked.length === 1 && marked[0] === `${en}текущий обзор`, `the list after the choice: ${marked.join(' | ')}`);
+    expect(marked.length === 1 && marked[0] === `${en}текущие итоги`, `the list after the choice: ${marked.join(' | ')}`);
     await page.evaluate(() => closeTextMenu());
   } finally {
     await page.unroute(route);

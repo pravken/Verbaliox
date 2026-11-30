@@ -203,7 +203,7 @@
       <div id="st-fly-after" class="hidden st-cap-pop st-fly" role="dialog" data-i18n-aria="stRailAfter" aria-label="После записи">
         <div class="st-pop-h" data-i18n="stRailAfter">После записи</div>
         <label class="st-toggle" data-i18n-title="rdSasAutoAnalysisHint" title="Итоги, решения и задачи появятся автоматически">
-          <span class="st-toggle-t" data-i18n="rdSasAutoAnalysis">✦ Анализ после распознавания</span>
+          <span class="st-toggle-t" data-i18n="rdSasAutoAnalysis">✦ Делать итоги после расшифровки</span>
           <input type="checkbox" id="st-auto-summary" data-change="studioSetAuto" data-change-args='["auto_summary", {"$": "checked"}]' role="switch" class="vs-switch" />
         </label>
         <label class="st-toggle" data-i18n-title="rdSasAutoCallHint" title="Запись начнётся автоматически и остановится в конце звонка">
@@ -585,7 +585,7 @@
              «Расшифровка» (opened first), «Анализ», «Участники», «Сведения» -->
         <div id="tb-record" class="tb-group tb-rec-tabs hidden" role="group" data-i18n-aria="tbRecordGroup" aria-label="Открытая запись">
           <button data-click="openRecordTab" data-click-args='["transcript"]' id="nav-transcript" class="tb-subtab" data-i18n-title="tipTabTranscript" title="Показать полную расшифровку речи по ролям и таймкодам (Ctrl+3)"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg><span class="tb-lbl" data-i18n="tabTranscript">Расшифровка</span></button>
-          <button data-click="openRecordTab" data-click-args='["summary"]' id="nav-summary" class="tb-subtab" data-i18n-title="tipTabSummary" title="Структурированный обзор, задачи и ответы на вопросы по записи"><svg class="tb-ai" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2l1.9 5.6 5.6 1.9-5.6 1.9L10 17l-1.9-5.6-5.6-1.9 5.6-1.9z"/><path d="M18.5 13l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg><span class="tb-lbl" data-i18n="tabSummary">Анализ</span><span id="nav-summary-n" class="tb-badge hidden"></span></button>
+          <button data-click="openRecordTab" data-click-args='["summary"]' id="nav-summary" class="tb-subtab" data-i18n-title="tipTabSummary" title="Итоги, задачи и ответы на вопросы по записи"><svg class="tb-ai" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2l1.9 5.6 5.6 1.9-5.6 1.9L10 17l-1.9-5.6-5.6-1.9 5.6-1.9z"/><path d="M18.5 13l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg><span class="tb-lbl" data-i18n="tabSummary">Анализ</span><span id="nav-summary-n" class="tb-badge hidden"></span></button>
           <button data-click="openRecordTab" data-click-args='["speakers"]' id="nav-speakers" class="tb-subtab" data-i18n-title="tipTabSpeakers" title="Управление участниками, прослушивание образцов голоса и переименование"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M15.5 6.2a3 3 0 0 1 0 5.6M17.5 14.4A5.5 5.5 0 0 1 20.5 19"/></svg><span class="tb-lbl" data-i18n="tabSpeakers">Участники</span><span id="nav-speakers-n" class="tb-badge hidden"></span></button>
           <button data-click="openRecordTab" data-click-args='["info"]' id="nav-info" class="tb-subtab" data-i18n-title="tipTabInfo" title="Где лежит файл, его формат, даты и состояние обработки"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.4"/></svg><span class="tb-lbl" data-i18n="tabInfo">Сведения</span></button>
         </div>
@@ -599,7 +599,7 @@
             class="apple-segment-btn apple-segment-active" data-i18n="tabTranscript">Расшифровка</button>
           <button data-click="switchWorkspaceTab" data-click-args='["summary"]' id="wtab-summary"
             data-i18n-title="tipTabSummary"
-            title="Структурированный обзор, задачи и ответы на вопросы по записи"
+            title="Итоги, задачи и ответы на вопросы по записи"
             class="apple-segment-btn text-apple-secondary hover:text-white" data-i18n="tabSummary">Анализ</button>
           <button data-click="switchWorkspaceTab" data-click-args='["speakers"]' id="wtab-speakers"
             data-i18n-title="tipTabSpeakers"
@@ -884,7 +884,7 @@
                   <span id="an-sub" class="an-sub"></span>
                   <span class="flex-1"></span>
                   <button id="an-cfg-btn" data-click="openAnalysisMenu" data-click-args='["cfg", {"$": "el"}]' class="an-btn hidden"
-                    data-i18n-title="anCfgTip" title="Что показывать в обзоре">
+                    data-i18n-title="anCfgTip" title="Что показывать в итогах">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
                     <span data-i18n="anCfg">Настроить</span>
                   </button>

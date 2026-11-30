@@ -37,7 +37,7 @@ class NotePartsTest(unittest.TestCase):
 
     def test_every_part_on_by_default(self):
         note = obsidian.build_note(_meeting(), {})
-        for h in ("## Заметки со встречи", "## Резюме", "## Обзор", "## Задачи", "## Главы", "## Решения",
+        for h in ("## Заметки со встречи", "## Кратко", "## Итоги", "## Задачи", "## Главы", "## Решения",
                   "## Письмо после встречи", "## Конспект", "## С прошлой встречи", "## Ответ на вопрос", "## Расшифровка"):
             self.assertIn(h, note)
         self.assertTrue(note.startswith("---\n"))
@@ -54,7 +54,7 @@ class NotePartsTest(unittest.TestCase):
         for h in ("## Заметки со встречи", "## Главы", "## Решения", "## Письмо после встречи", "## Конспект",
                   "## С прошлой встречи", "## Ответ на вопрос", "Риски нет", "**Участники:**", "**Содержание:**", "- [ ]"):
             self.assertNotIn(h, note)
-        for h in ("## Обзор", "## Задачи", "- Сделать отчёт", "## Расшифровка"):
+        for h in ("## Итоги", "## Задачи", "- Сделать отчёт", "## Расшифровка"):
             self.assertIn(h, note)
 
     def test_templates_have_their_own_switch(self):

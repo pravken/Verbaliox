@@ -1725,7 +1725,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
             meeting_id,
             status="summarizing",
             progress=90,
-            stage_text="Формирование обзора записи (Ollama)...",
+            stage_text="Подготовка итогов записи (Ollama)...",
         )
         try:
             where = "Ollama"
@@ -1768,10 +1768,10 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
                         commitments.extract(meeting_id)
                     except Exception as c_err:
                         print(f"[commitments] meeting {meeting_id}: {c_err}", flush=True)
-                    update_meeting_progress(meeting_id, stage_text=f"Формирование обзора записи ({where})...")
+                    update_meeting_progress(meeting_id, stage_text=f"Подготовка итогов записи ({where})...")
                 summary_md = generate_meeting_summary(
                     progress=lambda done, total: update_meeting_progress(
-                        meeting_id, stage_text=f"Формирование обзора записи ({where}): часть {done} из {total}..."),
+                        meeting_id, stage_text=f"Подготовка итогов записи ({where}): часть {done} из {total}..."),
                     segments=merged_segments,
                     speakers=speakers_meta,
                     template_key="protocol",
@@ -2631,7 +2631,7 @@ def _process_meeting_job(meeting_id: int) -> None:
                 deferred = bool(settings.get("auto_title", "true").lower() == "true" or obsidian_generates(settings))
                 if deferred:
                     meeting_guard.defer(meeting_id)
-        notes = ["обзор и название пропущены (отмена)"] if skipped else \
+        notes = ["итоги и название пропущены (отмена)"] if skipped else \
             _after_transcription(meeting_id, merged_segments, speakers_meta, detected_lang, settings, with_llm=not deferred)
         if deferred:
             notes = ["анализ — после окончания встречи", *notes]

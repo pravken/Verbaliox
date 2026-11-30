@@ -746,7 +746,7 @@
           <!-- the language of the analysis (app/analysis_lang.py): its languages are added by static/js/settings.js -->
           <div class="sx-row">
             <span class="sx-row-text"><label for="set-analysis-lang" class="sx-row-label" data-i18n="analysisLangLabel">Язык анализа</label>
-              <span class="sx-row-cap" data-i18n="analysisLangHint">Обзор, задачи, темы и название записи. У записи можно выбрать свой язык во вкладке «Анализ»</span></span>
+              <span class="sx-row-cap" data-i18n="analysisLangHint">Итоги, задачи, темы и название записи. У записи можно выбрать свой язык во вкладке «Анализ»</span></span>
             <div class="sx-row-ctl">
               <select id="set-analysis-lang" class="sx-select sx-narrow">
                 <option value="auto" data-i18n="recAnLangAuto">Как в записи</option>
@@ -754,7 +754,7 @@
             </div>
           </div>
           <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="autoSummaryToggle">Создавать обзор</span></span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="autoSummaryToggle">Делать итоги после расшифровки</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-auto-summary" checked />
           </label>
           <label class="sx-row">
@@ -778,7 +778,7 @@
             <input type="checkbox" role="switch" class="vs-switch" id="set-analysis-chain" checked />
           </label>
           <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="groundingToggle">Проверять обзор по тексту записи</span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="groundingToggle">Проверять итоги по тексту записи</span>
               <span class="sx-row-cap" data-i18n="groundingHint">Каждый пункт получает ссылку на место в записи или пометку «не найдено»</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-summary-grounding" checked />
           </label>
@@ -1014,7 +1014,7 @@
             <input type="checkbox" role="switch" class="vs-switch" id="set-obsidian-feature_folders" data-change="updateObsidianPreview" />
           </label>
           <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="obsGenerateToggle">Создавать обзор и задачи для заметки, если их ещё нет</span></span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="obsGenerateToggle">Делать итоги и задачи для заметки, если их ещё нет</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-obsidian-generate" checked />
           </label>
           <!-- What the note holds (app/obsidian.PARTS): the automatic note and «Экспорт → MD (Obsidian)» alike -->
@@ -1034,7 +1034,7 @@
               <div class="mdc-group">
                 <div class="mdc-cap" data-i18n="obsGrpResults">Итоги</div>
                 <div class="mdc-list">
-                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-summary" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncSummary">«Кратко» и обзор</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-summary" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncSummary">«Кратко» и итоги</span></label></div>
                   <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-promises" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncPromises">Задачи по людям</span></label></div>
                   <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-tasks" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncTasks">Задачи</span></label><label class="mdc-item mdc-dep"><input type="checkbox" id="set-obsidian-tasks_checklist" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncChecklist">Чек-листом</span></label></div>
                   <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-chapters" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncChapters">Главы</span></label></div>
