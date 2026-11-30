@@ -337,6 +337,9 @@ async def lifespan(_app: FastAPI):
     from app import watch_folder
 
     watch_folder.start()
+    from app import media_date
+
+    media_date.start()  # older imports: the date in their metadata, once, in the background
     # Resume recordings that were interrupted mid-processing
     meetings = list_meetings()
     resume_ids = _interrupted_to_resume(meetings)

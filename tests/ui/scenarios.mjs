@@ -1237,6 +1237,44 @@ await step('records section', async () => {
   expect(await page.evaluate(() => state.appView) === 'library', 'a click did not open the recording');
 });
 
+// «Записи»: «Дата записи» (the file's metadata, its date or the start of a recording, said on hover) and «Добавлено»
+// side by side by default, their names in the one bar at the height of the others; «Добавлено» sorts by the date added;
+// «Сведения» say where the date came from. The demo's last recording was recorded the day before it was added (seed.py)
+await step('records: recording date and date added', async () => {
+  await page.evaluate(() => { switchAppView('libtable'); ltSave({ sort: 'date', dir: 'desc', group: 'day', view: 'table' }); renderLibTable(); });
+  await until(() => !!document.querySelector('#lt-body .lt-hc[data-col="added"]'), '«Добавлено» is not shown by default');
+  const r = await page.evaluate(() => {
+    const hs = [...document.querySelectorAll('#lt-body .lt-hc[data-col]')].map(h => h.getBoundingClientRect());
+    const m = state.meetings.find(x => x.recorded_from === 'meta');
+    const row = document.querySelector(`#lt-body .lt-row[data-mid="${m.id}"]`);
+    const date = row.querySelector('.lt-c-date span');
+    return { names: ['date', 'added'].map(c => document.querySelector(`#lt-body .lt-hc[data-col="${c}"] .lt-th`).textContent),
+      heights: hs.map(b => Math.round(b.height)), tops: hs.map(b => Math.round(b.top)), date: date.textContent, tip: date.title,
+      added: row.querySelector('.lt-c-added').textContent, want: ltDate(m.created_at), byDate: ltOrderIds() };
+  });
+  expect(r.names[0].startsWith('Дата записи') && r.names[1] === 'Добавлено', `the names: ${r.names}`);
+  expect(new Set(r.heights).size === 1 && new Set(r.tops).size === 1, `the names are not in one line: ${JSON.stringify(r)}`);
+  expect(r.date === '16:30' && r.tip.includes('из метаданных файла') && r.added === r.want, `the dates of the row: ${JSON.stringify(r)}`);
+  await page.click('#lt-body .lt-hc[data-col="added"]');
+  await sleep(200);
+  const byAdded = await page.evaluate(() => ({ sort: ltPrefs().sort, ids: ltOrderIds(),
+    want: state.meetings.slice().sort((a, b) => (b.created_at > a.created_at) - (b.created_at < a.created_at) || a.id - b.id).map(m => m.id) }));
+  expect(byAdded.sort === 'added' && JSON.stringify(byAdded.ids) === JSON.stringify(byAdded.want), `sorted by the date added: ${JSON.stringify(byAdded)}`);
+  expect(JSON.stringify(byAdded.ids) !== JSON.stringify(r.byDate), `«Добавлено» sorts as «Дата записи»: ${JSON.stringify([byAdded.ids, r.byDate])}`);
+  await page.evaluate(() => { ltSave({ sort: 'date', dir: 'desc' }); renderLibTable(); });
+  // «Сведения» of that recording
+  const info = await page.evaluate(async () => {
+    const m = state.meetings.find(x => x.recorded_from === 'meta');
+    await selectMeeting(m.id);
+    await rpOpenInfo();
+    const text = document.getElementById('recinfo-body').innerText;
+    closeModal('recinfo');
+    return text;
+  });
+  expect(/Источник даты\s+Из метаданных файла/.test(info) && /Добавлено в программу/.test(info), `«Сведения»: ${info.slice(0, 300)}`);
+  await page.evaluate(() => switchAppView('libtable'));
+});
+
 // «Обработать всё» in the head of «Записи», the status's «Распознать» / «Анализ» and the feature cell's «Выбрать
 // фичу» on hover and focus, in the same place (no width changes). CI has no models: the routes are answered here,
 // and the recordings without a text or an analysis are made in the page only
@@ -1428,7 +1466,8 @@ await step('records row buttons', async () => {
     const where = await page.evaluate(() => [document.activeElement?.tagName, document.activeElement?.id, !!document.activeElement?.closest('#lt-scroll')]);
     expect(where[2], `the focus fell out of the table after «Распознать»: ${where}`);
     const cur0 = await page.evaluate(() => LT.cur);
-    await page.keyboard.press('ArrowDown');
+    // ↑ on the last row (the demo's newest recording was recorded the day before: last by «Дата записи»)
+    await page.keyboard.press(await page.evaluate(() => (LT.ids.indexOf(LT.cur) === LT.ids.length - 1 ? 'ArrowUp' : 'ArrowDown')));
     expect(await page.evaluate(() => LT.cur) !== cur0, '↓ after «Распознать» did not move the row');
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });

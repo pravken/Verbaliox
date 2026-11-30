@@ -268,6 +268,7 @@ def api_meeting_info(meeting_id: int) -> Dict[str, Any]:
         "audio": _file_entry(m.get("audio_path") or ""),
         "probe": _ffprobe_details(Path(m["media_path"])) if media and media["exists"] else {},
         "recorded_at": m.get("recorded_at") or "",
+        "recorded_from": m.get("recorded_from") or "",  # where the date of the recording came from (app/media_date.py)
         "created_at": m.get("created_at") or "",
         "completed_at": m.get("completed_at") or "",
         "duration": m.get("duration") or 0.0,

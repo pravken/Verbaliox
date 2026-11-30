@@ -1112,6 +1112,7 @@ function rpRenderInfo() {
     media.exists ? btn(t('showInFolder'), 'revealPath', [media.path]) + btn(t('copyPath'), 'copyText', [media.path]) : '');
   const datesCard = card(t('infoDates'),
     row(t('infoRecordedAt'), formatDateTime(info.recorded_at))
+    + row(t('infoRecordedFrom'), infoRecordedFrom(info))
     + row(t('infoAddedAt'), formatDateTime(info.created_at))
     + row(t('infoFileModified'), media.modified ? formatDateTime(media.modified) : '')
     + row(t('infoProcessedAt'), info.completed_at ? formatDateTime(info.completed_at) : ''));

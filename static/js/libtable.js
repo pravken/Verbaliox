@@ -16,14 +16,15 @@ const LT_COLS = {
   people: { w: 170, key: m => ltPeople(m).length },
   lang: { w: 48, key: m => ltLang(m) },
   status: { w: 140, key: m => ltStatus(m)[2] },
-  added: { w: 116, key: m => m.created_at || '' },
+  added: { w: 96, key: m => m.created_at || '' },
   size: { w: 86, key: m => Number(m.size_bytes) || 0 },
   model: { w: 150, key: m => m.transcript_model || m.model_name || '' },
   tasks: { w: 72, key: m => ltTaskCount(m.id) },
   folder: { w: 150, key: m => ltFolder(m) },
 };
-const LT_DEFAULT_COLS = ['name', 'feature', 'date', 'duration', 'people', 'lang', 'status'];
-const LT_MORE_COLS = ['added', 'size', 'model', 'tasks', 'folder'];
+// «Дата записи» (recorded_at: the file's metadata, its date or the start of a recording) and «Добавлено» (created_at)
+const LT_DEFAULT_COLS = ['name', 'feature', 'date', 'added', 'duration', 'people', 'lang', 'status'];
+const LT_MORE_COLS = ['size', 'model', 'tasks', 'folder'];
 const LT_ORDER = [...LT_DEFAULT_COLS.slice(1), ...LT_MORE_COLS];  // the columns of «Колонки», the name always stays
 const LT_GROUPS = ['day', 'feature', 'folder', 'none'];
 const LT_VIEWS = ['table', 'cards', 'folders'];
@@ -55,7 +56,12 @@ function ltPrefs() {
   let p = {};
   try { p = JSON.parse(localStorage.getItem(LT_KEY) || '{}') || {}; } catch (e) {}
   const cols = Array.isArray(p.cols) ? p.cols.filter(c => LT_COLS[c]) : [];
-  const order = Array.isArray(p.order) ? p.order.filter(c => LT_ORDER.includes(c)) : [];
+  let order = Array.isArray(p.order) ? p.order.filter(c => LT_ORDER.includes(c)) : [];
+  // «Добавлено» became a column of the default set beside «Дата записи»: once shown to those who chose their columns before
+  if (!p.addedShown && cols.includes('name')) {
+    if (!cols.includes('added')) cols.push('added');
+    if (order.includes('date')) order = order.filter(c => c !== 'added').flatMap(c => (c === 'date' ? ['date', 'added'] : [c]));
+  }
   return LT.prefs = {
     cols: cols.includes('name') ? cols : [...LT_DEFAULT_COLS],
     order: [...order, ...LT_ORDER.filter(c => !order.includes(c))],
@@ -68,6 +74,7 @@ function ltPrefs() {
     view: LT_VIEWS.includes(p.view) ? p.view : 'table',
     dense: p.dense === true || p.view === 'compact',  // «Строки: Компактные» (the former view «Компактно»)
     folder: typeof p.folder === 'string' ? p.folder : '',  // the folder open in «Папки»: its id, or 'none'
+    addedShown: true,
   };
 }
 
@@ -132,13 +139,31 @@ function ltParseDate(s) {
 
 const ltPad = n => String(n).padStart(2, '0');
 
+// Where the date of a recording came from (app/media_date.py): '' for those not gone through yet
+function ltRecFrom(m) {
+  const from = m.recorded_from || (['recording', 'dictation'].includes(m.source) ? 'recording' : '');
+  return ['meta', 'file', 'recording', 'link', 'added'].includes(from) ? from : '';
+}
+
+// «Дата записи: 12.03.2026 10:15 — из метаданных файла»
+function ltRecTip(m) {
+  const at = m.recorded_at || m.created_at;
+  const from = ltRecFrom(m);
+  return `${t('ltCol_date')}: ${ltDate(at, false, true)}${from ? ` — ${t(`ltRecFrom_${from}`)}` : ''}`;
+}
+
+// The day headings of «Таблица» follow the date sorted by: «Добавлено» sorted groups by the day added
+function ltDayField() {
+  return ltPrefs().sort === 'added' ? 'created_at' : 'recorded_at';
+}
+
 // «Дата» in one form down the column: the time under a day's heading, the day and the time without one
-function ltDate(s, timeOnly = false) {
+function ltDate(s, timeOnly = false, fullYear = false) {
   const d = ltParseDate(s);
   if (!d) return '';
   const time = `${ltPad(d.getHours())}:${ltPad(d.getMinutes())}`;
   if (timeOnly) return time;
-  const year = d.getFullYear() === new Date().getFullYear() ? '' : `.${String(d.getFullYear()).slice(2)}`;
+  const year = fullYear ? `.${d.getFullYear()}` : d.getFullYear() === new Date().getFullYear() ? '' : `.${String(d.getFullYear()).slice(2)}`;
   return `${ltPad(d.getDate())}.${ltPad(d.getMonth() + 1)}${year} ${time}`;
 }
 
@@ -269,8 +294,8 @@ function ltCell(col, m) {
   switch (col) {
     case 'name': return ltNameCell(m);
     case 'feature': return ltFeatureCell(m);
-    case 'date': return `<span class="lt-mono">${escapeHtml(ltDate(m.recorded_at || m.created_at, ltByDay()))}</span>`;
-    case 'added': return `<span class="lt-mono">${escapeHtml(ltDate(m.created_at))}</span>`;
+    case 'date': return `<span class="lt-mono" title="${escapeHtml(ltRecTip(m))}">${escapeHtml(ltDate(m.recorded_at || m.created_at, ltByDay() && ltDayField() === 'recorded_at'))}</span>`;
+    case 'added': return `<span class="lt-mono" title="${escapeHtml(`${t('ltCol_added')}: ${ltDate(m.created_at, false, true)}`)}">${escapeHtml(ltDate(m.created_at, ltByDay() && ltDayField() === 'created_at'))}</span>`;
     case 'duration': return m.duration ? `<span class="lt-mono">${escapeHtml(formatTime(m.duration))}</span>` : LT_DASH;
     case 'size': return m.size_bytes ? `<span class="lt-mono">${escapeHtml(formatSize(m.size_bytes))}</span>` : LT_DASH;
     case 'people': {
@@ -343,7 +368,7 @@ function ltGroups(list) {
   const p = ltPrefs();
   if (p.group === 'none') return [['none', t('ltAllRecordings'), list]];
   const keyOf = {
-    day: m => String(m.recorded_at || m.created_at || '').slice(0, 10),
+    day: m => String((ltDayField() === 'created_at' ? m.created_at : m.recorded_at) || m.created_at || '').slice(0, 10),
     feature: m => String((m.features || [])[0] || ''),
     folder: m => (m.folder_id != null && folderById(m.folder_id) ? String(m.folder_id) : ''),
   }[p.group];
@@ -359,7 +384,7 @@ function ltGroups(list) {
     buckets.get(k).push(m);
   }
   const keys = [...buckets.keys()];
-  if (p.group === 'day') keys.sort((a, b) => (a < b ? 1 : a > b ? -1 : 0) * (p.sort === 'date' && p.dir === 'asc' ? -1 : 1));
+  if (p.group === 'day') keys.sort((a, b) => (a < b ? 1 : a > b ? -1 : 0) * ((p.sort === 'date' || p.sort === 'added') && p.dir === 'asc' ? -1 : 1));
   else keys.sort((a, b) => (!a) - (!b) || _libCollator.compare(label(a), label(b)));
   return keys.map(k => [p.group, label(k), buckets.get(k)]);
 }
@@ -382,12 +407,13 @@ function ltWidth(col) {
   return w >= 40 ? Math.min(w, 900) : LT_COLS[col].w;
 }
 
-// The narrowest a column gets in a narrow window: the wide ones (the people, the feature) give a quarter of their
-// width before the table needs a scroll (at 1100 px the default columns overflowed the card by a few pixels)
-const LT_NAME_MIN = 150;
+// The narrowest a column gets in a narrow window: the wide ones (the people, the feature) give a third of their width,
+// the state a quarter (its chip stays whole), before the table needs a scroll (at 1100 px the default columns,
+// «Добавлено» among them, fit the card)
+const LT_NAME_MIN = 140;
 function ltMinWidth(col) {
   const w = ltWidth(col);
-  return w >= 120 ? Math.round(w * 0.75) : w;
+  return w >= 120 ? Math.round(w * (col === 'status' ? 0.75 : 0.65)) : w;
 }
 
 function ltTableTpl(cols) {
@@ -447,13 +473,13 @@ function ltTile(m) {
     : `<div class="lt-tile-pre">${Array.from({ length: 34 }, (_, k) => `<i style="height:${18 + Math.round(70 * Math.abs(Math.sin(k * 0.6 + m.id) * Math.cos(k * 0.2)))}%;background:${colors[k % colors.length]}"></i>`).join('')}</div>`;
   const when = [on('date') ? ltDate(m.recorded_at || m.created_at) : '', on('duration') && m.duration ? formatTime(m.duration) : ''].filter(Boolean).join(' · ');
   const chip = libFeatureChip(m);
-  const more = [['added', () => ltDate(m.created_at)], ['folder', () => ltFolder(m)], ['tasks', () => { const n = ltTaskCount(m.id); return n ? `${t('ltCol_tasks')}: ${n}` : ''; }],
+  const more = [['added', () => `${t('ltCol_added')} ${ltDate(m.created_at)}`], ['folder', () => ltFolder(m)], ['tasks', () => { const n = ltTaskCount(m.id); return n ? `${t('ltCol_tasks')}: ${n}` : ''; }],
     ['lang', () => ltLang(m)], ['model', () => m.transcript_model || m.model_name || ''], ['size', () => (m.size_bytes ? formatSize(m.size_bytes) : '')]]
     .filter(([c]) => on(c));
   const moreText = more.map(([, f]) => f()).filter(Boolean).join(' · ');
   return `<div ${ltRowAttrs(m, ' lt-tile')}>${pre}<div class="lt-tile-b">`
     + `<div class="lt-tile-t">${ltKind(m)}${ltNameCell(m)}</div>`
-    + (on('date') || on('duration') ? `<div class="lt-tile-m">${escapeHtml(when) || '&nbsp;'}</div>` : '')
+    + (on('date') || on('duration') ? `<div class="lt-tile-m"${on('date') ? ` title="${escapeHtml(ltRecTip(m))}"` : ''}>${escapeHtml(when) || '&nbsp;'}</div>` : '')
     + (on('people') || on('status') ? `<div class="lt-tile-f">${on('people') ? ltFaces(m, 4) || `<span class="lt-dim">${escapeHtml(t('ltNoPeople'))}</span>` : '<span></span>'}${on('status') ? ltStatusChip(m) : ''}</div>` : '')
     + (on('feature') ? `<div class="lt-tile-ft">${chip ? `<span class="lt-ft">${chip}</span>` : `<span class="lt-dim">${escapeHtml(t('ftNoFeature'))}</span>`}</div>` : '')
     + (more.length ? `<div class="lt-tile-m lt-tile-more">${escapeHtml(moreText) || '&nbsp;'}</div>` : '')

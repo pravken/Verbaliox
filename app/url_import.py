@@ -306,10 +306,16 @@ def _download_one(meeting_id: int, url: str, stop: threading.Event) -> None:
             update_meeting_fields(meeting_id, title=title)
         from app.database import _db_lock, get_connection
 
+        from app import media_date
+
+        # the time in the file itself first, then the day the site gives (published, not recorded: noon of it)
+        at, source = media_date.recorded_time(path)
+        if source != "meta":
+            at, source = (f"{date[:4]}-{date[4:6]}-{date[6:8]} 12:00:00", "link") if len(date) == 8 and date.isdigit() else ("", "added")
         with _db_lock:
             conn = get_connection()
-            conn.execute("UPDATE meetings SET media_path = ?, filename = ?, recorded_at = COALESCE(NULLIF(?, ''), recorded_at) WHERE id = ?",
-                         (str(path), path.name, f"{date[:4]}-{date[4:6]}-{date[6:8]} 12:00:00" if len(date) == 8 else "", meeting_id))
+            conn.execute("UPDATE meetings SET media_path = ?, filename = ?, recorded_at = COALESCE(NULLIF(?, ''), recorded_at), "
+                         "recorded_from = ? WHERE id = ?", (str(path), path.name, at, source, meeting_id))
             conn.commit()
             conn.close()
         from app.database import get_meeting
