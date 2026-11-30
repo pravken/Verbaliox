@@ -237,7 +237,7 @@ def init_db() -> None:
             "auto_title": "true",  # name recordings by their content (LLM) when the title is generic
             "obsidian_auto": "false",  # save a note to the Obsidian vault after processing
             "obsidian_vault": "",
-            "obsidian_subfolder": "Verbaliox",
+            "obsidian_subfolder": "",  # former: a folder inside the vault; one folder for the notes now (obsidian_vault)
             "obsidian_filename": "{date} {title}",
             "obsidian_feature_folders": "true",  # a note of a recording with a feature goes into the feature's folder
             "file_name_template": "{date} {title}",  # recordings and exports (app/naming.py)
@@ -314,6 +314,7 @@ def init_db() -> None:
             cur.execute("DELETE FROM settings WHERE key = 'obsidian_more'")
             cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('obsidian_parts_v1', '1')")
 
+        _one_notes_folder(cur)
         drop_cloud_leftovers(cur)
 
         # Search by meaning (app/semantic.py): transcript chunks with their embedding vectors, and
@@ -763,6 +764,26 @@ def forget_settings() -> None:
     global _settings_cache
     with _db_lock:
         _settings_cache = None
+
+
+def _one_notes_folder(cur) -> None:
+    """One folder for the notes (asked by the user: «почему дважды выбирается папка?»): the vault and the folder
+    inside it become the folder they made (app/obsidian.vault_dir), so the notes stay where they are; without a
+    vault the folder inside it is dropped. Runs at every start: after it nothing is left to join."""
+    row = cur.execute("SELECT value FROM settings WHERE key = 'obsidian_subfolder'").fetchone()
+    sub = (row[0] if row else "") or ""
+    if not sub.strip():
+        return
+    row = cur.execute("SELECT value FROM settings WHERE key = 'obsidian_vault'").fetchone()
+    vault = ((row[0] if row else "") or "").strip()
+    if vault:
+        try:
+            from app.obsidian import vault_dir
+        except Exception:  # the app's packages are not there (the release CI): the two settings keep working
+            return
+        folder = vault_dir({"obsidian_vault": vault, "obsidian_subfolder": sub})
+        cur.execute("UPDATE settings SET value = ? WHERE key = 'obsidian_vault'", (str(folder),))
+    cur.execute("UPDATE settings SET value = '' WHERE key = 'obsidian_subfolder'")
 
 
 def get_all_settings() -> Dict[str, str]:

@@ -1661,7 +1661,6 @@ function fillObsidianSettings(s) {
   for (const k of OBSIDIAN_TOGGLES) {
     document.getElementById(`set-obsidian-${k}`).checked = (s[`obsidian_${k}`] || (k === 'auto' ? 'false' : 'true')) === 'true';
   }
-  document.getElementById('set-obsidian-subfolder').value = s.obsidian_subfolder ?? 'Verbaliox';
   document.getElementById('set-obsidian-filename').value = s.obsidian_filename || '{date} {title}';
   document.getElementById('set-file-name-template').value = s.file_name_template || '{date} {title}';
   state.fileNameTemplate = s.file_name_template || '{date} {title}';
@@ -1727,7 +1726,6 @@ function updateObsidianMdPreview() {
 
 function obsidianSettingsPayload() {
   const out = {
-    obsidian_subfolder: document.getElementById('set-obsidian-subfolder').value.trim(),
     obsidian_filename: document.getElementById('set-obsidian-filename').value.trim() || '{date} {title}',
     file_name_template: document.getElementById('set-file-name-template').value.trim() || '{date} {title}',
     date_folders: document.getElementById('set-date-folders').value || 'off',
@@ -1781,7 +1779,6 @@ function updateFileNamePreview() {
 
 function updateObsidianPreview() {
   const vault = document.getElementById('set-obsidian-vault').dataset.path || '';
-  const sub = document.getElementById('set-obsidian-subfolder').value.trim();
   const tpl = document.getElementById('set-obsidian-filename').value.trim() || '{date} {title}';
   const m = state.activeMeeting;
   const d = new Date();
@@ -1795,7 +1792,7 @@ function updateObsidianPreview() {
   const byFeature = document.getElementById('set-obsidian-feature_folders')?.checked;
   const sep = vault.includes('/') && !vault.includes('\\') ? '/' : '\\';
   document.getElementById('obs-preview').textContent = vault
-    ? `${t('obsPreview')}: ${[vault, sub, byFeature ? feature : '', name + '.md'].filter(Boolean).join(sep)}`
+    ? `${t('obsPreview')}: ${[vault, byFeature ? feature : '', name + '.md'].filter(Boolean).join(sep)}`
     : t('obsPreviewNoVault');
 }
 
@@ -1862,7 +1859,6 @@ async function pickObsidianVault() {
   vault.dataset.path = data.folder;
   updateObsidianPreview();
   refreshObsidianStatus();
-  if (!data.is_vault) showWarning(t('tipObsNotVault'));
 }
 
 async function openObsidianFolder() {
