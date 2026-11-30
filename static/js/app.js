@@ -1899,6 +1899,13 @@ async function loadMeetingInfo() {
   }
 }
 
+// «Источник даты» of «Сведения»: where «Дата записи» came from (ltRecFrom: the file's metadata, its date, the start)
+function infoRecordedFrom(info) {
+  const from = typeof ltRecFrom === 'function' ? ltRecFrom(info) : '';
+  const text = from ? t(`ltRecFrom_${from}`) : '';
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function formatDateTime(s) {
   const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
   if (!m) return s ? String(s) : '—';
@@ -1972,6 +1979,7 @@ function renderMeetingInfo(info) {
   const storage = card('storage', 'folder', t('infoStorageCard'),
     row(t('infoFolder'), folderPath || t('infoNoFolder'))
     + row(t('infoRecordedAt'), formatDateTime(info.recorded_at))
+    + row(t('infoRecordedFrom'), infoRecordedFrom(info))
     + row(t('infoAddedAt'), formatDateTime(info.created_at))
     + row(t('infoFileModified'), media.modified ? formatDateTime(media.modified) : '')
     + dubs.map(d => row(t('infoDubFile'), `${d.path}${d.size != null ? ' · ' + formatBytes(d.size) : ''}`, { mono: true })).join('')
