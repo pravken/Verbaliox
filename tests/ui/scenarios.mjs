@@ -703,13 +703,78 @@ await step('settings search finds renamed options', async () => {
   const found = await page.evaluate(() => Object.fromEntries([['эхо', 'set-echo-cancel'], ['шум', 'set-voice-filter'],
     ['MCP', 'set-mcp-local-only'], ['Obsidian', 'set-obsidian-auto'], ['CFG', 'set-dub-cfg'], ['vault', 'set-obsidian-auto'],
     ['потоки', 'set-cpu-threads'], ['Резерв памяти', 'set-mem-reserve-ram'], ['Подготовка звука', 'set-proc-denoise'],
-    ['Эксперименты', 'set-dub-workers']].map(([q, id]) => {
+    ['Эксперименты', 'set-dub-workers'], ['Шумоподавление микрофона', 'set-voice-filter'], ['Очистка голоса', 'set-voice-filter'],
+    ['Шумоподавление перед распознаванием', 'set-proc-denoise'], ['Шумоподавление фона дубляжа', 'set-dub-denoise'],
+    ['Удалять звук после расшифровки', 'set-media-retention'], ['До расшифровки', 'set-media-retention'],
+    ['Участники', 'set-diarization'], ['Разделение по говорящим', 'set-diarization'],
+    ['Точность (Whisper)', 'set-compute-type'], ['Проверять обновления', 'set-update-check']].map(([q, id]) => {
     settingsSearch(q);
     const card = document.getElementById(id).closest('.settings-card');
     return [q, !card.classList.contains('hidden') && !card.closest('[data-stab]').classList.contains('hidden')];
   })));
   await page.evaluate(() => { clearSettingsSearch(); closeModal('settings'); });
   expect(Object.values(found).every(Boolean), `settings search: ${JSON.stringify(found)}`);
+});
+
+// An option that does nothing without the one above is locked while that one is off (the worked time: the
+// reminder and the programs; the updates: the automatic installation), and opens again with it
+await step('dependent settings rows lock with their parent', async () => {
+  const state = () => page.evaluate(() => Object.fromEntries(['set-work-remind', 'set-apps-track', 'set-update-auto']
+    .map(id => [id, document.getElementById(id).disabled])));
+  const saved = () => page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
+  await page.evaluate(() => { openModal('settings', 'general'); selectSettingsTab('calendar'); });
+  await sleep(400);
+  let s = await state();
+  expect(!s['set-work-remind'] && !s['set-apps-track'] && !s['set-update-auto'], `locked with the parents on: ${JSON.stringify(s)}`);
+  await page.click('#set-worktime-track');
+  await page.evaluate(() => selectSettingsTab('updates'));
+  await sleep(300);
+  await page.click('#set-update-check');
+  await sleep(1200);
+  s = await state();
+  const v = await saved();
+  expect(s['set-work-remind'] && s['set-apps-track'] && s['set-update-auto'], `not locked with the parents off: ${JSON.stringify(s)}`);
+  expect(v.worktime_track === 'false' && v.update_check === 'false', `parents not saved: ${v.worktime_track}, ${v.update_check}`);
+  const dim = await page.evaluate(() => getComputedStyle(document.querySelector('#update-auto-row .sx-row-text')).opacity);
+  expect(Number(dim) < 1, `the locked row is not dimmed: ${dim}`);
+  await page.click('#set-update-check');
+  await page.evaluate(() => selectSettingsTab('calendar'));
+  await sleep(300);
+  await page.click('#set-worktime-track');
+  await sleep(1200);
+  s = await state();
+  expect(!s['set-work-remind'] && !s['set-apps-track'] && !s['set-update-auto'], `still locked: ${JSON.stringify(s)}`);
+  await page.evaluate(() => closeModal('settings'));
+});
+
+// «Хранить звук записей» is one list for the two settings of before: «До расшифровки» deletes the sound once a
+// recording is transcribed (delete_media_after), the periods after their days (media_retention_days)
+await step('audio storage writes both settings', async () => {
+  const saved = () => page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
+  const pick = v => page.evaluate(v => {
+    const sel = document.getElementById('set-media-retention');
+    sel.value = v;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }, v);
+  await page.evaluate(() => { openModal('settings', 'general'); selectSettingsTab('privacy'); });
+  await sleep(400);
+  const got = {};
+  for (const v of ['transcribed', '30', '0']) {
+    await pick(v);
+    await sleep(1200);
+    const s = await saved();
+    got[v] = `${s.delete_media_after}/${s.media_retention_days}`;
+  }
+  expect(got.transcribed === 'true/0' && got['30'] === 'false/30' && got['0'] === 'false/0', `audio storage: ${JSON.stringify(got)}`);
+  // an older page saving the switch alone: the list shows «До расшифровки»
+  await page.evaluate(() => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ settings: { delete_media_after: 'true' } }) }));
+  await page.evaluate(() => loadSystemInfo());
+  const shown = await page.evaluate(() => document.getElementById('set-media-retention').value);
+  await pick('0');
+  await sleep(1200);
+  expect(shown === 'transcribed', `the list shows ${shown} for the sound deleted once transcribed`);
+  await page.evaluate(() => closeModal('settings'));
 });
 
 // «Содержимое заметки» (asked by the user: what the Markdown note holds): a box taken off leaves its heading out of the
