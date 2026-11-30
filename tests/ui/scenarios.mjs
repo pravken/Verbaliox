@@ -2471,8 +2471,9 @@ await step('recording capsule leads to the studio', async () => {
   const boxes = await page.evaluate(() => ['tb-rec', 'tb-rec-studio', 'tb-rec-stop', 'tb-rec-wrap'].map(id => {
     const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right, r.top + r.height / 2];
   }));
-  expect(boxes[1][0] >= boxes[0][1] && boxes[2][0] >= boxes[1][1] && boxes[2][1] <= boxes[3][1] && Math.abs(boxes[1][2] - boxes[2][2]) < 1,
-    `the chip is not between the time and «Стоп»: ${JSON.stringify(boxes)}`);
+  // «Студия» is a button of its own left of the capsule (asked by the user), at the height of its middle
+  expect(boxes[1][1] <= boxes[3][0] && boxes[2][0] >= boxes[0][1] && boxes[2][1] <= boxes[3][1] && Math.abs(boxes[1][2] - boxes[3][2]) < 2,
+    `«Студия» is not beside the capsule, or «Стоп» not after the time: ${JSON.stringify(boxes)}`);
   expect(await page.evaluate(() => document.getElementById('tb-rec-studio').classList.contains('is-call')), 'captions off: the chip has no green outline');
   await page.evaluate(() => { document.getElementById('live-captions-toggle').checked = true; updateRecordButtonState(); });
   expect(await page.evaluate(() => { const c = document.getElementById('tb-rec-studio').classList; return c.contains('is-on') && !c.contains('is-call'); }),
