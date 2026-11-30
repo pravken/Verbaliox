@@ -348,8 +348,8 @@
           </div>
         </div>
 
-        <!-- Live captions in the studio -->
-        <div class="settings-card" data-sx-keys="субтитры captions live модель субтитров">
+        <!-- Live captions in the studio; the Teams captions read while recording (app/teams_captions.py) -->
+        <div class="settings-card" data-sx-keys="субтитры captions live модель субтитров Teams участники speakers">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="liveCapTitle">Субтитры во время записи</h4></div>
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="liveAutoToggle">Включать при начале записи</span>
@@ -365,13 +365,26 @@
               </select>
             </div>
           </div>
+          <div class="sx-row">
+            <span class="sx-row-text"><label for="set-teams-captions" class="sx-row-label" data-i18n="teamsToggle">Субтитры и участники из Teams</label>
+              <span class="sx-row-cap" data-i18n="teamsHint">Имена говорящих и текст субтитров Teams попадают в запись. Нужны включённые субтитры Teams</span>
+              <span class="flex flex-wrap gap-x-4 mt-0.5 text-[11.5px]">
+                <button type="button" class="vs-link text-apple-blue hover:underline" data-click="showTeamsHelp" data-i18n="teamsHelpLink">Как включить субтитры в Teams</button>
+                <button type="button" id="teams-check-btn" class="vs-link text-apple-blue hover:underline" data-click="teamsCheck" data-i18n="teamsCheck">Проверить</button>
+              </span></span>
+            <div class="sx-row-ctl">
+              <input type="checkbox" role="switch" class="vs-switch" id="set-teams-captions" />
+            </div>
+          </div>
         </div>
 
-        <!-- Calls recorded by themselves (app/call_watch.py); the Teams captions read while recording (app/teams_captions.py) -->
-        <div class="settings-card" data-sx-keys="звонки calls Teams Zoom Telegram набор настроек записи preset автозапись">
-          <div class="sx-head"><h4 class="sx-card-title" data-i18n="callsTitle">Звонки</h4></div>
+        <!-- Recordings that start by themselves, in one place: calls (app/call_watch.py), the next Teams meeting
+             (meeting_follow, static/js/studio.js meetingFollowTick), the meetings of the calendar (static/js/home.js);
+             the studio's «После записи» has the same switches with the same words -->
+        <div id="auto-record-card" class="settings-card" data-sx-keys="автоматическая запись automatic recording автозапись звонки calls Teams Zoom Telegram набор записи preset настройки для звонков встреча meeting календарь calendar все встречи очные in-person">
+          <div class="sx-head"><h4 class="sx-card-title" data-i18n="autoRecTitle">Автоматическая запись</h4></div>
           <label id="call-record-block" class="sx-row" data-call-row>
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="callRecordToggle">Записывать звонки автоматически</span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasAutoCall">Записывать звонки автоматически</span>
               <span class="sx-row-cap" data-i18n="callRecordHint">Запись идёт, пока выбранная программа использует микрофон</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-call-record" data-change="renderCallSettings" />
           </label>
@@ -385,17 +398,21 @@
               <select id="set-call-preset" aria-labelledby="lbl-call-preset" class="sx-select"></select>
             </div>
           </div>
-          <div class="sx-row">
-            <span class="sx-row-text"><label for="set-teams-captions" class="sx-row-label" data-i18n="teamsToggle">Субтитры и участники из Teams</label>
-              <span class="sx-row-cap" data-i18n="teamsHint">Имена говорящих и текст субтитров Teams попадают в запись. Нужны включённые субтитры Teams</span>
-              <span class="flex flex-wrap gap-x-4 mt-0.5 text-[11.5px]">
-                <button type="button" class="vs-link text-apple-blue hover:underline" data-click="showTeamsHelp" data-i18n="teamsHelpLink">Как включить субтитры в Teams</button>
-                <button type="button" id="teams-check-btn" class="vs-link text-apple-blue hover:underline" data-click="teamsCheck" data-i18n="teamsCheck">Проверить</button>
-              </span></span>
-            <div class="sx-row-ctl">
-              <input type="checkbox" role="switch" class="vs-switch" id="set-teams-captions" />
-            </div>
-          </div>
+          <label class="sx-row">
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasMeetingFollow">Новая встреча Teams — новая запись</span>
+              <span class="sx-row-cap" data-i18n="rdSasMeetingFollowHint">При переходе в другую встречу запись сохраняется и начинается новая; когда встреча заканчивается, запись останавливается</span></span>
+            <input type="checkbox" role="switch" class="vs-switch" id="set-meeting-follow" checked />
+          </label>
+          <label class="sx-row">
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasAutorecordAll">Записывать все встречи из календаря</span>
+              <span class="sx-row-cap" data-i18n="rdSasAutorecordAllHint">Запись идёт с начала до конца встречи. Пропустить встречу можно в «Сегодня»</span></span>
+            <input type="checkbox" role="switch" class="vs-switch" id="set-meetings-autorecord" data-change="syncAskInPerson" />
+          </label>
+          <label id="ask-inperson-row" class="sx-row sx-dep">
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasAskInPerson">Перед очными встречами спрашивать</span>
+              <span class="sx-row-cap" data-i18n="rdSasAskInPersonHint">Встреча без ссылки на звонок: за минуту до начала придёт вопрос</span></span>
+            <input type="checkbox" role="switch" class="vs-switch" id="set-meetings-ask-inperson" checked />
+          </label>
         </div>
 
         <!-- Where recordings made in the app are kept; imported files copied or referred to -->
@@ -837,9 +854,10 @@
           <div id="calendar-status" class="text-[11.5px] text-apple-tertiary"></div>
         </div>
 
-        <!-- The working hours of «Встречи сегодня» on the home page and the recording of every meeting; the reminders -->
-        <div class="settings-card" data-sx-keys="рабочий день workday автозапись уведомления notifications очные">
-          <div class="sx-head"><h4 class="sx-card-title" data-i18n="rdSasWorkdayTitle">Рабочие часы и автозапись</h4></div>
+        <!-- The working hours of «Встречи сегодня» on the home page; the reminders. The recording of every meeting is
+             on the tab «Запись» (card «Автоматическая запись»): a link here leads there -->
+        <div class="settings-card" data-sx-keys="рабочий день workday автозапись автоматическая запись все встречи очные уведомления notifications">
+          <div class="sx-head"><h4 class="sx-card-title" data-i18n="rdSasWorkdayTitle">Рабочие часы и уведомления</h4></div>
           <div class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasWorkdayHours">Рабочие часы</span>
               <span id="workday-overnight" class="hidden sx-row-cap text-apple-amber" data-i18n="rdSasWorkdayOvernight">через полночь</span></span>
@@ -850,17 +868,6 @@
               <select id="set-workday-end" class="sx-select sx-time-sel"><option value="18:00">18:00</option></select>
             </div>
           </div>
-          <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasAutorecordAll">Записывать все встречи из календаря</span>
-              <span class="sx-row-cap" data-i18n="rdSasAutorecordAllHint">Запись идёт с начала до конца встречи. Пропустить встречу можно в «Сегодня»</span></span>
-            <input type="checkbox" role="switch" class="vs-switch" id="set-meetings-autorecord" />
-          </label>
-          <label class="sx-row sx-dep">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasAskInPerson">Перед очными встречами спрашивать</span>
-              <span class="sx-row-cap" data-i18n="rdSasAskInPersonHint">Встреча без ссылки на звонок: за минуту до начала придёт вопрос</span>
-              <span id="ask-inperson-off" class="hidden sx-row-cap text-apple-amber" data-i18n="rdSasAskInPersonOff">Действует, когда включена запись всех встреч</span></span>
-            <input type="checkbox" role="switch" class="vs-switch" id="set-meetings-ask-inperson" checked />
-          </label>
           <div class="sx-row">
             <span class="sx-row-text"><label for="set-meet-notify-before" class="sx-row-label" data-i18n="rdSasNotify">Уведомления о встречах</label>
               <span class="sx-row-cap" data-i18n="rdSasNotifyHint">Напоминание и подключение к звонку по ссылке из приглашения</span></span>
@@ -876,6 +883,9 @@
                 <option value="0" data-i18n="rdSasBeforeOff">Только подключение к звонку</option>
               </select>
             </div>
+          </div>
+          <div class="sx-block">
+            <button type="button" class="vs-link sx-row-cap text-apple-blue hover:underline self-start" data-click="showSettingsCard" data-click-args='["record", "auto-record-card"]' data-i18n="autoRecPointer">Автоматическая запись встреч — на вкладке «Запись»</button>
           </div>
         </div>
 

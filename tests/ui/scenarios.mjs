@@ -733,6 +733,35 @@ await step('default recording preset', async () => {
     `the default preset: ${JSON.stringify(r)}`);
 });
 
+// «Автоматическая запись» (asked by the user: the recordings that start by themselves were on three tabs and in the
+// studio): one card of «Запись», reached by the link left on «Календарь»; «Перед очными встречами спрашивать» is off
+// while the recording of all meetings is; the studio's switches say the same words
+await step('automatic recording in one card', async () => {
+  await page.evaluate(() => openModal('settings', 'calendar'));
+  await sleep(500);
+  await page.click('#modal-settings [data-stab="calendar"] [data-click="showSettingsCard"]');
+  await sleep(600);
+  const r = await page.evaluate(() => {
+    const card = document.getElementById('auto-record-card');
+    const box = card.getBoundingClientRect(), main = document.getElementById('settings-main').getBoundingClientRect();
+    const words = k => document.querySelector(`#st-fly-after [data-i18n="${k}"]`).textContent === card.querySelector(`[data-i18n="${k}"]`).textContent;
+    return { tab: document.getElementById('modal-settings').dataset.tab, seen: box.top >= main.top - 2 && box.top < main.bottom,
+      rows: ['set-call-record', 'set-meeting-follow', 'set-meetings-autorecord', 'set-meetings-ask-inperson'].every(id => card.contains(document.getElementById(id))),
+      same: words('rdSasAutoCall') && words('rdSasMeetingFollow'),
+      off: !document.getElementById('set-meetings-autorecord').checked && document.getElementById('set-meetings-ask-inperson').disabled };
+  });
+  await page.click('#set-meetings-autorecord');
+  await sleep(900);
+  const on = await page.evaluate(async () => ({ enabled: !document.getElementById('set-meetings-ask-inperson').disabled,
+    saved: (await fetch('/api/system').then(x => x.json())).settings.meet_auto_all }));
+  await page.click('#set-meetings-autorecord');
+  await sleep(900);
+  const off = await page.evaluate(() => document.getElementById('set-meetings-ask-inperson').disabled);
+  await page.evaluate(() => closeModal('settings'));
+  expect(r.tab === 'record' && r.seen && r.rows && r.same && r.off && on.enabled && on.saved === 'true' && off,
+    `automatic recording: ${JSON.stringify({ ...r, on, off })}`);
+});
+
 // «Содержимое заметки» (asked by the user: what the Markdown note holds): a box taken off leaves its heading out of the
 // example at once and is saved; the boxes of each group line up in two columns
 await step('note content boxes', async () => {

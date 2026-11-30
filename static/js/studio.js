@@ -3267,7 +3267,8 @@ async function studioSetAuto(key, on) {
   const data = await readJson(res);
   if (data?.settings && state.system) state.system.settings = uiSettingsOverlay(data.settings);
   // the same switch on the settings page
-  const mirror = { auto_summary: 'set-auto-summary', call_auto_record: 'set-call-record', rec_voice_filter: 'set-voice-filter' }[key];
+  const mirror = { auto_summary: 'set-auto-summary', call_auto_record: 'set-call-record', meeting_follow: 'set-meeting-follow',
+    rec_voice_filter: 'set-voice-filter' }[key];
   const el = mirror && document.getElementById(mirror);
   if (el) el.checked = on;
   if (key === 'call_auto_record' && typeof renderCallSettings === 'function') renderCallSettings();
