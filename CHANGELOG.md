@@ -6,6 +6,54 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 Описание каждой версии берётся отсюда в страницу релиза (раздел с её номером): сначала английский, затем
 русский. Бета-версии (`vX.Y.Z-beta.N`) показывают раздел своей будущей версии.
 
+## 0.9.7 — English
+
+
+### Playback and recordings
+
+- **The player stays at the bottom in every section**: a recording that plays (or paused after playing) keeps its own
+  player under the other sections — the waveform, the buttons, the speed; «‹ Title» leads back to it at the same
+  moment, ✕ stops it.
+- **Delete a recording from its window**: a red bin in the player, and the key Delete (not while typing).
+- **Two dates of a recording**: «Recording date» from the file's own metadata (a phone's or Teams' creation time; else
+  the file's date), shown with its source, and «Added» — when it came into the program. Former imports are read once
+  in the background; some may move to their real day.
+- **Names while it is recognized**: «Who was in the meeting» on the «Participants» tab takes the names (or the
+  calendar's invitees) while the recording is recognized; after it, «Match voices» gives each unnamed voice a name of
+  the list with one click (a hint on «Transcript» too). Nothing is guessed.
+
+### Today and the top bar
+
+- **«In meetings» on «Today»**: the time spent in meetings so far, the calendar's and the recorded calls alike, in the
+  head and in «Working day».
+- **«Studio» is a button of its own** beside «Record»; **«Import»** stands out in the accent.
+
+### Analysis
+
+- **The result is called «Summary» everywhere** («Overview» is only the dashboard).
+- **The language of the summary**: a «Language» chip on «Analysis» shows it and offers another — «Regenerate in
+  English» when chosen; the setting «Analysis language» («As in the recording» by default). The automatic and the
+  manual analysis follow one rule; a recording in several languages is summarised in its own language.
+
+### Export and notes
+
+- **The export menu is half as long**: «Meeting text» with «Summary and transcript», «Summary only» or «Transcript
+  only», one row of formats per section; «Bilingual» in one switch; the menu works from the keyboard.
+- **Markdown notes**: the card «Notes (Markdown)» with one folder (no «folder inside the vault» any more), each part of
+  the note switched on or off with an example beside it. The «Export folder» setting went: the last folder used is
+  remembered; a file saved by itself names its folder.
+
+### Settings made clear
+
+- **Background processing**: «Recording only», «Postpone transcription and analysis during meetings» and «Process the
+  queue» in one card; options that need another are indented under it and locked while it is off (tasks and chapters
+  under the summary, the work time, the updates).
+- **Recording tab**: «Default recording preset» (the old «Record» setting did nothing), one card «Automatic recording»
+  (calls, Teams, calendar), «Import», «File names and folders», the captions' translators next to the captions.
+- **Wording**: the three noise filters named by what they clean; «Keep the recordings' sound» as one list with «Until
+  transcribed»; «Quiet mode» silences every tray notification but an automatic recording's start and end;
+  «Precision (Whisper)», the main model named in the catalog; «speakers» for voices, «participants» for invitees.
+
 ## 0.9.6 — English
 
 
@@ -1478,6 +1526,55 @@ Everything of the 0.6.0 betas (Python 3.11, the audit fixes, the new look), and:
   Speech synthesis. The one GPL package (pykakasi) has left the environment.
 - The synthesis settings have one «Reference adherence» (1–3) instead of Chatterbox's expressiveness and CFG.
 - Dubbing environment: transformers 5.22 closes four vulnerability advisories.
+
+## 0.9.7
+
+
+### Воспроизведение и записи
+
+- **Проигрыватель остаётся внизу в любом разделе**: запись, которая играет (или стоит на паузе после воспроизведения),
+  сохраняет свой проигрыватель под другими разделами — волна, кнопки, скорость; «‹ Название» возвращает к записи на то же
+  место, ✕ останавливает.
+- **Удаление записи из её окна**: красная корзина в проигрывателе и клавиша Delete (не при наборе текста).
+- **Две даты у записи**: «Дата записи» из метаданных самого файла (время создания на телефоне или в Teams; иначе дата
+  файла) с источником в подсказке и «Добавлено» — когда запись попала в программу. Прежние импорты один раз
+  перечитываются в фоне; часть может переехать на настоящий день.
+- **Имена во время распознавания**: «Кто был на встрече» на вкладке «Участники» принимает имена (или приглашённых из
+  календаря), пока запись распознаётся; после — «Сопоставить голоса» даёт каждому безымянному голосу имя из списка одним
+  щелчком (подсказка есть и на «Расшифровке»). Программа ничего не угадывает.
+
+### «Сегодня» и верхняя панель
+
+- **«На встречах» в «Сегодня»**: время, проведённое на встречах, — и календарных, и записанных звонков — в шапке и в
+  «Рабочем дне».
+- **«Студия» — отдельная кнопка** рядом с «Записью»; **«Импорт»** выделен акцентным цветом.
+
+### Анализ
+
+- **Результат везде называется «Итоги»** («Обзор» — только раздел слева).
+- **Язык итогов**: чип «Язык» на вкладке «Анализ» показывает его и предлагает другой — после выбора «Пересоздать на
+  английском»; настройка «Язык анализа» (по умолчанию «Как в записи»). Автоматический и ручной анализ следуют одному
+  правилу; запись на нескольких языках анализируется на языке записи.
+
+### Экспорт и заметки
+
+- **Меню экспорта вдвое короче**: «Текст встречи» с выбором «Итоги и расшифровка», «Только итоги» или «Только
+  расшифровка», одна строка форматов в каждом разделе; «Двуязычный» — одним переключателем; меню работает с клавиатуры.
+- **Заметки Markdown**: карточка «Заметки (Markdown)» с одной папкой (без «папки внутри хранилища»), каждая часть заметки
+  включается отдельно, рядом — пример. Настройка «Папка для экспорта» убрана: программа помнит последнюю папку; файл,
+  сохранённый сам, называет свою папку.
+
+### Понятные настройки
+
+- **Фоновая обработка**: «Только запись», «Откладывать расшифровку и анализ во время встреч» и «Обрабатывать очередь» в
+  одной карточке; зависимые настройки стоят под главной и недоступны, пока она выключена (задачи и главы под итогами,
+  учёт времени, обновления).
+- **Вкладка «Запись»**: «Набор записи по умолчанию» (прежняя «Записывать» ни на что не влияла), одна карточка
+  «Автоматическая запись» (звонки, Teams, календарь), «Импорт», «Имена и папки файлов», перевод субтитров рядом с
+  субтитрами.
+- **Формулировки**: три шумоподавления названы по тому, что они очищают; «Хранить звук записей» — один список с «До
+  расшифровки»; «Тихий режим» глушит все уведомления, кроме начала и конца автоматической записи; «Точность (Whisper)»,
+  основная модель названа в каталоге; «говорящие» — голоса, «участники» — приглашённые.
 
 ## 0.9.6
 
