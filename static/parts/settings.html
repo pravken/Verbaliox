@@ -349,7 +349,7 @@
         </div>
 
         <!-- Live captions in the studio; the Teams captions read while recording (app/teams_captions.py) -->
-        <div class="settings-card" data-sx-keys="субтитры captions live модель субтитров Teams участники speakers">
+        <div class="settings-card" data-sx-keys="субтитры captions live модель субтитров перевод translation модели перевода качество quality быстро fast Hy-MT TranslateGemma диктовка с переводом Teams участники speakers">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="liveCapTitle">Субтитры во время записи</h4></div>
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="liveAutoToggle">Включать при начале записи</span>
@@ -362,6 +362,28 @@
             <div class="sx-row-ctl">
               <select id="set-live-model" class="sx-select">
                 <option value="auto" data-i18n="liveModelAuto">Авто</option>
+              </select>
+            </div>
+          </div>
+          <!-- The translators of the captions' two modes (the studio's «Качество» / «Быстро»); downloaded on «Анализ» →
+               «Модели перевода» (static/js/settings.js renderTranslateChoices) -->
+          <div class="sx-block">
+            <span class="sx-row-cap" data-i18n="trModesCap">Режим выбирается в студии: «Качество» — точнее, «Быстро» — с меньшей задержкой</span>
+          </div>
+          <div class="sx-row">
+            <span class="sx-row-text"><label for="set-live-tr-quality" class="sx-row-label" data-i18n="trQualityLabel">Перевод субтитров — режим «Качество»</label>
+              <span class="sx-row-cap" data-i18n="trQualityCap">И диктовка с переводом</span></span>
+            <div class="sx-row-ctl">
+              <select id="set-live-tr-quality" class="sx-select">
+                <option value="" data-i18n="liveModelAuto">Авто</option>
+              </select>
+            </div>
+          </div>
+          <div class="sx-row">
+            <span class="sx-row-text"><label for="set-live-tr-fast" class="sx-row-label" data-i18n="trFastLabel">Перевод субтитров — режим «Быстро»</label></span>
+            <div class="sx-row-ctl">
+              <select id="set-live-tr-fast" class="sx-select">
+                <option value="" data-i18n="liveModelAuto">Авто</option>
               </select>
             </div>
           </div>
@@ -817,23 +839,6 @@
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="trSectionTitle">Модели перевода (Ollama)</h4>
             <p class="sx-card-cap" data-i18n="trSectionDesc">Для субтитров и диктовки с переводом</p></div>
           <div id="translate-catalog-list" class="space-y-2"></div>
-          <div class="sx-row">
-            <span class="sx-row-text"><label for="set-live-tr-quality" class="sx-row-label" data-i18n="trQualityLabel">Субтитры: «Качество»</label>
-              <span class="sx-row-cap" data-i18n="trQualityCap">И диктовка с переводом</span></span>
-            <div class="sx-row-ctl">
-              <select id="set-live-tr-quality" class="sx-select">
-                <option value="" data-i18n="liveModelAuto">Авто</option>
-              </select>
-            </div>
-          </div>
-          <div class="sx-row">
-            <span class="sx-row-text"><label for="set-live-tr-fast" class="sx-row-label" data-i18n="trFastLabel">Субтитры: «Быстро»</label></span>
-            <div class="sx-row-ctl">
-              <select id="set-live-tr-fast" class="sx-select">
-                <option value="" data-i18n="liveModelAuto">Авто</option>
-              </select>
-            </div>
-          </div>
         </div>
 
         </div>
