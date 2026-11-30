@@ -3633,6 +3633,65 @@ await step('one place for the search', async () => {
   await page.setViewportSize({ width: 1300, height: 860 });
 });
 
+// The mini player of the status bar (reported by the user: a recording played on after another section was opened,
+// and nothing said what was playing or where). Hidden next to the recording's own player; in another section it
+// shows the title and the time, plays and pauses, seeks, its title leads back at the same moment, ✕ stops it;
+// another recording opened takes the media, and the mini player does not stay with the old one
+await step('mini player away from the recording', async () => {
+  const media = () => page.evaluate(() => { const p = document.getElementById('media-player'); return { paused: p.paused, t: p.currentTime }; });
+  const miniShown = () => page.evaluate(() => !document.getElementById('sb-mini').classList.contains('hidden'));
+  await page.evaluate(() => openMeeting(1));
+  await until(() => state.activeMeeting && state.activeMeeting.id === 1 && document.getElementById('media-player').readyState >= 1, 'the recording did not load', 8000);
+  await page.evaluate(() => switchWorkspaceTab('transcript'));
+  expect(!(await miniShown()), 'the mini player is shown before anything played');
+  await page.click('#play-pause-btn');
+  await until(() => !document.getElementById('media-player').paused, 'the recording does not play');
+  expect(!(await miniShown()), 'the mini player is shown next to the recording\'s own player');
+  const load = () => page.evaluate(() => { const r = document.getElementById('sb-load').getBoundingClientRect(); return `${r.left},${r.right},${r.top}`; });
+  const loadBefore = await load();
+  await page.evaluate(() => switchAppView('tasks'));
+  await until(() => !document.getElementById('sb-mini').classList.contains('hidden'), 'no mini player in «Задачи»');
+  const title = await page.evaluate(() => state.activeMeeting.title);
+  expect((await page.textContent('#sb-mini-title')).trim() === title, `the title is not the recording's: ${await page.textContent('#sb-mini-title')}`);
+  expect(/^\d\d:\d\d \/ 01:00$/.test((await page.textContent('#sb-mini-time')).trim()), `the time: ${await page.textContent('#sb-mini-time')}`);
+  expect(await load() === loadBefore, 'the load indicator of the status bar moved');
+  const inBar = await page.evaluate(() => { const b = document.getElementById('app-statusbar').getBoundingClientRect(), m = document.getElementById('sb-mini').getBoundingClientRect();
+    return m.top >= b.top && m.bottom <= b.bottom && m.left >= document.getElementById('sb-load').getBoundingClientRect().right; });
+  expect(inBar, 'the mini player is not inside the status bar, right of the load');
+  await page.click('#sb-mini-play');
+  await until(() => document.getElementById('media-player').paused, 'the mini player did not pause');
+  expect(await miniShown(), 'the mini player went away on a pause');
+  await page.click('#sb-mini-play');
+  await until(() => !document.getElementById('media-player').paused, 'the mini player did not play again');
+  const tr = await page.locator('#sb-mini-track').boundingBox();
+  await page.mouse.click(tr.x + tr.width / 2, tr.y + tr.height / 2);
+  const mid = (await media()).t;
+  expect(mid > 27 && mid < 33, `a click in the middle of the line went to ${mid}`);
+  await page.click('#sb-mini-title');
+  await until(() => state.appView === 'library' && document.getElementById('sb-mini').classList.contains('hidden'), 'the title did not lead back to the recording');
+  expect((await media()).t >= mid, 'the position was lost on the way back');
+  expect(!(await media()).paused, 'the playback stopped on the way back');
+  await page.evaluate(() => switchAppView('dashboard'));
+  await until(() => !document.getElementById('sb-mini').classList.contains('hidden'), 'no mini player in «Обзор»');
+  await page.click('#sb-mini .sb-mini-x');
+  await until(() => document.getElementById('media-player').paused && document.getElementById('sb-mini').classList.contains('hidden'), '✕ did not stop and hide');
+  await page.evaluate(() => switchAppView('tasks'));
+  await sleep(200);
+  expect(!(await miniShown()), 'the mini player came back after ✕');
+  // another recording opened while one plays: the media is the new one's, the mini player does not keep the old title
+  await page.evaluate(() => switchAppView('library'));
+  await page.click('#play-pause-btn');
+  await until(() => !document.getElementById('media-player').paused, 'the recording does not play again');
+  await page.evaluate(() => switchAppView('tasks'));
+  await until(() => !document.getElementById('sb-mini').classList.contains('hidden'), 'no mini player the second time');
+  await page.evaluate(() => openMeeting(2));
+  await until(() => state.activeMeeting && state.activeMeeting.id === 2 && document.getElementById('media-player').readyState >= 1, 'the second recording did not load', 8000);
+  await page.evaluate(() => switchAppView('tasks'));
+  await sleep(200);
+  expect(!(await miniShown()), 'the mini player stayed with the recording that is no longer loaded');
+  await page.evaluate(() => switchAppView('library'));
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));
