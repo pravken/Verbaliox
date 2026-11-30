@@ -1660,7 +1660,8 @@ function fillObsidianSettings(s) {
   for (const k of OBSIDIAN_TOGGLES) {
     document.getElementById(`set-obsidian-${k}`).checked = (s[`obsidian_${k}`] || (k === 'auto' ? 'false' : 'true')) === 'true';
   }
-  document.getElementById('set-obsidian-filename').value = s.obsidian_filename || '{date} {title}';
+  // empty: the name of the recordings' files («Как у файлов записей», app/obsidian.note_template)
+  document.getElementById('set-obsidian-filename').value = s.obsidian_filename || '';
   document.getElementById('set-file-name-template').value = s.file_name_template || '{date} {title}';
   state.fileNameTemplate = s.file_name_template || '{date} {title}';
   if (libPrefs().names === 'file' && state.meetings) renderMeetingsSidebar();
@@ -1725,7 +1726,7 @@ function updateObsidianMdPreview() {
 
 function obsidianSettingsPayload() {
   const out = {
-    obsidian_filename: document.getElementById('set-obsidian-filename').value.trim() || '{date} {title}',
+    obsidian_filename: document.getElementById('set-obsidian-filename').value.trim(),
     file_name_template: document.getElementById('set-file-name-template').value.trim() || '{date} {title}',
     date_folders: document.getElementById('set-date-folders').value || 'off',
   };
@@ -1773,12 +1774,14 @@ function updateFileNamePreview() {
   const ymd = `${dt.getFullYear()}-${p2(dt.getMonth() + 1)}-${p2(dt.getDate())}`;
   const mode = document.getElementById('set-date-folders').value;
   const folder = { off: '', day: ymd, month: ymd.slice(0, 7), year_month: `${ymd.slice(0, 4)}\\${ymd.slice(0, 7)}` }[mode] || '';
-  document.getElementById('file-name-preview').textContent = `${t('fileNameExample')}: ${folder ? folder + '\\' : ''}${name}.md`;
+  document.getElementById('file-name-preview').textContent = `${t('fileNameExample')}: ${folder ? folder + '\\' : ''}${name}`;
+  updateObsidianPreview();  // a note named as the recordings follows the template
 }
 
 function updateObsidianPreview() {
   const vault = document.getElementById('set-obsidian-vault').dataset.path || '';
-  const tpl = document.getElementById('set-obsidian-filename').value.trim() || '{date} {title}';
+  const tpl = document.getElementById('set-obsidian-filename').value.trim()
+    || document.getElementById('set-file-name-template')?.value.trim() || '{date} {title}';
   const m = state.activeMeeting;
   const d = new Date();
   const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

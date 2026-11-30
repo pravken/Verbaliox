@@ -195,6 +195,12 @@ def feature_names(m: Dict[str, Any]) -> List[str]:
     return [by_id[i] for i in ids if by_id.get(i)]
 
 
+def note_template(settings: Dict[str, Any]) -> str:
+    """The name of a note: its own template, or empty — «Как у файлов записей», the template of the recordings'
+    files and exports (file_name_template, app/naming.py)."""
+    return (settings.get("obsidian_filename") or "").strip() or (settings.get("file_name_template") or "").strip()
+
+
 def note_filename(m: Dict[str, Any], template: str = "") -> str:
     dt = meeting_datetime(m)
     template = (template or "{date} {title}").strip() or "{date} {title}"
@@ -536,7 +542,7 @@ def follow_now(meeting_id: int) -> Optional[Path]:
         old = Path(m.get("obsidian_path") or "")
         if not old.name or not old.is_file():
             return None
-        target = note_folder(m, settings, root) / note_filename(m, settings.get("obsidian_filename") or "")
+        target = note_folder(m, settings, root) / note_filename(m, note_template(settings))
         if old.resolve() != target.resolve():
             if target.exists() and not _is_ours(target, meeting_id):
                 target = _unique(target)
@@ -628,7 +634,7 @@ def export_meeting(meeting_id: int, generate: bool = False, in_job: bool = False
             raise ValueError("Запись ещё не расшифрована")
         folder = note_folder(m, settings, folder)
         folder.mkdir(parents=True, exist_ok=True)
-        target = folder / note_filename(m, settings.get("obsidian_filename") or "")
+        target = folder / note_filename(m, note_template(settings))
         old = Path(m.get("obsidian_path") or "")
         moving = bool(old.name) and old.is_file() and old.resolve() != target.resolve()
         if target.exists() and not (old.name and old.resolve() == target.resolve()) and not _is_ours(target, meeting_id):

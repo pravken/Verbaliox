@@ -237,7 +237,7 @@ def init_db() -> None:
             "obsidian_auto": "false",  # save a note to the Obsidian vault after processing
             "obsidian_vault": "",
             "obsidian_subfolder": "",  # former: a folder inside the vault; one folder for the notes now (obsidian_vault)
-            "obsidian_filename": "{date} {title}",
+            "obsidian_filename": "",  # the note's own file name; "" = as the recordings' files (file_name_template)
             "obsidian_feature_folders": "true",  # a note of a recording with a feature goes into the feature's folder
             "file_name_template": "{date} {title}",  # recordings and exports (app/naming.py)
             "date_folders": "off",  # off | day | month | year_month: folders by date (app/naming.py)
@@ -312,6 +312,13 @@ def init_db() -> None:
                     cur.execute("UPDATE settings SET value = 'false' WHERE key = ?", (k,))
             cur.execute("DELETE FROM settings WHERE key = 'obsidian_more'")
             cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('obsidian_parts_v1', '1')")
+
+        # One-time: the note's file name had a template of its own, the same as the recordings' by default; left
+        # as it came, it follows the recordings' template now ("" = «Как у файлов записей», app/obsidian.note_template)
+        if not cur.execute("SELECT 1 FROM settings WHERE key = 'obsidian_filename_v2'").fetchone():
+            cur.execute("UPDATE settings SET value = '' WHERE key = 'obsidian_filename' AND value = '{date} {title}' "
+                        "AND (SELECT value FROM settings WHERE key = 'file_name_template') = '{date} {title}'")
+            cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('obsidian_filename_v2', '1')")
 
         _one_notes_folder(cur)
         drop_cloud_leftovers(cur)
