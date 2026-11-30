@@ -3742,8 +3742,8 @@ function showSettingsCard(tab, id) {
   selectSettingsTab(tab);
   const card = document.getElementById(id);
   if (!card) return;
-  card.scrollIntoView({ block: 'start' });
-  requestAnimationFrame(() => card.scrollIntoView({ block: 'start' }));
+  card.scrollIntoView({ block: 'center' });
+  requestAnimationFrame(() => card.scrollIntoView({ block: 'center' }));
   card.classList.add('sx-hit');
   setTimeout(() => card.classList.remove('sx-hit'), 1600);
 }
