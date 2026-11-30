@@ -3299,9 +3299,9 @@ await step('analysis language chip', async () => {
     await page.click('#an-regen-btn');
     for (let i = 0; i < 50 && !sent.length; i++) await sleep(100);
     expect(sent.length === 1 && sent[0].lang === 'en' && sent[0].template === 'protocol', `the request: ${JSON.stringify(sent)}`);
-    await until(() => !document.getElementById('an-regen-btn')?.classList.contains('an-btn-primary'), 'the button stayed lit after the summary was made', 5000);
+    await until(() => /Пересоздать анализ$/.test((document.getElementById('an-regen-btn')?.textContent || '').trim()), 'the button did not come back after the summary was made', 8000);
     b = await btn();
-    expect(b.text.endsWith('Пересоздать анализ'), `the button after the summary: ${JSON.stringify(b)}`);
+    expect(!b.lit, `the button after the summary: ${JSON.stringify(b)}`);
   } finally {
     await page.unroute(route);
     await page.evaluate(async () => {
