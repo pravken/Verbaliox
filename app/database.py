@@ -201,7 +201,6 @@ def init_db() -> None:
             "clean_fillers": "true",
             "ui_accent": "steel",  # the accent colour (static/js/core.js THEME_ACCENTS); the background stays one
             "ui_scale": "100",  # the interface scale of the page, % (static/js/core.js applyUiScale)
-            "record_source_mode": "both",
             "record_mic_device": "",
             "batched_inference": "true",  # faster-whisper BatchedInferencePipeline on GPU
             "keep_model_loaded": "true",  # reuse Whisper between queued recordings if VRAM allows
@@ -238,7 +237,7 @@ def init_db() -> None:
             "obsidian_auto": "false",  # save a note to the Obsidian vault after processing
             "obsidian_vault": "",
             "obsidian_subfolder": "",  # former: a folder inside the vault; one folder for the notes now (obsidian_vault)
-            "obsidian_filename": "{date} {title}",
+            "obsidian_filename": "",  # the note's own file name; "" = as the recordings' files (file_name_template)
             "obsidian_feature_folders": "true",  # a note of a recording with a feature goes into the feature's folder
             "file_name_template": "{date} {title}",  # recordings and exports (app/naming.py)
             "date_folders": "off",  # off | day | month | year_month: folders by date (app/naming.py)
@@ -295,10 +294,9 @@ def init_db() -> None:
         for k, v in default_settings.items():
             cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, str(v)))
 
-        # One-time switch of the recording default from "microphone only" to "microphone + system"
-        if not cur.execute("SELECT 1 FROM settings WHERE key = 'record_default_v2'").fetchone():
-            cur.execute("UPDATE settings SET value = 'both' WHERE key = 'record_source_mode' AND value = 'mic'")
-            cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('record_default_v2', '1')")
+        # «Записывать» (record_source_mode) decided nothing: a recording takes its source from its preset (the
+        # studio's ★, record_default_preset; static/js/studio.js applyRecordPreset). Its stored value is dropped
+        cur.execute("DELETE FROM settings WHERE key IN ('record_source_mode', 'record_default_v2')")
 
         # One-time switch of the interface scale default from 75 % (0.6.0-beta.1) to 100 %
         if not cur.execute("SELECT 1 FROM settings WHERE key = 'ui_scale_default_v2'").fetchone():
@@ -325,6 +323,12 @@ def init_db() -> None:
             for k, v in audio_keep_settings(audio_keep_choice(stored)).items():
                 cur.execute("UPDATE settings SET value = ? WHERE key = ?", (v, k))
             cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('audio_keep_v1', '1')")
+        # One-time: the note's file name had a template of its own, the same as the recordings' by default; left
+        # as it came, it follows the recordings' template now ("" = «Как у файлов записей», app/obsidian.note_template)
+        if not cur.execute("SELECT 1 FROM settings WHERE key = 'obsidian_filename_v2'").fetchone():
+            cur.execute("UPDATE settings SET value = '' WHERE key = 'obsidian_filename' AND value = '{date} {title}' "
+                        "AND (SELECT value FROM settings WHERE key = 'file_name_template') = '{date} {title}'")
+            cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('obsidian_filename_v2', '1')")
 
         _one_notes_folder(cur)
         drop_cloud_leftovers(cur)

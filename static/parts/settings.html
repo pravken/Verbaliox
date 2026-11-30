@@ -285,16 +285,15 @@
             <h3 class="sx-section-title" data-i18n="rdSasNavRecord">Запись</h3>
           </div>
         <!-- Audio source and level -->
-        <div class="settings-card" data-sx-keys="источник записи source микрофон microphone уровень сигнала level сигналы sounds">
+        <!-- The default recording preset is the studio's ★ (record_default_preset): the red button, the hotkey and the
+             tray record with it; its source is part of the preset (static/js/studio.js recordPresets) -->
+        <div class="settings-card" data-sx-keys="источник записи source записывать record набор записи по умолчанию default preset готовые настройки микрофон microphone уровень сигнала level сигналы sounds">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="recSettingsTitle">Источник звука</h4></div>
           <div class="sx-row">
-            <span class="sx-row-text"><label for="set-record-source" class="sx-row-label" data-i18n="recSourceModeLabel">Записывать</label></span>
+            <span class="sx-row-text"><label for="set-record-preset" class="sx-row-label" data-i18n="recDefaultPresetLabel">Набор записи по умолчанию</label>
+              <span id="record-preset-src" class="sx-row-cap"></span></span>
             <div class="sx-row-ctl">
-              <select id="set-record-source" data-change="onSettingsRecordSourceChange" class="sx-select">
-                <option value="mic" data-i18n="sourceMic">Только микрофон</option>
-                <option value="system" data-i18n="sourceSystem">Системный звук</option>
-                <option value="both" data-i18n="sourceBoth">Микрофон и системный звук</option>
-              </select>
+              <select id="set-record-preset" data-change="onSettingsDefaultPresetChange" class="sx-select"></select>
             </div>
           </div>
           <div class="sx-row">
@@ -350,8 +349,8 @@
           </div>
         </div>
 
-        <!-- Live captions in the studio -->
-        <div class="settings-card" data-sx-keys="субтитры captions live модель субтитров">
+        <!-- Live captions in the studio; the Teams captions read while recording (app/teams_captions.py) -->
+        <div class="settings-card" data-sx-keys="субтитры captions live модель субтитров перевод translation модели перевода Субтитры: «Качество» Субтитры: «Быстро» качество quality быстро fast Hy-MT TranslateGemma диктовка с переводом Teams участники speakers">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="liveCapTitle">Субтитры во время записи</h4></div>
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="liveAutoToggle">Включать при начале записи</span>
@@ -367,24 +366,26 @@
               </select>
             </div>
           </div>
-        </div>
-
-        <!-- Calls recorded by themselves (app/call_watch.py); the Teams captions read while recording (app/teams_captions.py) -->
-        <div class="settings-card" data-sx-keys="звонки calls Teams Zoom Telegram набор настроек записи preset автозапись">
-          <div class="sx-head"><h4 class="sx-card-title" data-i18n="callsTitle">Звонки</h4></div>
-          <label id="call-record-block" class="sx-row" data-call-row>
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="callRecordToggle">Записывать звонки автоматически</span>
-              <span class="sx-row-cap" data-i18n="callRecordHint">Запись идёт, пока выбранная программа использует микрофон</span></span>
-            <input type="checkbox" role="switch" class="vs-switch" id="set-call-record" data-change="renderCallSettings" />
-          </label>
-          <div id="call-record-options" class="sx-block sx-dep sx-tight" data-call-row>
-            <div id="call-apps" class="flex flex-wrap gap-x-4 gap-y-1.5"></div>
-            <div id="call-mic-now" class="sx-status"></div>
+          <!-- The translators of the captions' two modes (the studio's «Качество» / «Быстро»); downloaded on «Анализ» →
+               «Модели перевода» (static/js/settings.js renderTranslateChoices) -->
+          <div class="sx-block">
+            <span class="sx-row-cap" data-i18n="trModesCap">Режим выбирается в студии: «Качество» — точнее, «Быстро» — с меньшей задержкой</span>
           </div>
-          <div id="call-preset-row" class="sx-row sx-dep" data-call-row>
-            <span class="sx-row-text"><label id="lbl-call-preset" for="set-call-preset" class="sx-row-label" data-i18n="callPresetLabel">Настройки для звонков</label></span>
+          <div class="sx-row">
+            <span class="sx-row-text"><label for="set-live-tr-quality" class="sx-row-label" data-i18n="trQualityLabel">Перевод субтитров — режим «Качество»</label>
+              <span class="sx-row-cap" data-i18n="trQualityCap">И диктовка с переводом</span></span>
             <div class="sx-row-ctl">
-              <select id="set-call-preset" aria-labelledby="lbl-call-preset" class="sx-select"></select>
+              <select id="set-live-tr-quality" class="sx-select">
+                <option value="" data-i18n="liveModelAuto">Авто</option>
+              </select>
+            </div>
+          </div>
+          <div class="sx-row">
+            <span class="sx-row-text"><label for="set-live-tr-fast" class="sx-row-label" data-i18n="trFastLabel">Перевод субтитров — режим «Быстро»</label></span>
+            <div class="sx-row-ctl">
+              <select id="set-live-tr-fast" class="sx-select">
+                <option value="" data-i18n="liveModelAuto">Авто</option>
+              </select>
             </div>
           </div>
           <div class="sx-row">
@@ -400,23 +401,105 @@
           </div>
         </div>
 
-        <!-- Where recordings made in the app are kept; imported files copied or referred to -->
-        <div class="settings-card" data-sx-keys="папка для записей folder импорт import копировать copy">
+        <!-- Recordings that start by themselves, in one place: calls (app/call_watch.py), the next Teams meeting
+             (meeting_follow, static/js/studio.js meetingFollowTick), the meetings of the calendar (static/js/home.js);
+             the studio's «После записи» has the same switches with the same words -->
+        <div id="auto-record-card" class="settings-card" data-sx-keys="автоматическая запись automatic recording автозапись звонки calls Teams Zoom Telegram набор записи preset настройки для звонков встреча meeting календарь calendar все встречи очные in-person">
+          <div class="sx-head"><h4 class="sx-card-title" data-i18n="autoRecTitle">Автоматическая запись</h4></div>
+          <label id="call-record-block" class="sx-row" data-call-row>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasAutoCall">Записывать звонки автоматически</span>
+              <span class="sx-row-cap" data-i18n="callRecordHint">Запись идёт, пока выбранная программа использует микрофон</span></span>
+            <input type="checkbox" role="switch" class="vs-switch" id="set-call-record" data-change="renderCallSettings" />
+          </label>
+          <div id="call-record-options" class="sx-block sx-dep sx-tight" data-call-row>
+            <div id="call-apps" class="flex flex-wrap gap-x-4 gap-y-1.5"></div>
+            <div id="call-mic-now" class="sx-status"></div>
+          </div>
+          <div id="call-preset-row" class="sx-row sx-dep" data-call-row>
+            <span class="sx-row-text"><label id="lbl-call-preset" for="set-call-preset" class="sx-row-label" data-i18n="callPresetLabel">Набор записи для звонков</label></span>
+            <div class="sx-row-ctl">
+              <select id="set-call-preset" aria-labelledby="lbl-call-preset" class="sx-select"></select>
+            </div>
+          </div>
+          <label class="sx-row">
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasMeetingFollow">Новая встреча Teams — новая запись</span>
+              <span class="sx-row-cap" data-i18n="rdSasMeetingFollowHint">При переходе в другую встречу запись сохраняется и начинается новая; когда встреча заканчивается, запись останавливается</span></span>
+            <input type="checkbox" role="switch" class="vs-switch" id="set-meeting-follow" checked />
+          </label>
+          <label class="sx-row">
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasAutorecordAll">Записывать все встречи из календаря</span>
+              <span class="sx-row-cap" data-i18n="rdSasAutorecordAllHint">Запись идёт с начала до конца встречи. Пропустить встречу можно в «Сегодня»</span></span>
+            <input type="checkbox" role="switch" class="vs-switch" id="set-meetings-autorecord" data-change="syncAskInPerson" />
+          </label>
+          <label id="ask-inperson-row" class="sx-row sx-dep">
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasAskInPerson">Перед очными встречами спрашивать</span>
+              <span class="sx-row-cap" data-i18n="rdSasAskInPersonHint">Встреча без ссылки на звонок: за минуту до начала придёт вопрос</span></span>
+            <input type="checkbox" role="switch" class="vs-switch" id="set-meetings-ask-inperson" checked />
+          </label>
+        </div>
+
+        <!-- Where recordings made in the app are kept -->
+        <div class="settings-card" data-sx-keys="папка для записей recordings folder">
           <div class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="recDirTitle">Папка для записей</span>
-              <span id="set-recordings-dir" class="sx-row-cap sx-path"></span>
-              <span id="set-imports-dir" class="sx-row-cap sx-path"></span></span>
+              <span id="set-recordings-dir" class="sx-row-cap sx-path"></span></span>
             <div class="sx-row-ctl">
               <button data-click="resetRecordingsDir" id="recdir-reset-btn" class="hidden ui-btn ui-btn-subtle" data-i18n="recDirReset">Сбросить</button>
               <button data-click="pickRecordingsDir" class="ui-btn ui-btn-subtle" data-i18n="exportDirPickBtn">Выбрать…</button>
               <button data-click="openRecordingsDir" class="ui-btn ui-btn-subtle" data-i18n="exportDirOpenBtn">Открыть</button>
             </div>
           </div>
+        </div>
+
+        <!-- File names of recordings, exports and notes; folders by date (app/naming.py): the recordings' own files
+             are named and placed by them too -->
+        <div class="settings-card" data-sx-keys="имена файлов file names шаблон template папки по дате date folders экспорт export">
+          <div class="sx-head"><h4 class="sx-card-title" data-i18n="fileNameTitle">Имена и папки файлов</h4>
+            <p class="sx-card-cap" data-i18n="fileNameScope">Для записей, экспорта и заметок</p></div>
+          <input id="set-file-name-template" type="text" spellcheck="false" placeholder="{date} {title}" data-input="updateFileNamePreview"
+            class="sx-input sx-mono w-full" />
+          <div class="flex flex-wrap gap-1" id="file-name-tokens"></div>
+          <div class="sx-row-cap" data-i18n="fileNameDesc">{date}, {time}, {title}, {lang} — дата, время, название, язык</div>
+          <div class="text-[11.5px] text-apple-tertiary font-mono break-all" id="file-name-preview"></div>
+          <div class="sx-row">
+            <span class="sx-row-text"><label for="set-date-folders" class="sx-row-label" data-i18n="dateFoldersLabel">Папки по дате</label>
+              <span class="sx-row-cap" data-i18n="dateFoldersCap">Уже сохранённые записи и заметки переносятся автоматически</span></span>
+            <div class="sx-row-ctl">
+              <select id="set-date-folders" data-change="updateFileNamePreview" class="sx-select">
+                <option value="off" data-i18n="dateFoldersOff">Не создавать</option>
+                <option value="day" data-i18n="dateFoldersDay">По дням — 2026-10-21</option>
+                <option value="month" data-i18n="dateFoldersMonth">По месяцам — 2026-10</option>
+                <option value="year_month" data-i18n="dateFoldersYearMonth">Год и месяц — 2026\2026-10</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Imported files: copied or referred to, the window of their parameters, the folder watched for new files
+             (app/watch_folder.py) -->
+        <div class="settings-card" data-sx-keys="импорт import копировать copy спрашивать параметры автоимпорт auto-import watch папка автоимпорта">
+          <div class="sx-head"><h4 class="sx-card-title" data-i18n="importCardTitle">Импорт</h4></div>
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="importCopyTitle">Копировать импортированные файлы в папку программы</span>
-              <span class="sx-row-cap" data-i18n="importCopyHint">Выключено — запись ссылается на файл: его нельзя перемещать и удалять</span></span>
+              <span class="sx-row-cap" data-i18n="importCopyHint">Выключено — запись ссылается на файл: его нельзя перемещать и удалять</span>
+              <span id="set-imports-dir" class="sx-row-cap sx-path"></span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-import-copy" />
           </label>
+          <label class="sx-row">
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasAskImport">Спрашивать параметры при импорте</span>
+              <span class="sx-row-cap" data-i18n="rdSasAskImportHint">Перед расшифровкой новых файлов — окно выбора модели и обработки звука</span></span>
+            <input type="checkbox" role="switch" class="vs-switch" id="set-ask-import" checked />
+          </label>
+          <div class="sx-row">
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="watchTitle">Папка автоимпорта</span>
+              <span class="sx-row-cap" data-i18n="watchDesc">Новые файлы из папки расшифровываются автоматически</span>
+              <span id="watch-folder-path" class="sx-row-cap sx-path"></span>
+              <span class="sx-row-cap"><span id="watch-folder-status"></span></span></span>
+            <div class="sx-row-ctl">
+              <button data-click="watchFolderOff" class="ui-btn ui-btn-subtle" data-i18n="hotkeyClear">Отключить</button>
+              <button data-click="pickWatchFolder" class="ui-btn ui-btn-subtle" data-i18n="exportDirPickBtn">Выбрать…</button>
+            </div>
+          </div>
         </div>
         </div>
         <div data-stab="hotkeys" class="sx-section sx-sub space-y-3 hidden">
@@ -589,14 +672,9 @@
           </label>
         </div>
 
-        <!-- The transcript: the import window, how the text is shown -->
-        <div class="settings-card" data-sx-keys="запинки fillers спорные disputed импорт import">
+        <!-- The transcript: how the text is shown -->
+        <div class="settings-card" data-sx-keys="запинки fillers спорные disputed">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="sxTranscriptTitle">Расшифровка</h4></div>
-          <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasAskImport">Спрашивать параметры при импорте</span>
-              <span class="sx-row-cap" data-i18n="rdSasAskImportHint">Перед расшифровкой новых файлов — окно выбора модели и обработки звука</span></span>
-            <input type="checkbox" role="switch" class="vs-switch" id="set-ask-import" checked />
-          </label>
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasFillersView">Показывать текст без запинок</span>
               <span class="sx-row-cap" data-i18n="rdSasFillersViewHint">Только при показе; сам текст не меняется</span></span>
@@ -803,23 +881,6 @@
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="trSectionTitle">Модели перевода (Ollama)</h4>
             <p class="sx-card-cap" data-i18n="trSectionDesc">Для субтитров и диктовки с переводом</p></div>
           <div id="translate-catalog-list" class="space-y-2"></div>
-          <div class="sx-row">
-            <span class="sx-row-text"><label for="set-live-tr-quality" class="sx-row-label" data-i18n="trQualityLabel">Субтитры: «Качество»</label>
-              <span class="sx-row-cap" data-i18n="trQualityCap">И диктовка с переводом</span></span>
-            <div class="sx-row-ctl">
-              <select id="set-live-tr-quality" class="sx-select">
-                <option value="" data-i18n="liveModelAuto">Авто</option>
-              </select>
-            </div>
-          </div>
-          <div class="sx-row">
-            <span class="sx-row-text"><label for="set-live-tr-fast" class="sx-row-label" data-i18n="trFastLabel">Субтитры: «Быстро»</label></span>
-            <div class="sx-row-ctl">
-              <select id="set-live-tr-fast" class="sx-select">
-                <option value="" data-i18n="liveModelAuto">Авто</option>
-              </select>
-            </div>
-          </div>
         </div>
 
         </div>
@@ -840,9 +901,10 @@
           <div id="calendar-status" class="text-[11.5px] text-apple-tertiary"></div>
         </div>
 
-        <!-- The working hours of «Встречи сегодня» on the home page and the recording of every meeting; the reminders -->
-        <div class="settings-card" data-sx-keys="рабочий день workday автозапись уведомления notifications очные">
-          <div class="sx-head"><h4 class="sx-card-title" data-i18n="rdSasWorkdayTitle">Рабочие часы и автозапись</h4></div>
+        <!-- The working hours of «Встречи сегодня» on the home page; the reminders. The recording of every meeting is
+             on the tab «Запись» (card «Автоматическая запись»): a link here leads there -->
+        <div class="settings-card" data-sx-keys="рабочий день workday автозапись автоматическая запись все встречи очные уведомления notifications">
+          <div class="sx-head"><h4 class="sx-card-title" data-i18n="rdSasWorkdayTitle">Рабочие часы и уведомления</h4></div>
           <div class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasWorkdayHours">Рабочие часы</span>
               <span id="workday-overnight" class="hidden sx-row-cap text-apple-amber" data-i18n="rdSasWorkdayOvernight">через полночь</span></span>
@@ -853,17 +915,6 @@
               <select id="set-workday-end" class="sx-select sx-time-sel"><option value="18:00">18:00</option></select>
             </div>
           </div>
-          <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasAutorecordAll">Записывать все встречи из календаря</span>
-              <span class="sx-row-cap" data-i18n="rdSasAutorecordAllHint">Запись идёт с начала до конца встречи. Пропустить встречу можно в «Сегодня»</span></span>
-            <input type="checkbox" role="switch" class="vs-switch" id="set-meetings-autorecord" />
-          </label>
-          <label class="sx-row sx-dep">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasAskInPerson">Перед очными встречами спрашивать</span>
-              <span class="sx-row-cap" data-i18n="rdSasAskInPersonHint">Встреча без ссылки на звонок: за минуту до начала придёт вопрос</span>
-              <span id="ask-inperson-off" class="hidden sx-row-cap text-apple-amber" data-i18n="rdSasAskInPersonOff">Действует, когда включена запись всех встреч</span></span>
-            <input type="checkbox" role="switch" class="vs-switch" id="set-meetings-ask-inperson" checked />
-          </label>
           <div class="sx-row">
             <span class="sx-row-text"><label for="set-meet-notify-before" class="sx-row-label" data-i18n="rdSasNotify">Уведомления о встречах</label>
               <span class="sx-row-cap" data-i18n="rdSasNotifyHint">Напоминание и подключение к звонку по ссылке из приглашения</span></span>
@@ -879,6 +930,9 @@
                 <option value="0" data-i18n="rdSasBeforeOff">Только подключение к звонку</option>
               </select>
             </div>
+          </div>
+          <div class="sx-block">
+            <button type="button" class="vs-link text-[11.5px] text-apple-blue hover:underline self-start" data-click="showSettingsCard" data-click-args='["record", "auto-record-card"]' data-i18n="autoRecPointer">Автоматическая запись встреч — на вкладке «Запись»</button>
           </div>
         </div>
 
@@ -946,44 +1000,8 @@
           <div class="sx-section-head">
             <h3 class="sx-section-title" data-i18n="rdSasNavExport">Экспорт и связи</h3>
           </div>
-        <!-- File names of recordings and exports (app/naming.py) -->
-        <div class="settings-card" data-sx-keys="имена файлов file names шаблон template папки по дате">
-          <div class="sx-head"><h4 class="sx-card-title" data-i18n="fileNameTitle">Имена файлов</h4>
-            <p class="sx-card-cap" data-i18n="fileNameDesc">{date}, {time}, {title}, {lang} — дата, время, название, язык</p></div>
-          <input id="set-file-name-template" type="text" spellcheck="false" placeholder="{date} {title}" data-input="updateFileNamePreview"
-            class="sx-input sx-mono w-full" />
-          <div class="flex flex-wrap gap-1" id="file-name-tokens"></div>
-          <div class="text-[11.5px] text-apple-tertiary font-mono break-all" id="file-name-preview"></div>
-          <div class="sx-row">
-            <span class="sx-row-text"><label for="set-date-folders" class="sx-row-label" data-i18n="dateFoldersLabel">Папки по дате</label>
-              <span class="sx-row-cap" data-i18n="dateFoldersCap">Уже сохранённые записи и заметки переносятся автоматически</span></span>
-            <div class="sx-row-ctl">
-              <select id="set-date-folders" data-change="updateFileNamePreview" class="sx-select">
-                <option value="off" data-i18n="dateFoldersOff">Не создавать</option>
-                <option value="day" data-i18n="dateFoldersDay">По дням — 2026-10-21</option>
-                <option value="month" data-i18n="dateFoldersMonth">По месяцам — 2026-10</option>
-                <option value="year_month" data-i18n="dateFoldersYearMonth">Год и месяц — 2026\2026-10</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <!-- The folder watched for new files (app/watch_folder.py) -->
-        <div class="settings-card" data-sx-keys="экспорт export автоимпорт auto-import watch">
-          <div class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="watchTitle">Папка автоимпорта</span>
-              <span class="sx-row-cap" data-i18n="watchDesc">Новые файлы из папки расшифровываются автоматически</span>
-              <span id="watch-folder-path" class="sx-row-cap sx-path"></span>
-              <span class="sx-row-cap"><span id="watch-folder-status"></span></span></span>
-            <div class="sx-row-ctl">
-              <button data-click="watchFolderOff" class="ui-btn ui-btn-subtle" data-i18n="hotkeyClear">Отключить</button>
-              <button data-click="pickWatchFolder" class="ui-btn ui-btn-subtle" data-i18n="exportDirPickBtn">Выбрать…</button>
-            </div>
-          </div>
-        </div>
-
         <!-- Obsidian vault (app/obsidian.py) -->
-        <div class="settings-card" data-sx-keys="Obsidian vault Markdown MD реэкспорт заметки notes фичи содержимое content YAML свойства properties">
+        <div class="settings-card" data-sx-keys="Obsidian vault Markdown MD реэкспорт заметки notes фичи содержимое content YAML свойства properties имя файла заметки">
           <div class="sx-card-head">
             <div>
               <h4 class="sx-card-title" data-i18n="obsTitle">Заметки (Markdown)</h4>
@@ -1003,7 +1021,7 @@
             <span class="sx-row-text"><label for="set-obsidian-filename" class="sx-row-label" data-i18n="obsFilenameLabel">Имя файла</label>
               <span id="obs-preview" class="sx-row-cap sx-path"></span></span>
             <div class="sx-row-ctl">
-              <input id="set-obsidian-filename" type="text" placeholder="{date} {title}" data-input="updateObsidianPreview" class="sx-input sx-mono sx-ctl-w" />
+              <input id="set-obsidian-filename" type="text" spellcheck="false" placeholder="Как у файлов записей" data-i18n-placeholder="obsFilenameSame" data-input="updateObsidianPreview" class="sx-input sx-mono sx-ctl-w" />
             </div>
           </div>
           <label class="sx-row">

@@ -777,6 +777,79 @@ await step('audio storage writes both settings', async () => {
   await page.evaluate(() => closeModal('settings'));
 });
 
+// The settings moved to «Запись» (asked by the user: the presets, the automatic recording, the translators of the
+// captions, the import and the file names were spread over other tabs) are found there by their new words and
+// by their old ones
+await step('settings search finds moved options', async () => {
+  await page.evaluate(() => openModal('settings', 'general'));
+  const found = await page.evaluate(() => Object.fromEntries([
+    ['Записывать', 'set-record-preset'], ['Набор записи по умолчанию', 'set-record-preset'], ['Готовые настройки', 'set-record-preset'],
+    ['Настройки для звонков', 'set-call-preset'], ['Набор записи для звонков', 'set-call-preset'],
+    ['Автоматическая запись', 'set-meetings-autorecord'], ['все встречи из календаря', 'set-meetings-autorecord'],
+    ['очными встречами', 'set-meetings-ask-inperson'], ['Новая встреча Teams', 'set-meeting-follow'],
+    ['Субтитры: «Качество»', 'set-live-tr-quality'], ['Субтитры: «Быстро»', 'set-live-tr-fast'], ['Перевод субтитров', 'set-live-tr-quality'],
+    ['Спрашивать параметры при импорте', 'set-ask-import'], ['Папка автоимпорта', 'watch-folder-path'], ['автоимпорт', 'watch-folder-path'],
+    ['Копировать импортированные', 'set-import-copy'], ['Имена файлов', 'set-file-name-template'], ['Папки по дате', 'set-date-folders'],
+  ].map(([q, id]) => {
+    settingsSearch(q);
+    const card = document.getElementById(id).closest('.settings-card');
+    const sec = card.closest('[data-stab]');
+    return [q, !card.classList.contains('hidden') && !sec.classList.contains('hidden') && sec.dataset.stab === 'record'];
+  })));
+  await page.evaluate(() => { clearSettingsSearch(); closeModal('settings'); });
+  expect(Object.values(found).every(Boolean), `moved settings: ${JSON.stringify(found)}`);
+});
+
+// «Набор записи по умолчанию» (the former «Записывать» decided nothing: a recording took the source of the studio's ★
+// preset): the list writes the studio's ★, the studio opens with that preset, its source is shown under its name
+await step('default recording preset', async () => {
+  await page.evaluate(() => openModal('settings', 'record'));
+  await sleep(500);
+  await page.selectOption('#set-record-preset', 'note');
+  await sleep(900);
+  const r = await page.evaluate(async () => {
+    const s = await fetch('/api/system').then(x => x.json()).then(d => d.settings);
+    const cap = document.getElementById('record-preset-src').textContent;
+    closeModal('settings');
+    await openRecordModal();
+    return { saved: s.record_default_preset, cap, src: document.getElementById('record-source-select').value,
+      studio: document.getElementById('record-preset-select').value,
+      star: document.getElementById('rec-preset-default-btn').classList.contains('is-on') };
+  });
+  await page.evaluate(async () => { await saveRecordPresetSettings(recordPresets().filter(p => !p.builtin), 'call'); applyRecordPreset('call'); });
+  expect(r.saved === 'note' && r.src === 'mic' && r.studio === 'note' && r.star && /микрофон/.test(r.cap) && !/компьютер/.test(r.cap),
+    `the default preset: ${JSON.stringify(r)}`);
+});
+
+// «Автоматическая запись» (asked by the user: the recordings that start by themselves were on three tabs and in the
+// studio): one card of «Запись», reached by the link left on «Календарь»; «Перед очными встречами спрашивать» is off
+// while the recording of all meetings is; the studio's switches say the same words
+await step('automatic recording in one card', async () => {
+  await page.evaluate(() => openModal('settings', 'calendar'));
+  await sleep(500);
+  await page.click('#modal-settings [data-stab="calendar"] [data-click="showSettingsCard"]');
+  await sleep(600);
+  const r = await page.evaluate(() => {
+    const card = document.getElementById('auto-record-card');
+    const box = card.getBoundingClientRect(), main = document.getElementById('settings-main').getBoundingClientRect();
+    const words = k => document.querySelector(`#st-fly-after [data-i18n="${k}"]`).textContent === card.querySelector(`[data-i18n="${k}"]`).textContent;
+    return { tab: document.getElementById('modal-settings').dataset.tab, seen: box.top >= main.top - 2 && box.top < main.bottom,
+      rows: ['set-call-record', 'set-meeting-follow', 'set-meetings-autorecord', 'set-meetings-ask-inperson'].every(id => card.contains(document.getElementById(id))),
+      same: words('rdSasAutoCall') && words('rdSasMeetingFollow'),
+      off: !document.getElementById('set-meetings-autorecord').checked && document.getElementById('set-meetings-ask-inperson').disabled };
+  });
+  await page.click('#set-meetings-autorecord');
+  await sleep(900);
+  const on = await page.evaluate(async () => ({ enabled: !document.getElementById('set-meetings-ask-inperson').disabled,
+    saved: (await fetch('/api/system').then(x => x.json())).settings.meet_auto_all }));
+  await page.click('#set-meetings-autorecord');
+  await sleep(900);
+  const off = await page.evaluate(() => document.getElementById('set-meetings-ask-inperson').disabled);
+  await page.evaluate(() => closeModal('settings'));
+  expect(r.tab === 'record' && r.seen && r.rows && r.same && r.off && on.enabled && on.saved === 'true' && off,
+    `automatic recording: ${JSON.stringify({ ...r, on, off })}`);
+});
+
 // «Содержимое заметки» (asked by the user: what the Markdown note holds): a box taken off leaves its heading out of the
 // example at once and is saved; the boxes of each group line up in two columns
 await step('note content boxes', async () => {
@@ -943,7 +1016,7 @@ await step('first run wizard', async () => {
   expect(first.speech_model_ru === 'gigaam-v3', `Russian model not set: ${JSON.stringify(first)}`);
   expect(['parakeet-v3', 'large-v3-turbo'].includes(first.whisper_model), `main model not set: ${JSON.stringify(first)}`);
   expect(first.language === 'auto', `language not left to detection: ${JSON.stringify(first)}`);
-  expect(first.record_source_mode === 'mic', `the sound source not saved: ${JSON.stringify(first)}`);
+  expect(first.record_default_preset === 'note', `the sound source not saved as the default preset: ${JSON.stringify(first)}`);
   expect(first.start_with_windows === 'true' && first.close_to_tray === 'true', `the start with Windows not saved: ${JSON.stringify(first)}`);
   expect(first.holiday_country === 'DE' && first.holiday_subdiv === 'BY', `the country of the holidays not saved: ${JSON.stringify(first)}`);
   expect(JSON.parse(first.setup_done || '[]').includes('holidays'), `the steps after an update would ask again: ${JSON.stringify(first)}`);
