@@ -237,7 +237,7 @@ def init_db() -> None:
             "auto_title": "true",  # name recordings by their content (LLM) when the title is generic
             "obsidian_auto": "false",  # save a note to the Obsidian vault after processing
             "obsidian_vault": "",
-            "obsidian_subfolder": "Verbaliox",
+            "obsidian_subfolder": "",  # former: a folder inside the vault; one folder for the notes now (obsidian_vault)
             "obsidian_filename": "{date} {title}",
             "obsidian_feature_folders": "true",  # a note of a recording with a feature goes into the feature's folder
             "file_name_template": "{date} {title}",  # recordings and exports (app/naming.py)
@@ -263,7 +263,12 @@ def init_db() -> None:
             "obsidian_chapters": "true",
             "obsidian_transcript": "true",
             "obsidian_stats": "true",  # «Участники»: who spoke how long, turns, pace, monologues, interruptions
-            "obsidian_more": "true",  # every other section of the analysis (decisions, letter, notes, templates, answers)
+            # the other parts of the note, each its own switch (app/obsidian.PARTS)
+            "obsidian_props": "true", "obsidian_participants_line": "true", "obsidian_contents": "true",
+            "obsidian_decisions": "true", "obsidian_tasks_checklist": "true", "obsidian_promises": "true",
+            "obsidian_since_last": "true", "obsidian_followup": "true", "obsidian_synopsis": "true",
+            "obsidian_templates": "true", "obsidian_answers": "true", "obsidian_notes": "true",
+            "obsidian_transcript_times": "true", "obsidian_transcript_speakers": "true",
             "obsidian_generate": "true",  # make the overview and tasks for the note if they are missing
             "ask_import_params": "true",  # the import window asks the processing of new files (static/js/importdlg.js)
             "work_day_start": "9",  # the working day of the home page, hours; an end before the start runs past midnight
@@ -299,6 +304,17 @@ def init_db() -> None:
             cur.execute("UPDATE settings SET value = '100' WHERE key = 'ui_scale' AND value = '75'")
             cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('ui_scale_default_v2', '1')")
 
+        # One-time: the single switch «Остальной анализ» (obsidian_more) became a switch per part; turned off,
+        # it turns off each part it held (app/obsidian.FORMER_MORE)
+        if not cur.execute("SELECT 1 FROM settings WHERE key = 'obsidian_parts_v1'").fetchone():
+            if cur.execute("SELECT 1 FROM settings WHERE key = 'obsidian_more' AND value = 'false'").fetchone():
+                for k in ("obsidian_decisions", "obsidian_since_last", "obsidian_followup", "obsidian_synopsis",
+                          "obsidian_templates", "obsidian_answers"):
+                    cur.execute("UPDATE settings SET value = 'false' WHERE key = ?", (k,))
+            cur.execute("DELETE FROM settings WHERE key = 'obsidian_more'")
+            cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('obsidian_parts_v1', '1')")
+
+        _one_notes_folder(cur)
         drop_cloud_leftovers(cur)
 
         # Search by meaning (app/semantic.py): transcript chunks with their embedding vectors, and
@@ -752,6 +768,26 @@ def forget_settings() -> None:
     global _settings_cache
     with _db_lock:
         _settings_cache = None
+
+
+def _one_notes_folder(cur) -> None:
+    """One folder for the notes (asked by the user: «почему дважды выбирается папка?»): the vault and the folder
+    inside it become the folder they made (app/obsidian.vault_dir), so the notes stay where they are; without a
+    vault the folder inside it is dropped. Runs at every start: after it nothing is left to join."""
+    row = cur.execute("SELECT value FROM settings WHERE key = 'obsidian_subfolder'").fetchone()
+    sub = (row[0] if row else "") or ""
+    if not sub.strip():
+        return
+    row = cur.execute("SELECT value FROM settings WHERE key = 'obsidian_vault'").fetchone()
+    vault = ((row[0] if row else "") or "").strip()
+    if vault:
+        try:
+            from app.obsidian import vault_dir
+        except Exception:  # the app's packages are not there (the release CI): the two settings keep working
+            return
+        folder = vault_dir({"obsidian_vault": vault, "obsidian_subfolder": sub})
+        cur.execute("UPDATE settings SET value = ? WHERE key = 'obsidian_vault'", (str(folder),))
+    cur.execute("UPDATE settings SET value = '' WHERE key = 'obsidian_subfolder'")
 
 
 def get_all_settings() -> Dict[str, str]:

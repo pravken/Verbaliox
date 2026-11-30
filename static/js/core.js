@@ -955,7 +955,6 @@ function openModal(name, tab) {
     loadVoiceProfiles();
     loadDubInfo();
     populateAudioInputDevices();
-    refreshExportDirLabel();
     refreshRecordingsDirLabel();
     refreshObsidianStatus();
     nextFrame(() => drawIdleSoundCloudBars('settings-waveform-canvas'));

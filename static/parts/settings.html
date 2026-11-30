@@ -956,17 +956,8 @@
           </div>
         </div>
 
-        <!-- The folders: the one an export suggests first, the one watched for new files (app/watch_folder.py) -->
+        <!-- The folder watched for new files (app/watch_folder.py) -->
         <div class="settings-card" data-sx-keys="экспорт export автоимпорт auto-import watch">
-          <div class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="exportDirTitle">Папка для экспорта</span>
-              <span class="sx-row-cap" data-i18n="exportDirDesc">Предлагается первой в окне «Сохранить как»</span>
-              <span id="set-export-dir" class="sx-row-cap sx-path"></span></span>
-            <div class="sx-row-ctl">
-              <button data-click="pickExportDir" class="ui-btn ui-btn-subtle" data-i18n="exportDirPickBtn">Выбрать…</button>
-              <button data-click="openExportDir" class="ui-btn ui-btn-subtle" data-i18n="exportDirOpenBtn">Открыть</button>
-            </div>
-          </div>
           <div class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="watchTitle">Папка автоимпорта</span>
               <span class="sx-row-cap" data-i18n="watchDesc">Новые файлы из папки расшифровываются автоматически</span>
@@ -980,26 +971,20 @@
         </div>
 
         <!-- Obsidian vault (app/obsidian.py) -->
-        <div class="settings-card" data-sx-keys="Obsidian vault Markdown реэкспорт заметки notes фичи">
+        <div class="settings-card" data-sx-keys="Obsidian vault Markdown MD реэкспорт заметки notes фичи содержимое content YAML свойства properties">
           <div class="sx-card-head">
             <div>
-              <h4 class="sx-card-title" data-i18n="obsTitle">Obsidian</h4>
-              <p class="sx-card-cap" data-i18n="obsDesc">Заметка на каждую встречу: участники, обзор, задачи, расшифровка</p>
+              <h4 class="sx-card-title" data-i18n="obsTitle">Заметки (Markdown)</h4>
+              <p class="sx-card-cap" data-i18n="obsDesc">Заметка Markdown на каждую встречу в выбранной папке, например в хранилище Obsidian. Сама программа Obsidian не нужна</p>
             </div>
             <span id="obs-pill" class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-white/5 text-apple-secondary shrink-0"></span>
           </div>
           <div class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="obsVaultLabel">Папка хранилища</span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="obsVaultLabel">Папка для заметок</span>
               <span id="set-obsidian-vault" class="sx-row-cap sx-path"></span></span>
             <div class="sx-row-ctl">
               <button data-click="pickObsidianVault" class="ui-btn ui-btn-subtle" data-i18n="exportDirPickBtn">Выбрать…</button>
               <button data-click="openObsidianFolder" class="ui-btn ui-btn-subtle" data-i18n="exportDirOpenBtn">Открыть</button>
-            </div>
-          </div>
-          <div class="sx-row">
-            <span class="sx-row-text"><label for="set-obsidian-subfolder" class="sx-row-label" data-i18n="obsSubfolderLabel">Папка внутри хранилища</label></span>
-            <div class="sx-row-ctl">
-              <input id="set-obsidian-subfolder" type="text" placeholder="Verbaliox" data-input="updateObsidianPreview" class="sx-input sx-ctl-w" />
             </div>
           </div>
           <div class="sx-row">
@@ -1010,7 +995,7 @@
             </div>
           </div>
           <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="obsAutoToggle">Сохранять заметку автоматически</span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="obsAutoToggle">Сохранять заметки автоматически</span>
               <span class="sx-row-cap" data-i18n="obsAutoHint">При включении сохраняются и все прежние записи</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-obsidian-auto" />
           </label>
@@ -1022,15 +1007,48 @@
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="obsGenerateToggle">Создавать обзор и задачи для заметки, если их ещё нет</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-obsidian-generate" checked />
           </label>
+          <!-- What the note holds (app/obsidian.PARTS): the automatic note and «Экспорт → MD (Obsidian)» alike -->
           <div class="sx-block">
-            <div class="sx-row-label" data-i18n="obsIncludeLabel">Что включать в заметку</div>
-            <div class="grid grid-cols-2 gap-x-3">
-              <label class="settings-toggle flex items-center gap-2.5 cursor-pointer text-xs text-apple-label"><input type="checkbox" id="set-obsidian-summary" checked class="rounded bg-apple-sidebar border-white/20 text-apple-blue" /><span data-i18n="obsIncSummary">«Кратко» и обзор</span></label>
-              <label class="settings-toggle flex items-center gap-2.5 cursor-pointer text-xs text-apple-label"><input type="checkbox" id="set-obsidian-tasks" checked class="rounded bg-apple-sidebar border-white/20 text-apple-blue" /><span data-i18n="obsIncTasks">Задачи</span></label>
-              <label class="settings-toggle flex items-center gap-2.5 cursor-pointer text-xs text-apple-label"><input type="checkbox" id="set-obsidian-chapters" checked class="rounded bg-apple-sidebar border-white/20 text-apple-blue" /><span data-i18n="obsIncChapters">Главы</span></label>
-              <label class="settings-toggle flex items-center gap-2.5 cursor-pointer text-xs text-apple-label"><input type="checkbox" id="set-obsidian-transcript" checked class="rounded bg-apple-sidebar border-white/20 text-apple-blue" /><span data-i18n="obsIncTranscript">Расшифровка</span></label>
-              <label class="settings-toggle flex items-center gap-2.5 cursor-pointer text-xs text-apple-label"><input type="checkbox" id="set-obsidian-stats" checked class="rounded bg-apple-sidebar border-white/20 text-apple-blue" /><span data-i18n="obsIncStats">Участники: кто сколько говорил, реплики, монологи</span></label>
-              <label class="settings-toggle flex items-center gap-2.5 cursor-pointer text-xs text-apple-label"><input type="checkbox" id="set-obsidian-more" checked class="rounded bg-apple-sidebar border-white/20 text-apple-blue" /><span data-i18n="obsIncMore">Остальной анализ: решения, письмо, конспект, свои шаблоны, ответы</span></label>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="obsContentTitle">Содержимое заметки</span>
+              <span class="sx-row-cap" data-i18n="obsContentDesc">Для автоматических заметок и заметок из меню «Экспорт». Разделы без содержимого не выводятся</span></span>
+            <div class="mdc">
+            <div class="mdc-groups">
+              <div class="mdc-group">
+                <div class="mdc-cap" data-i18n="obsGrpProps">Свойства</div>
+                <div class="mdc-list">
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-props" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncProps">Свойства (YAML)</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-participants_line" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncPeopleLine">Строка «Участники»</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-contents" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncContents">Содержание</span></label></div>
+                </div>
+              </div>
+              <div class="mdc-group">
+                <div class="mdc-cap" data-i18n="obsGrpResults">Итоги</div>
+                <div class="mdc-list">
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-summary" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncSummary">«Кратко» и обзор</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-promises" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncPromises">Задачи по людям</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-tasks" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncTasks">Задачи</span></label><label class="mdc-item mdc-dep"><input type="checkbox" id="set-obsidian-tasks_checklist" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncChecklist">Чек-листом</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-chapters" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncChapters">Главы</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-stats" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncStats">Статистика разговора</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-decisions" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncDecisions">Решения</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-followup" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncFollowup">Письмо после встречи</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-synopsis" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncSynopsis">Конспект</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-since_last" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncSinceLast">С прошлой встречи</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-answers" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncAnswers">Ответы ассистента</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-templates" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncTemplates">Шаблоны анализа</span></label></div>
+                </div>
+              </div>
+              <div class="mdc-group">
+                <div class="mdc-cap" data-i18n="obsGrpText">Текст</div>
+                <div class="mdc-list">
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-notes" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncNotes">Заметки со встречи</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-transcript" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncTranscript">Расшифровка</span></label><label class="mdc-item mdc-dep"><input type="checkbox" id="set-obsidian-transcript_times" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncTimes">Время реплик</span></label><label class="mdc-item mdc-dep"><input type="checkbox" id="set-obsidian-transcript_speakers" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncSpeakers">Имена говорящих</span></label></div>
+                </div>
+              </div>
+            </div>
+            <div class="mdc-preview">
+              <div class="mdc-cap" data-i18n="obsMdPreview">Пример заметки</div>
+              <pre id="obs-md-preview" class="mdc-pre"></pre>
+            </div>
             </div>
           </div>
           <div class="sx-row">

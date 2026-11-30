@@ -49,15 +49,9 @@ def api_export_meeting(meeting_id: int, fmt: str, lang: Optional[str] = None, va
     }
     return Response(content=content, media_type=media_type, headers=headers)
 
-@router.post("/api/export-dir/pick")
-def api_pick_export_dir() -> Dict[str, Any]:
-    """Lets the user choose the default export folder via a native folder dialog."""
-    chosen = _pick_path_native("folder", _default_export_dir())
-    if not chosen:
-        return {"ok": False, "cancelled": True}
-    update_settings({"export_dir": chosen})
-    return {"ok": True, "folder": chosen}
-
+# The folder of the exports: no setting of its own on the page (asked by the user: «я же сам потом выбираю куда
+# сохранить»); every «Сохранить как» remembers its folder (app/main._remember_export_dir), the next one starts
+# there, an export saved by itself after its job (app/pending_exports.py) goes there
 @router.get("/api/export-dir")
 def api_get_export_dir() -> Dict[str, Any]:
     return {"folder": str(_default_export_dir())}
@@ -350,7 +344,16 @@ def api_pick_obsidian_vault() -> Dict[str, Any]:
     if not chosen:
         return {"ok": False, "cancelled": True}
     update_settings({"obsidian_vault": chosen})
-    return {"ok": True, "folder": chosen, "is_vault": (Path(chosen) / ".obsidian").is_dir()}
+    return {"ok": True, "folder": chosen, "is_vault": _in_vault(Path(chosen))}
+
+
+def _in_vault(folder: Path) -> bool:
+    """The folder of the notes is an Obsidian vault or a folder inside one (the notes folder is one setting now:
+    a vault's subfolder is chosen as it is)."""
+    try:
+        return any((p / ".obsidian").is_dir() for p in (folder, *folder.parents))
+    except OSError:
+        return False
 
 @router.post("/api/obsidian/export-all")
 def api_obsidian_export_all(missing_only: bool = False, complete: bool = False) -> Dict[str, Any]:
@@ -380,8 +383,9 @@ def api_obsidian_status() -> Dict[str, Any]:
     target = vault_dir(settings)
     return {
         "vault": vault,
-        "exists": bool(vault) and Path(vault).is_dir(),
-        "is_vault": bool(vault) and (Path(vault) / ".obsidian").is_dir(),
+        # a folder the first note makes (its parent is there) is not «not found»
+        "exists": bool(vault) and (Path(vault).is_dir() or Path(vault).parent.is_dir()),
+        "is_vault": bool(vault) and _in_vault(Path(vault)),
         "folder": str(target) if target else "",
     }
 
