@@ -712,6 +712,29 @@ await step('settings search finds renamed options', async () => {
   expect(Object.values(found).every(Boolean), `settings search: ${JSON.stringify(found)}`);
 });
 
+// The settings moved to «Запись» (asked by the user: the presets, the automatic recording, the translators of the
+// captions, the import and the file names were spread over other tabs) are found there by their new words and
+// by their old ones
+await step('settings search finds moved options', async () => {
+  await page.evaluate(() => openModal('settings', 'general'));
+  const found = await page.evaluate(() => Object.fromEntries([
+    ['Записывать', 'set-record-preset'], ['Набор записи по умолчанию', 'set-record-preset'], ['Готовые настройки', 'set-record-preset'],
+    ['Настройки для звонков', 'set-call-preset'], ['Набор записи для звонков', 'set-call-preset'],
+    ['Автоматическая запись', 'set-meetings-autorecord'], ['все встречи из календаря', 'set-meetings-autorecord'],
+    ['очными встречами', 'set-meetings-ask-inperson'], ['Новая встреча Teams', 'set-meeting-follow'],
+    ['Субтитры: «Качество»', 'set-live-tr-quality'], ['Субтитры: «Быстро»', 'set-live-tr-fast'], ['Перевод субтитров', 'set-live-tr-quality'],
+    ['Спрашивать параметры при импорте', 'set-ask-import'], ['Папка автоимпорта', 'watch-folder-path'], ['автоимпорт', 'watch-folder-path'],
+    ['Копировать импортированные', 'set-import-copy'], ['Имена файлов', 'set-file-name-template'], ['Папки по дате', 'set-date-folders'],
+  ].map(([q, id]) => {
+    settingsSearch(q);
+    const card = document.getElementById(id).closest('.settings-card');
+    const sec = card.closest('[data-stab]');
+    return [q, !card.classList.contains('hidden') && !sec.classList.contains('hidden') && sec.dataset.stab === 'record'];
+  })));
+  await page.evaluate(() => { clearSettingsSearch(); closeModal('settings'); });
+  expect(Object.values(found).every(Boolean), `moved settings: ${JSON.stringify(found)}`);
+});
+
 // «Набор записи по умолчанию» (the former «Записывать» decided nothing: a recording took the source of the studio's ★
 // preset): the list writes the studio's ★, the studio opens with that preset, its source is shown under its name
 await step('default recording preset', async () => {

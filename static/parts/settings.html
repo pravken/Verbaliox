@@ -349,7 +349,7 @@
         </div>
 
         <!-- Live captions in the studio; the Teams captions read while recording (app/teams_captions.py) -->
-        <div class="settings-card" data-sx-keys="субтитры captions live модель субтитров перевод translation модели перевода качество quality быстро fast Hy-MT TranslateGemma диктовка с переводом Teams участники speakers">
+        <div class="settings-card" data-sx-keys="субтитры captions live модель субтитров перевод translation модели перевода Субтитры: «Качество» Субтитры: «Быстро» качество quality быстро fast Hy-MT TranslateGemma диктовка с переводом Teams участники speakers">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="liveCapTitle">Субтитры во время записи</h4></div>
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="liveAutoToggle">Включать при начале записи</span>
@@ -437,23 +437,68 @@
           </label>
         </div>
 
-        <!-- Where recordings made in the app are kept; imported files copied or referred to -->
-        <div class="settings-card" data-sx-keys="папка для записей folder импорт import копировать copy">
+        <!-- Where recordings made in the app are kept -->
+        <div class="settings-card" data-sx-keys="папка для записей recordings folder">
           <div class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="recDirTitle">Папка для записей</span>
-              <span id="set-recordings-dir" class="sx-row-cap sx-path"></span>
-              <span id="set-imports-dir" class="sx-row-cap sx-path"></span></span>
+              <span id="set-recordings-dir" class="sx-row-cap sx-path"></span></span>
             <div class="sx-row-ctl">
               <button data-click="resetRecordingsDir" id="recdir-reset-btn" class="hidden ui-btn ui-btn-subtle" data-i18n="recDirReset">Сбросить</button>
               <button data-click="pickRecordingsDir" class="ui-btn ui-btn-subtle" data-i18n="exportDirPickBtn">Выбрать…</button>
               <button data-click="openRecordingsDir" class="ui-btn ui-btn-subtle" data-i18n="exportDirOpenBtn">Открыть</button>
             </div>
           </div>
+        </div>
+
+        <!-- File names of recordings, exports and notes; folders by date (app/naming.py): the recordings' own files
+             are named and placed by them too -->
+        <div class="settings-card" data-sx-keys="имена файлов file names шаблон template папки по дате date folders экспорт export">
+          <div class="sx-head"><h4 class="sx-card-title" data-i18n="fileNameTitle">Имена и папки файлов</h4>
+            <p class="sx-card-cap" data-i18n="fileNameScope">Для записей, экспорта и заметок</p></div>
+          <input id="set-file-name-template" type="text" spellcheck="false" placeholder="{date} {title}" data-input="updateFileNamePreview"
+            class="sx-input sx-mono w-full" />
+          <div class="flex flex-wrap gap-1" id="file-name-tokens"></div>
+          <div class="sx-row-cap" data-i18n="fileNameDesc">{date}, {time}, {title}, {lang} — дата, время, название, язык</div>
+          <div class="text-[11.5px] text-apple-tertiary font-mono break-all" id="file-name-preview"></div>
+          <div class="sx-row">
+            <span class="sx-row-text"><label for="set-date-folders" class="sx-row-label" data-i18n="dateFoldersLabel">Папки по дате</label>
+              <span class="sx-row-cap" data-i18n="dateFoldersCap">Уже сохранённые записи и заметки переносятся автоматически</span></span>
+            <div class="sx-row-ctl">
+              <select id="set-date-folders" data-change="updateFileNamePreview" class="sx-select">
+                <option value="off" data-i18n="dateFoldersOff">Не создавать</option>
+                <option value="day" data-i18n="dateFoldersDay">По дням — 2026-10-21</option>
+                <option value="month" data-i18n="dateFoldersMonth">По месяцам — 2026-10</option>
+                <option value="year_month" data-i18n="dateFoldersYearMonth">Год и месяц — 2026\2026-10</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Imported files: copied or referred to, the window of their parameters, the folder watched for new files
+             (app/watch_folder.py) -->
+        <div class="settings-card" data-sx-keys="импорт import копировать copy спрашивать параметры автоимпорт auto-import watch папка автоимпорта">
+          <div class="sx-head"><h4 class="sx-card-title" data-i18n="importCardTitle">Импорт</h4></div>
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="importCopyTitle">Копировать импортированные файлы в папку программы</span>
-              <span class="sx-row-cap" data-i18n="importCopyHint">Выключено — запись ссылается на файл: его нельзя перемещать и удалять</span></span>
+              <span class="sx-row-cap" data-i18n="importCopyHint">Выключено — запись ссылается на файл: его нельзя перемещать и удалять</span>
+              <span id="set-imports-dir" class="sx-row-cap sx-path"></span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-import-copy" />
           </label>
+          <label class="sx-row">
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasAskImport">Спрашивать параметры при импорте</span>
+              <span class="sx-row-cap" data-i18n="rdSasAskImportHint">Перед расшифровкой новых файлов — окно выбора модели и обработки звука</span></span>
+            <input type="checkbox" role="switch" class="vs-switch" id="set-ask-import" checked />
+          </label>
+          <div class="sx-row">
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="watchTitle">Папка автоимпорта</span>
+              <span class="sx-row-cap" data-i18n="watchDesc">Новые файлы из папки расшифровываются автоматически</span>
+              <span id="watch-folder-path" class="sx-row-cap sx-path"></span>
+              <span class="sx-row-cap"><span id="watch-folder-status"></span></span></span>
+            <div class="sx-row-ctl">
+              <button data-click="watchFolderOff" class="ui-btn ui-btn-subtle" data-i18n="hotkeyClear">Отключить</button>
+              <button data-click="pickWatchFolder" class="ui-btn ui-btn-subtle" data-i18n="exportDirPickBtn">Выбрать…</button>
+            </div>
+          </div>
         </div>
         </div>
         <div data-stab="hotkeys" class="sx-section sx-sub space-y-3 hidden">
@@ -625,14 +670,9 @@
           </label>
         </div>
 
-        <!-- The transcript: the import window, how the text is shown -->
-        <div class="settings-card" data-sx-keys="запинки fillers спорные disputed импорт import">
+        <!-- The transcript: how the text is shown -->
+        <div class="settings-card" data-sx-keys="запинки fillers спорные disputed">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="sxTranscriptTitle">Расшифровка</h4></div>
-          <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasAskImport">Спрашивать параметры при импорте</span>
-              <span class="sx-row-cap" data-i18n="rdSasAskImportHint">Перед расшифровкой новых файлов — окно выбора модели и обработки звука</span></span>
-            <input type="checkbox" role="switch" class="vs-switch" id="set-ask-import" checked />
-          </label>
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasFillersView">Показывать текст без запинок</span>
               <span class="sx-row-cap" data-i18n="rdSasFillersViewHint">Только при показе; сам текст не меняется</span></span>
@@ -958,42 +998,6 @@
           <div class="sx-section-head">
             <h3 class="sx-section-title" data-i18n="rdSasNavExport">Экспорт и связи</h3>
           </div>
-        <!-- File names of recordings and exports (app/naming.py) -->
-        <div class="settings-card" data-sx-keys="имена файлов file names шаблон template папки по дате">
-          <div class="sx-head"><h4 class="sx-card-title" data-i18n="fileNameTitle">Имена файлов</h4>
-            <p class="sx-card-cap" data-i18n="fileNameDesc">{date}, {time}, {title}, {lang} — дата, время, название, язык</p></div>
-          <input id="set-file-name-template" type="text" spellcheck="false" placeholder="{date} {title}" data-input="updateFileNamePreview"
-            class="sx-input sx-mono w-full" />
-          <div class="flex flex-wrap gap-1" id="file-name-tokens"></div>
-          <div class="text-[11.5px] text-apple-tertiary font-mono break-all" id="file-name-preview"></div>
-          <div class="sx-row">
-            <span class="sx-row-text"><label for="set-date-folders" class="sx-row-label" data-i18n="dateFoldersLabel">Папки по дате</label>
-              <span class="sx-row-cap" data-i18n="dateFoldersCap">Уже сохранённые записи и заметки переносятся автоматически</span></span>
-            <div class="sx-row-ctl">
-              <select id="set-date-folders" data-change="updateFileNamePreview" class="sx-select">
-                <option value="off" data-i18n="dateFoldersOff">Не создавать</option>
-                <option value="day" data-i18n="dateFoldersDay">По дням — 2026-10-21</option>
-                <option value="month" data-i18n="dateFoldersMonth">По месяцам — 2026-10</option>
-                <option value="year_month" data-i18n="dateFoldersYearMonth">Год и месяц — 2026\2026-10</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <!-- The folder watched for new files (app/watch_folder.py) -->
-        <div class="settings-card" data-sx-keys="экспорт export автоимпорт auto-import watch">
-          <div class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="watchTitle">Папка автоимпорта</span>
-              <span class="sx-row-cap" data-i18n="watchDesc">Новые файлы из папки расшифровываются автоматически</span>
-              <span id="watch-folder-path" class="sx-row-cap sx-path"></span>
-              <span class="sx-row-cap"><span id="watch-folder-status"></span></span></span>
-            <div class="sx-row-ctl">
-              <button data-click="watchFolderOff" class="ui-btn ui-btn-subtle" data-i18n="hotkeyClear">Отключить</button>
-              <button data-click="pickWatchFolder" class="ui-btn ui-btn-subtle" data-i18n="exportDirPickBtn">Выбрать…</button>
-            </div>
-          </div>
-        </div>
-
         <!-- Obsidian vault (app/obsidian.py) -->
         <div class="settings-card" data-sx-keys="Obsidian vault Markdown MD реэкспорт заметки notes фичи содержимое content YAML свойства properties">
           <div class="sx-card-head">
