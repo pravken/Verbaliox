@@ -2579,6 +2579,25 @@ await step('delete from the open recording', async () => {
   expect(await page.evaluate(() => state.meetings.some(m => m.id === 1)), 'the recording was deleted by a cancel');
 });
 
+// «Сегодня» counts the time in meetings so far (asked by the user): the calendar's meetings and the day's recordings,
+// overlaps once, only the time gone by
+await step('today counts the time in meetings', async () => {
+  const r = await page.evaluate(() => {
+    const p2 = n => String(n).padStart(2, '0'), at = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:00`;
+    const keep = state.meetings, now = Date.now();
+    // 30 min from 50 min ago, and 30 min from 40 min ago (overlapping: 40 min together), and one still running (10 min gone)
+    state.meetings = [{ id: 9921, duration: 1800, recorded_at: at(new Date(now - 50 * 60e3)) }, { id: 9922, duration: 1800, recorded_at: at(new Date(now - 40 * 60e3)) },
+      { id: 9923, duration: 3600, recorded_at: at(new Date(now - 10 * 60e3)) }];
+    const keepEv = home.events; home.events = [];
+    const min = Math.round(tdMeetingMinutesToday());
+    state.meetings = keep; home.events = keepEv;
+    switchAppView('home'); renderHomeNow();
+    return [min, [...document.querySelectorAll('.td-pill')].some(x => /на встречах/.test(x.textContent))];
+  });
+  expect(Math.abs(r[0] - 50) <= 1, `the minutes in meetings: ${r[0]} (50 expected: 40 overlapping, 10 of the running one)`);
+  expect(r[1], 'no «на встречах» in the head of «Сегодня»');
+});
+
 // «Очередь» as the island of the top strip and the load of the status bar: each opens its window next to it, Escape
 // and a click outside close it
 await step('queue and load windows', async () => {
