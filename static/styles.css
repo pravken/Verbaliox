@@ -1186,6 +1186,31 @@ input[type="range"].rp-volume::-webkit-slider-thumb { -webkit-appearance: none; 
 .rp-xo-row { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 2px 10px 6px; }
 .rp-xo { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-label); line-height: 1.35; color: #C7C7CC; cursor: pointer; }
 .rp-xo input { margin: 0; accent-color: var(--accent); }
+/* The export menu (renderExportMenu in static/js/menus.js): a section's name in the type of the recording menu's
+   title; «Текст встречи» chooses what the document holds; the formats of every section are one row of buttons of
+   one size on one five-column grid, so the columns line up from section to section */
+#export-menu { width: 392px; overscroll-behavior: contain; }
+/* its menus (this one, «Перевод») open over the player below: the head stands above it (both were z-20, and the player,
+   later in the page, covered the lower part of the menu) */
+#workspace-header { z-index: 30; }
+.xm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; padding: 6px 10px 4px;
+  font-size: var(--fs-label); font-weight: 600; line-height: 1.3; }
+.xm-seg { display: flex; gap: 2px; margin: 2px 10px 6px; padding: 2px; border-radius: 8px; background: rgba(118, 118, 128, 0.24); }
+.xm-seg-btn { flex: 1 1 auto; height: 24px; padding: 0 5px; border-radius: 6px; font-size: var(--fs-label); font-weight: 500; line-height: 1;
+  white-space: nowrap; color: var(--hc-dim, #AEAEB2); transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease; }
+.xm-seg-btn:not(.is-on):not([aria-disabled="true"]):hover { color: #F5F5F7; }
+.xm-seg-btn.is-on { background: #636366; color: #FFFFFF; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+.xm-seg-btn[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.xm-opts.is-off { visibility: hidden; }
+.xm-fmts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 2px 10px 6px; }
+.xm-fmt { height: 28px; min-width: 0; border-radius: 7px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04);
+  font-size: var(--fs-label); font-weight: 600; letter-spacing: 0.02em; color: #E5E5EA;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease; }
+.xm-fmt:not([aria-disabled="true"]):hover { background: var(--fill-bg); border-color: var(--fill-bg); color: var(--fill-fg); }
+.xm-fmt:not([aria-disabled="true"]):active { background: var(--fill-bg-hover); }
+.xm-fmt[aria-disabled="true"] { opacity: 0.35; cursor: default; }
+.xm-note { padding: 0 10px 4px; font-size: 11px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .xm-seg-btn, .xm-fmt { transition: none; } }
 .ri-title { flex: 1; margin: 0; font-size: var(--fs-title); letter-spacing: -0.015em; line-height: 1.3; font-weight: 700; color: #fff; }
 .ri-scroll { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 .ri-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }

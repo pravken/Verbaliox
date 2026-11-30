@@ -1513,6 +1513,9 @@ async function exportMeetingById(id, fmt, opts) {
     if (!xo.times) params.set('times', 'false');
     if (!xo.names) params.set('names', 'false');
     if (xo.nofill) params.set('nofill', 'true');
+    // what the document holds (the choice of «Текст встречи»); a translation is saved whole
+    const content = opts && opts.menu && !opts.lang ? exportContent() : 'all';
+    if (content !== 'all') params.set('content', content);
     const qs = params.toString() ? `?${params}` : '';
     const res = await fetch(`/api/meetings/${id}/export/${fmt}${qs}`);
     if (!res.ok) {
