@@ -477,7 +477,7 @@ function setUILanguage(lang) {
   if (typeof refreshTasksCount === 'function') refreshTasksCount(true);
   if (typeof scheduleFitTopbar === 'function') scheduleFitTopbar();
   if (typeof rpApplyMini === 'function') rpApplyMini();  // the minimize button's title and label
-  if (typeof miniPlayerSync === 'function') miniPlayerSync(true);  // the labels of the status bar's mini player
+  if (typeof playerDockSync === 'function') playerDockSync();  // the title's tooltip of the docked player
   if (state.system) {
     const p = state.system.paths;
     const dirEl = document.getElementById('settings-data-dir');
@@ -721,7 +721,7 @@ const TOAST_ICONS = {
 };
 // The notices stand above what lies at the bottom right of the page: the player's controls and the assistant's
 // question (the notice of an update covered «Отправить» and the player's volume for its seconds: audit)
-const TOAST_CLEAR_OF = '.rp-body, .as-compose';
+const TOAST_CLEAR_OF = '.rp-body, .as-compose, #player-dock';  // the docked player: its title line too (player.js)
 function liftToasts() {
   const stack = document.getElementById('toast');
   if (!stack) return;

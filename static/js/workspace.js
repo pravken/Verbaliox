@@ -91,7 +91,7 @@ async function selectMeeting(id, reloadPlayer = true) {
   renderMeetingsSidebar();
   if (state.activeWorkspaceTab === 'info' && (prevId !== m.id || reloadPlayer)) loadMeetingInfo();
   if (state.appView === 'ask') renderAskScope();
-  if (typeof miniPlayerSync === 'function') miniPlayerSync();  // the title of what plays (renamed), its player shown again
+  if (typeof playerDockSync === 'function') playerDockSync();  // the title of what plays (renamed) in the dock
 }
 
 // --- The model of the transcript (the row above the transcript tools). Each model's transcript is

@@ -1101,5 +1101,21 @@
 
     </div>
     </div>
+
+    <!-- The player docked under the other sections (static/js/player.js playerDockSync): while a recording plays
+         (or is paused after playing) and its view is not shown, #player-footer itself is moved into the slot, and
+         back to its place when the recording's view is shown again. The title leads back to it, ✕ stops it -->
+    <section id="player-dock" class="player-dock hidden" data-i18n-aria="dockAria" aria-label="Проигрыватель записи">
+      <div class="pd-head">
+        <button id="player-dock-title" class="pd-title" type="button" data-click="playerDockOpen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span></span>
+        </button>
+        <button class="pd-x" type="button" data-click="playerDockClose" data-i18n-title="dockClose" data-i18n-aria="dockClose"
+          title="Остановить и закрыть проигрыватель" aria-label="Остановить и закрыть проигрыватель">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>
+        </button>
+      </div>
+      <div id="player-dock-slot"></div>
+    </section>
   </main>
 

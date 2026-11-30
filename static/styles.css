@@ -1049,33 +1049,22 @@ label:has(> .vs-switch.vs-sm) { min-height: 24px; }
 .sb-queue { align-self: stretch; color: var(--hc-dim, #8E8E93); overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
 .sb-queue-busy { color: var(--accent-text); }
 .sb-queue:hover { color: #F5F5F7; }
-/* The mini player (player.js miniPlayerSync): a slim pill sized to the bar, centred in its free space. When the bar
-   is short of room its title shortens first (down to a few letters); its controls and the time keep their size */
-.sb-mini { display: inline-flex; align-items: center; gap: 8px; height: 22px; padding: 0 6px 0 2px; border-radius: 11px;
-  flex: 0 50 auto; min-width: 330px; max-width: 520px; background: rgb(var(--accent-rgb) / 0.10); border: 1px solid rgb(var(--accent-rgb) / 0.28); }
-.sb-mini.hidden { display: none; }
-/* the floor: the controls, the line and the time whole (hours included), a few letters of the title (the speed adds its own width) */
-.sb-mini:has(.sb-mini-speed:not(.hidden)) { min-width: 370px; }
-.sb-mini-btn { flex: none; width: 18px; height: 18px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; color: var(--hc-dim, #AEAEB2); }
-.sb-mini-btn svg { width: 11px; height: 11px; fill: currentColor; }
-.sb-mini-btn:hover { color: #F5F5F7; background: rgba(255, 255, 255, 0.08); }
-.sb-mini-play { color: #fff; background: var(--accent); }
-.sb-mini-play:hover { background: var(--accent-deep); }
-.sb-mini-play svg { width: 10px; height: 10px; }
-.sb-mini-x svg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
-.sb-mini-title { min-width: 48px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #E6E7EA; font-weight: 500; border-radius: 4px; }
-.sb-mini-title:hover { color: #fff; text-decoration: underline; text-decoration-color: rgb(var(--accent-hi-rgb) / 0.6); text-underline-offset: 3px; }
-.sb-mini-track { position: relative; flex: none; width: 88px; height: 18px; cursor: pointer; border-radius: 4px; touch-action: none; }
-.sb-mini-track::before, .sb-mini-fill { content: ''; position: absolute; left: 0; top: 50%; height: 3px; margin-top: -1.5px; border-radius: 2px; }
-.sb-mini-track::before { right: 0; background: rgba(255, 255, 255, 0.16); }
-.sb-mini-fill { width: calc(var(--mini-pos, 0) * 100%); background: var(--accent-hi); }
-.sb-mini-fill::after { content: ''; position: absolute; right: -4px; top: -2.5px; width: 8px; height: 8px; border-radius: 4px; background: #fff; opacity: 0; transition: opacity var(--dur, .15s) ease; }
-.sb-mini-track:hover .sb-mini-fill::after, .sb-mini-track:focus-visible .sb-mini-fill::after, .sb-mini-drag .sb-mini-fill::after { opacity: 1; }
-.sb-mini-time { flex: none; font-variant-numeric: tabular-nums; color: var(--hc-dim, #AEAEB2); }
-.sb-mini-speed { flex: none; color: var(--accent-text); font-weight: 600; font-variant-numeric: tabular-nums; }
-.sb-mini-speed.hidden, .sb-mini svg.hidden { display: none; }
-html .sb-mini :is(button, [tabindex]):focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
-@media (prefers-reduced-motion: reduce) { .sb-mini-fill::after { transition: none; } }
+/* The player docked under the other sections (player.js playerDockSync): the recording's own #player-footer moved
+   in, under a slim line with the recording's title and ✕. In the flow of the main column: the section above it gets
+   shorter, nothing is covered. The video stays with the recording (the sound plays on) */
+.player-dock { flex: none; display: flex; flex-direction: column; background: var(--bg); border-top: 1px solid var(--hc-line, rgba(255, 255, 255, 0.07)); }
+.player-dock.hidden { display: none; }
+.player-dock .rp-footer { border-top: 0; }
+.player-dock #video-drawer { display: none; }
+.pd-head { display: flex; align-items: center; gap: 8px; height: 30px; padding: 6px 16px 0 18px; }
+.pd-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 60%; height: 24px; padding: 0 6px; border-radius: 6px;
+  font-size: var(--fs-caption); font-weight: 600; color: #E6E7EA; }
+.pd-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-title svg { flex: none; width: 12px; height: 12px; fill: none; stroke: var(--accent-text); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.pd-title:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+.pd-x { margin-left: auto; flex: none; width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--hc-dim, #AEAEB2); }
+.pd-x:hover { color: #F5F5F7; background: rgba(255, 255, 255, 0.08); }
+.pd-x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 
 /* The settings window, moved into the main area as a page (mountSettingsPage) */
 .settings-page { display: flex; flex: 1; min-height: 0; padding: 20px 24px; }
