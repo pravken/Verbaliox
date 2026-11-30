@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 from app import events
 from app.database import get_meeting, get_pending_exports, set_pending_exports
 from app.export_build import DOC_FORMATS, EXPORT_VARIANTS, build_export_bytes, default_export_dir, unique_path
+from app.exporter import EXPORT_CONTENTS
 
 KINDS = ("doc", "video_soft", "video_burn", "dub_media", "dub_srt", "obsidian")
 MAX_TRIES = 1  # a job that failed is not started again for the same export
@@ -47,7 +48,8 @@ def normalize(item: Dict[str, Any]) -> Dict[str, Any]:
     raw_opts = item.get("opts") if isinstance(item.get("opts"), dict) else {}
     # The options of the export menu (time stamps, names, without fillers), applied when the file is written
     opts = {"times": raw_opts.get("times", True) is not False, "names": raw_opts.get("names", True) is not False,
-            "nofill": raw_opts.get("nofill") is True}
+            "nofill": raw_opts.get("nofill") is True,
+            "content": raw_opts.get("content") if raw_opts.get("content") in EXPORT_CONTENTS else "all"}
     return {"kind": kind, "fmt": fmt, "lang": lang, "variant": variant, "opts": opts, "tries": int(item.get("tries") or 0)}
 
 
