@@ -1594,25 +1594,6 @@ async function revealPath(path) {
   } catch (e) {}
 }
 
-async function refreshExportDirLabel() {
-  const el = document.getElementById('set-export-dir');
-  if (!el) return;
-  try {
-    const res = await fetch('/api/export-dir');
-    const data = await readJson(res);
-    el.textContent = data.folder || '';
-    el.title = data.folder || '';
-  } catch (e) {}
-}
-
-async function pickExportDir() {
-  try {
-    const res = await fetch('/api/export-dir/pick', { method: 'POST' });
-    const data = await readJson(res);
-    if (data && data.ok) refreshExportDirLabel();
-  } catch (e) {}
-}
-
 // --- Folder for recordings made in the app ---
 async function refreshRecordingsDirLabel() {
   try {
@@ -1897,9 +1878,12 @@ async function unloadAllModelsNow(stop = false) {
   if (again && await askConfirm(t('unloadStopAsk'), true, t('unloadStopOk'))) unloadAllModelsNow(true);
 }
 
-function openExportDir() {
-  const el = document.getElementById('set-export-dir');
-  if (el && el.textContent) revealPath(el.textContent);
+// The folder the last «Сохранить как» chose, where an export saved by itself after its job goes
+async function openExportDir() {
+  try {
+    const data = await readJson(await fetch('/api/export-dir'));
+    if (data && data.folder) revealPath(data.folder);
+  } catch (e) {}
 }
 
 // The language model the first-run wizard picks, downloaded from its card

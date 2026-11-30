@@ -49,15 +49,9 @@ def api_export_meeting(meeting_id: int, fmt: str, lang: Optional[str] = None, va
     }
     return Response(content=content, media_type=media_type, headers=headers)
 
-@router.post("/api/export-dir/pick")
-def api_pick_export_dir() -> Dict[str, Any]:
-    """Lets the user choose the default export folder via a native folder dialog."""
-    chosen = _pick_path_native("folder", _default_export_dir())
-    if not chosen:
-        return {"ok": False, "cancelled": True}
-    update_settings({"export_dir": chosen})
-    return {"ok": True, "folder": chosen}
-
+# The folder of the exports: no setting of its own on the page (asked by the user: «я же сам потом выбираю куда
+# сохранить»); every «Сохранить как» remembers its folder (app/main._remember_export_dir), the next one starts
+# there, an export saved by itself after its job (app/pending_exports.py) goes there
 @router.get("/api/export-dir")
 def api_get_export_dir() -> Dict[str, Any]:
     return {"folder": str(_default_export_dir())}
