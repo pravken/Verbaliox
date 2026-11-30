@@ -37,12 +37,12 @@ def _build_export_bytes(
 
 @router.get("/api/meetings/{meeting_id}/export/{fmt}")
 def api_export_meeting(meeting_id: int, fmt: str, lang: Optional[str] = None, variant: str = "translated",
-                       times: bool = True, names: bool = True, nofill: bool = False) -> Response:
+                       times: bool = True, names: bool = True, nofill: bool = False, content: str = "all") -> Response:
     m = get_meeting(meeting_id)
     if not m:
         raise HTTPException(status_code=404, detail="Встреча не найдена")
 
-    content, media_type, filename = _build_export_bytes(m, fmt, lang, variant, {"times": times, "names": names, "nofill": nofill})
+    content, media_type, filename = _build_export_bytes(m, fmt, lang, variant, {"times": times, "names": names, "nofill": nofill, "content": content})
     encoded_filename = quote(filename)
     headers = {
         "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}",
@@ -410,7 +410,7 @@ class ExportRequestPayload(BaseModel):
     fmt: str = ""
     lang: Optional[str] = None
     variant: str = "translated"
-    opts: Optional[Dict[str, Any]] = None  # times, names, nofill of the export menu
+    opts: Optional[Dict[str, Any]] = None  # times, names, nofill, content of the export menu
     model: Optional[str] = None
 
 @router.post("/api/meetings/{meeting_id}/export-request")

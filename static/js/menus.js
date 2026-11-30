@@ -3,7 +3,15 @@
 
 // --- Export: every format in one menu. What the recording does not have yet (a translation, a
 // dub, even the transcript while it is being made) is made first, and the file is then saved into
-// the export folder by itself (app/pending_exports.py). ---
+// the export folder by itself (app/pending_exports.py). The sections: «Текст встречи» (what the document
+// holds, its options, its formats), «Субтитры», «Перевод», «Озвучка», «Звук» (shorter copies of the
+// recording), «Obsidian». The formats of a section are one row of buttons of one size, on one grid in every
+// section (.xm-fmts). ---
+const XM_CONTENTS = ['all', 'summary', 'transcript'];
+// The formats a translation is saved in, and those that have a bilingual version too (app/export_build.py)
+const XM_TR_FORMATS = ['docx', 'md', 'txt', 'srt', 'vtt'];
+const XM_BILINGUAL = ['docx', 'srt', 'vtt'];
+
 function exportLangChoices() {
   const m = state.activeMeeting;
   const have = Object.keys(meetingTranslations(m));
@@ -13,10 +21,35 @@ function exportLangChoices() {
   return { have, others: all };
 }
 
+function exportHasSummary(m) {
+  const s = (m && m.summaries) || {};
+  return !!String(s.protocol || s.tldr || '').trim();
+}
+
+// What a document of the meeting holds: the choice of «Текст встречи»; «Только итоги» stands only while the
+// recording has a summary
+function exportContent() {
+  const c = rpExportOptions().content;
+  return c === 'summary' && !exportHasSummary(state.activeMeeting) ? 'all' : c;
+}
+
+function setExportContent(c) {
+  if (!XM_CONTENTS.includes(c)) return;
+  state.exportOpts = { ...rpExportOptions(), content: c };
+  renderExportMenu();
+}
+
+function setExportBilingual(on) {
+  state.exportBilingual = !!on;
+  renderExportMenu();
+}
+
 function renderExportMenu() {
   const menu = document.getElementById('export-menu');
   const m = state.activeMeeting;
   if (!m) { menu.innerHTML = ''; return; }
+  // a choice in the menu draws it again: the focus stays on the same control
+  const keep = menu.contains(document.activeElement) ? document.activeElement.dataset.xmKey : '';
   const isVideo = !!m.is_video;
   const busy = !DONE_STATUSES.includes(m.status);
   const { have, others } = exportLangChoices();
@@ -31,66 +64,128 @@ function renderExportMenu() {
   if (!state.exportDubLang || !dubLangs.includes(state.exportDubLang)) state.exportDubLang = dubs[0] || (src === 'en' ? 'ru' : 'en');
   const dubLang = state.exportDubLang;
   const dubReady = dubs.includes(dubLang);
+  const mediaExt = isVideo ? 'MP4' : 'M4A';
 
-  const header = (label, extra = '') =>
-    `<div class="px-2.5 pt-2 pb-1 flex items-center justify-between gap-2"><span class="text-[11px] font-semibold uppercase tracking-wider text-apple-secondary">${escapeHtml(label)}</span>${extra}</div>`;
+  const header = (label, extra = '') => `<div class="xm-head text-apple-secondary"><span>${escapeHtml(label)}</span>${extra}</div>`;
+  const key = (payload) => [payload.kind, payload.fmt || '', payload.lang ? 'tr' : '', payload.variant || ''].join(':');
+  // a row of the menu: what is saved, the format at the right
   const item = (payload, label, tag, hint) =>
-    `<button data-click="runExport" data-click-args='[${jsArg(payload)}]' class="macos-menu-item gap-3" ${hint ? `title="${escapeHtml(hint)}"` : ''}>`
+    `<button data-click="runExport" data-click-args='[${jsArg(payload)}]' data-xm-key="${escapeHtml(key(payload))}" class="macos-menu-item gap-3" ${hint ? `title="${escapeHtml(hint)}"` : ''}>`
     + `<span class="truncate">${escapeHtml(label)}</span><span class="text-[11px] opacity-80 shrink-0">${escapeHtml(tag)}</span></button>`;
+  // a format button of a row; `off`: why it cannot be saved now (it keeps its place)
+  const fmt = (payload, label, hint, off = '') => off
+    ? `<button type="button" class="xm-fmt" aria-disabled="true" data-xm-key="${escapeHtml(key(payload))}" title="${escapeHtml(off)}">${escapeHtml(label)}</button>`
+    : `<button type="button" class="xm-fmt" data-click="runExport" data-click-args='[${jsArg(payload)}]' data-xm-key="${escapeHtml(key(payload))}" title="${escapeHtml(hint)}">${escapeHtml(label)}</button>`;
+  const fmts = (buttons) => `<div class="xm-fmts" data-xm-row>${buttons.join('')}</div>`;
   const note = (text, cls = 'text-apple-tertiary') => `<div class="px-2.5 pb-1 text-[11px] leading-snug ${cls}">${escapeHtml(text)}</div>`;
-  const sep = '<div class="my-1 border-t border-white/10"></div>';
-  const langSelect = (id, fn, options) =>
-    `<select id="${id}" ${pageCall('change', fn, [{ $: 'value' }])} ${pageCall('click', 'stopEvent', [{ $: 'event' }])} class="h-6 max-w-[150px] bg-apple-sidebar border apple-border rounded-md px-1.5 text-[11.5px] text-white focus:outline-none">${options}</select>`;
+  // one line; the whole of it in the tooltip
+  const line = (text, full) => `<div class="xm-note text-apple-tertiary" title="${escapeHtml(full)}">${escapeHtml(text)}</div>`;
+  const sep = '<div class="macos-menu-sep"></div>';
+  const langSelect = (id, fn, options, label) =>
+    `<select id="${id}" aria-label="${escapeHtml(label)}" data-xm-key="${id}" ${pageCall('change', fn, [{ $: 'value' }])} ${pageCall('click', 'stopEvent', [{ $: 'event' }])} class="h-6 max-w-[150px] bg-apple-sidebar border apple-border rounded-md px-1.5 text-[11.5px] text-white focus:outline-none">${options}</select>`;
+  const fileHint = { docx: 'Word (.docx)', md: 'Markdown (.md)', txt: `${t('exportPlainText')} (.txt)`, json: 'JSON (.json)', srt: `${t('exportSrtFile')} (.srt)`, vtt: `${t('exportVttFile')} (.vtt)` };
 
   let html = '';
   if (busy) html += note(t('exportWhileProcessing'), 'text-apple-amber');
-  html += header(t('exportGroupDoc'));
-  html += rpExportOptionsHtml();  // time stamps, names, without fillers: the text files take them (redesign_player.js)
-  html += item({ kind: 'doc', fmt: 'docx' }, 'Word', 'DOCX') + item({ kind: 'doc', fmt: 'md' }, 'Markdown', 'MD')
-    + item({ kind: 'doc', fmt: 'txt' }, t('exportPlainText'), 'TXT') + item({ kind: 'doc', fmt: 'json' }, 'JSON', 'JSON');
+
+  // «Текст встречи»: what the document holds, its options (those of the transcript; they keep their place, hidden,
+  // when the document has no transcript), its formats
+  const content = exportContent();
+  const hasSummary = exportHasSummary(m);
+  const seg = (c, label) => {
+    const on = c === content, off = c === 'summary' && !hasSummary;
+    return `<button type="button" role="radio" aria-checked="${on}" data-xm-key="content:${c}" class="xm-seg-btn${on ? ' is-on' : ''}"`
+      + (off ? ` aria-disabled="true" title="${escapeHtml(t('exportContentNoSummary'))}"` : ` data-click="setExportContent" data-click-args='${jsArg([c])}'`)
+      + `>${escapeHtml(label)}</button>`;
+  };
+  html += header(t('exportGroupMeeting'));
+  html += `<div class="xm-seg" data-xm-row role="radiogroup" aria-label="${escapeHtml(t('exportContentLabel'))}">`
+    + seg('all', t('exportContentAll')) + seg('summary', t('exportContentSummary')) + seg('transcript', t('exportContentTranscript')) + '</div>';
+  html += `<div class="xm-opts${content === 'summary' ? ' is-off' : ''}" data-xm-row>${rpExportOptionsHtml()}</div>`;  // redesign_player.js
+  html += fmts(['docx', 'md', 'txt', 'json'].map(f => fmt({ kind: 'doc', fmt: f }, f.toUpperCase(), fileHint[f])));
 
   html += sep + header(t('exportGroupSubs'));
-  html += item({ kind: 'doc', fmt: 'srt' }, t('exportSrtFile'), 'SRT') + item({ kind: 'doc', fmt: 'vtt' }, t('exportVttFile'), 'VTT');
+  html += fmts(['srt', 'vtt'].map(f => fmt({ kind: 'doc', fmt: f }, f.toUpperCase(), fileHint[f])));
   if (isVideo) {
     html += item({ kind: 'video_soft' }, t('exportVideoSoft'), t('exportTagVideo'), t('tipSubsSoft'))
       + item({ kind: 'video_burn' }, t('exportVideoBurn'), t('exportTagVideo'), t('tipSubsBurn'));
   }
 
+  // «Перевод»: the language, «Двуязычный», the formats (those without a bilingual version keep their place, off)
   const trOptions = (have.length ? `<optgroup label="${escapeHtml(t('exportLangReady'))}">${have.map(c => `<option value="${escapeHtml(c)}" ${c === trLang ? 'selected' : ''}>✓ ${escapeHtml(langName(c))}</option>`).join('')}</optgroup>` : '')
     + `<optgroup label="${escapeHtml(t('exportLangNew'))}">${others.map(o => `<option value="${escapeHtml(o.c)}" ${o.c === trLang ? 'selected' : ''}>${escapeHtml(o.n)}</option>`).join('')}</optgroup>`;
-  html += sep + header(t('exportGroupTr'), langSelect('export-tr-lang', 'setExportLang', trOptions));
-  if (!trReady) html += note(t('exportTrWillRun').replace('{lang}', () => langName(trLang)));
-  const tr = (fmt, variant, label, tag) => item({ kind: 'doc', fmt, lang: trLang, variant }, label, tag);
-  html += tr('docx', 'translated', 'Word', 'DOCX') + tr('md', 'translated', 'Markdown', 'MD') + tr('txt', 'translated', t('exportPlainText'), 'TXT')
-    + tr('srt', 'translated', t('exportSrtFile'), 'SRT') + tr('vtt', 'translated', t('exportVttFile'), 'VTT')
-    + tr('docx', 'bilingual', `Word · ${t('exportBilingual')}`, 'DOCX') + tr('srt', 'bilingual', `${t('exportSrtFile')} · ${t('exportBilingual')}`, 'SRT')
-    + tr('vtt', 'bilingual', `${t('exportVttFile')} · ${t('exportBilingual')}`, 'VTT');
+  const bi = !!state.exportBilingual;
+  html += sep + header(t('exportGroupTr'), langSelect('export-tr-lang', 'setExportLang', trOptions, t('exportTrLang')));
+  html += `<div class="rp-xo-row" data-xm-row><label class="rp-xo" title="${escapeHtml(t('exportBilingualTip'))}" data-click="stopEvent" data-click-args='[{"$": "event"}]'>`
+    + `<input type="checkbox" id="export-bilingual" data-xm-key="bilingual" ${bi ? 'checked' : ''} data-change="setExportBilingual" data-change-args='${jsArg([{ $: 'checked' }])}'>${escapeHtml(t('exportBilingual'))}</label></div>`;
+  if (!trReady) html += line(t('exportTrFirst'), t('exportTrWillRun').replace('{lang}', () => langName(trLang)));
+  const variant = bi ? 'bilingual' : 'translated';
+  html += fmts(XM_TR_FORMATS.map(f => fmt({ kind: 'doc', fmt: f, lang: trLang, variant }, f.toUpperCase(),
+    bi ? `${fileHint[f]}, ${t('exportBilingual').toLowerCase()}` : fileHint[f], bi && !XM_BILINGUAL.includes(f) ? t('exportBilingualOnly') : '')));
   if (isVideo) {
     html += item({ kind: 'video_soft', lang: trLang, variant: 'translated' }, t('exportVideoSoftTr'), t('exportTagVideo'), t('tipSubsSoft'))
       + item({ kind: 'video_burn', lang: trLang, variant: 'translated' }, t('exportVideoBurnTr'), t('exportTagVideo'), t('tipSubsBurn'));
   }
 
   const dubOptions = dubLangs.map(c => `<option value="${escapeHtml(c)}" ${c === dubLang ? 'selected' : ''}>${dubs.includes(c) ? '✓ ' : ''}${escapeHtml(dubLangName(c))}</option>`).join('');
-  html += sep + header(t('exportGroupDub'), langSelect('export-dub-lang', 'setExportDubLang', dubOptions));
-  if (!dubReady) html += note(t('exportDubWillRun'));
-  const dubExt = dubReady ? String((availableDubs(m).find(d => d.lang === dubLang) || {}).path || '').split('.').pop().toUpperCase() : (isVideo ? 'MP4' : 'M4A');
-  html += item({ kind: 'dub_media', lang: dubLang }, isVideo ? t('exportDubVideo') : t('exportDubAudio'), dubExt)
-    + item({ kind: 'dub_srt', lang: dubLang }, t('exportDubSrt'), 'SRT');
+  html += sep + header(t('exportGroupVoice'), langSelect('export-dub-lang', 'setExportDubLang', dubOptions, t('exportDubLang')));
+  if (!dubReady) html += line(t('exportDubFirst'), t('exportDubWillRun'));
+  const dubExt = dubReady ? String((availableDubs(m).find(d => d.lang === dubLang) || {}).path || '').split('.').pop().toUpperCase() : mediaExt;
+  html += fmts([fmt({ kind: 'dub_media', lang: dubLang }, dubExt, isVideo ? t('exportDubVideo') : t('exportDubAudio')),
+    fmt({ kind: 'dub_srt', lang: dubLang }, 'SRT', t('exportDubSrt'))]);
 
-  // A shorter copy of the recording (app/media_cut.py)
-  html += sep + header(t('exportGroupCut'));
+  // «Звук»: a shorter or a cleaner copy of the recording (app/media_cut.py)
+  html += sep + header(t('exportGroupSound'));
   if (!(m.segments || []).length) html += note(t('exportCutNeedsText'));
-  else html += item({ kind: 'cut_clean' }, t('exportCutClean'), isVideo ? 'MP4' : 'M4A', t('tipCutClean'))
-    + item({ kind: 'cut_highlights' }, t('exportCutHighlights'), isVideo ? 'MP4' : 'M4A', t('tipCutHighlights'))
-    + item({ kind: 'cut_denoise' }, t('exportCutDenoise'), isVideo ? 'MP4' : 'M4A', t('tipCutDenoise'));
+  else html += item({ kind: 'cut_clean' }, t('ctxCutClean'), mediaExt, t('tipCutClean'))
+    + item({ kind: 'cut_highlights' }, t('exportCutDigest'), mediaExt, t('tipCutHighlights'))
+    + item({ kind: 'cut_denoise' }, t('exportCutCleanSound'), mediaExt, t('tipCutDenoise'));
 
   const settings = (state.system && state.system.settings) || {};
-  html += sep + header('Obsidian');
-  html += item({ kind: 'obsidian' }, t('exportObsidian'), 'MD', settings.obsidian_vault ? settings.obsidian_vault : t('exportObsidianNoVault'));
+  html += sep + header(t('obsTitle'));  // «Заметки (Markdown)», as the card of the settings
+  html += item({ kind: 'obsidian' }, t('exportObsidianNote'), 'MD', settings.obsidian_vault ? settings.obsidian_vault : t('exportObsidianNoVault'));
   if (m.obsidian_path) html += note(t('exportObsidianSaved').replace('{name}', () => String(m.obsidian_path).split(/[\\/]/).pop()));
 
-  html += sep + `<button data-click="runAll" data-click-args='[["hideExportMenu"], ["openExportDir"]]' class="macos-menu-item"><span>${escapeHtml(t('exportOpenFolder'))}</span></button>`;
+  html += sep + `<button data-click="runAll" data-click-args='[["hideExportMenu"], ["openExportDir"]]' data-xm-key="folder" class="macos-menu-item"><span>${escapeHtml(t('exportOpenFolder'))}</span></button>`;
   menu.innerHTML = html;
+  exportMenuKeys(menu);
+  if (keep) menu.querySelector(`[data-xm-key="${CSS.escape(keep)}"]`)?.focus({ preventScroll: true });
+}
+
+// The keyboard in the export menu: Tab goes through every control; ↑ ↓ move between its lines (to the button in
+// the same column of a row of formats), ← → along a line, Home End to the first and the last control. The lists
+// of languages keep their own arrows
+function exportMenuControls(menu) {
+  return [...menu.querySelectorAll('button, input, select')]
+    .filter(el => el.getAttribute('aria-disabled') !== 'true' && !el.disabled && el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden');
+}
+
+function exportMenuKeys(menu) {
+  if (menu._xmKeys) return;
+  menu._xmKeys = true;
+  menu.addEventListener('keydown', (e) => {
+    const at = document.activeElement;
+    if (!menu.contains(at) || at.tagName === 'SELECT' || e.altKey || e.ctrlKey || e.metaKey) return;
+    const all = exportMenuControls(menu);
+    const lineOf = (el) => el.closest('[data-xm-row]') || el;
+    const lines = [];
+    for (const el of all) { const l = lineOf(el); if (lines[lines.length - 1] !== l) lines.push(l); }
+    const inLine = (l) => all.filter(el => lineOf(el) === l);
+    const line = lineOf(at), here = inLine(line), col = here.indexOf(at);
+    let to = null;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const i = lines.indexOf(line), n = lines.length;
+      const next = inLine(lines[i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n]);
+      to = next[Math.min(Math.max(col, 0), next.length - 1)];
+    } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && here.length > 1) {
+      to = here[(col + (e.key === 'ArrowRight' ? 1 : here.length - 1)) % here.length];
+    } else if (e.key === 'Home') to = all[0];
+    else if (e.key === 'End') to = all[all.length - 1];
+    if (!to) return;
+    e.preventDefault();
+    e.stopPropagation();
+    to.focus();
+  });
 }
 
 function setExportLang(lang) {
@@ -163,7 +258,9 @@ async function runExport(item) {
   try {
     res = await fetch(`/api/meetings/${m.id}/export-request`, {
       // the menu's options (time stamps, names, without fillers) go with an export written later too
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...item, opts: rpExportOptions() }),
+      // what a document holds is the choice of «Текст встречи»: a translation is saved whole
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...item, opts: { ...rpExportOptions(), content: item.lang ? 'all' : exportContent() } }),
     });
     data = await res.json().catch(() => ({}));
   } catch (e) {
@@ -212,8 +309,10 @@ async function exportToObsidian(id) {
 function onExportedEvent(ev) {
   const files = ev.files || [];
   if (files.length) {
-    const name = String(files[0]).split(/[\\/]/).pop();
-    showToast(`${t('exportSavedTo')} ${name}${files.length > 1 ? ` (+${files.length - 1})` : ''}`,
+    const parts = String(files[0]).split(/[\\/]/), name = parts.pop();
+    // a file saved by itself (after a translation or a dub): where it went, not only its name (asked by the user)
+    const folder = parts.filter(Boolean).pop() || '';
+    showToast(`${t('exportSavedTo')} ${name}${files.length > 1 ? ` (+${files.length - 1})` : ''}${folder ? ` · ${t('exportInFolder').replace('{folder}', () => folder)}` : ''}`,
       { label: t('showInFolder'), onClick: () => revealPath(files[0]) });
   } else if ((ev.queued || []).length) {
     showToast(t('subsBurnQueued').replace('{name}', () => ''));

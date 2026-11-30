@@ -7,7 +7,7 @@ HTTP errors.
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from app.exporter import export_docx, export_json, export_markdown, export_txt
+from app.exporter import EXPORT_CONTENTS, export_docx, export_json, export_markdown, export_txt
 
 EXPORT_VARIANTS = {"translated", "bilingual"}
 DOC_FORMATS = ("docx", "md", "txt", "srt", "vtt", "json")
@@ -40,9 +40,11 @@ NOFILL_FORMATS = ("docx", "md", "txt", "srt", "vtt")
 def with_options(m: Dict[str, Any], opts: Optional[Dict[str, Any]], fmt: str = "") -> Dict[str, Any]:
     """The export options of the «Экспорт» window, applied to the exported file only: `nofill`
     leaves the fillers out of the text (not of JSON), `times` and `names` keep the time stamps and
-    the names."""
+    the names, `content` (all | summary | transcript) what a document holds."""
     opts = opts or {}
-    out = dict(m, _export={"times": opts.get("times", True) is not False, "names": opts.get("names", True) is not False})
+    content = opts.get("content") if opts.get("content") in EXPORT_CONTENTS else "all"
+    out = dict(m, _export={"times": opts.get("times", True) is not False, "names": opts.get("names", True) is not False,
+                           "content": content})
     if opts.get("nofill") and fmt in NOFILL_FORMATS:
         from app.text_utils import clean_filler_words_in_segments
 

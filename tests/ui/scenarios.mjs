@@ -3754,6 +3754,84 @@ await step('one place for the search', async () => {
   await page.setViewportSize({ width: 1300, height: 860 });
 });
 
+// «Экспорт» of a recording: sections named by what they save; «Текст встречи» chooses what the document holds
+// (the request carries it), the formats of every section are one row of buttons of one size on one grid, the
+// bilingual translation turns off the formats that have no such version; the menu ends above the window's edge
+// and is worked from the keyboard
+await step('export menu', async () => {
+  await page.evaluate(() => { switchAppView('library'); return openMeeting(1); });
+  await until(() => state.activeMeeting && state.activeMeeting.id === 1 && !!document.querySelector('[data-click="toggleExportMenu"]')?.offsetParent, 'the recording did not open');
+  const open = async () => {
+    if (!(await page.isVisible('#export-menu'))) await page.click('[data-click="toggleExportMenu"]');
+    await until(() => !document.getElementById('export-menu').classList.contains('hidden'), 'the export menu did not open');
+  };
+  await open();
+  const heads = await page.evaluate(() => [...document.querySelectorAll('#export-menu .xm-head > span')].map(s => s.textContent));
+  const want = await page.evaluate(() => [t('exportGroupMeeting'), t('exportGroupSubs'), t('exportGroupTr'), t('exportGroupVoice'), t('exportGroupSound'), t('obsTitle')]);
+  expect(JSON.stringify(heads) === JSON.stringify(want), `the sections: ${JSON.stringify(heads)}`);
+  // one grid: the buttons of every row of formats of one size, in the same columns
+  const grid = await page.evaluate(() => [...document.querySelectorAll('#export-menu .xm-fmts')].map(r => [...r.children].map(b => {
+    const q = b.getBoundingClientRect(); return [Math.round(q.left), Math.round(q.width), Math.round(q.height)]; })));
+  const flat = grid.flat();
+  expect(grid.length === 4 && flat.every(b => Math.abs(b[1] - flat[0][1]) <= 1 && Math.abs(b[2] - flat[0][2]) <= 1)
+    && grid.every(row => row.every((b, i) => Math.abs(b[0] - grid[2][i][0]) <= 1)), `the rows of formats: ${JSON.stringify(grid)}`);
+
+  // «Только итоги»: the options of the transcript keep their place, hidden; MD asks for the summary only
+  const optsBefore = await page.evaluate(() => document.querySelector('#export-menu .xm-opts').getBoundingClientRect().height);
+  await page.click('#export-menu [data-xm-key="content:summary"]');
+  const st = await page.evaluate(() => ({ on: document.querySelector('#export-menu [data-xm-key="content:summary"]').getAttribute('aria-checked'),
+    vis: getComputedStyle(document.querySelector('#export-menu .xm-opts')).visibility, h: document.querySelector('#export-menu .xm-opts').getBoundingClientRect().height }));
+  expect(st.on === 'true' && st.vis === 'hidden' && Math.abs(st.h - optsBefore) < 1, `«Только итоги»: ${JSON.stringify(st)} (${optsBefore})`);
+  const asked = [];
+  const seen = r => { if (/\/export\/md\b/.test(r.url())) asked.push(r.url()); };
+  page.on('request', seen);
+  await page.evaluate(() => { window._xmPicker = window.showSaveFilePicker; window.showSaveFilePicker = async () => { throw new DOMException('cancel', 'AbortError'); }; });
+  await page.click('#export-menu .xm-fmt[data-xm-key="doc:md::"]');
+  await until(() => document.getElementById('export-menu').classList.contains('hidden'), 'the menu stayed open after MD');
+  const end = Date.now() + 5000;
+  while (!asked.length && Date.now() < end) await sleep(100);
+  page.off('request', seen);
+  expect(asked.length === 1 && new URL(asked[0]).searchParams.get('content') === 'summary', `the MD export asked: ${JSON.stringify(asked)}`);
+  const md = await page.evaluate(u => fetch(u).then(r => r.text()), asked[0]);
+  expect(md.includes('План согласован') && !md.includes('Расшифровка'), `the summary only: ${md.slice(0, 300)}`);
+  await page.evaluate(() => { window.showSaveFilePicker = window._xmPicker; setExportContent('all'); });
+
+  // «Двуязычный»: MD and TXT of the translation keep their place, turned off, with the reason in the tooltip
+  await open();
+  await page.click('#export-bilingual');
+  const bi = await page.evaluate(() => [...document.querySelectorAll('#export-menu .xm-fmt[data-xm-key^="doc:"][data-xm-key*=":tr:"]')]
+    .map(b => [b.textContent, b.getAttribute('aria-disabled') === 'true', b.hasAttribute('data-click'), b.title === t('exportBilingualOnly')]));
+  expect(JSON.stringify(bi) === JSON.stringify([['DOCX', false, true, false], ['MD', true, false, true], ['TXT', true, false, true], ['SRT', false, true, false], ['VTT', false, true, false]]),
+    `the bilingual translation: ${JSON.stringify(bi)}`);
+  await page.click('#export-bilingual');
+  expect(await page.evaluate(() => [...document.querySelectorAll('#export-menu .xm-fmt[data-xm-key^="doc:"][data-xm-key*=":tr:"]')].every(b => !b.hasAttribute('aria-disabled'))), 'the formats stayed off');
+  await page.keyboard.press('Escape');
+  await until(() => document.getElementById('export-menu').classList.contains('hidden'), 'Esc did not close the menu');
+
+  // the keyboard: Enter opens it on its first control, ↓ ↓ → go to the options, DOCX, MD; Esc gives the focus back
+  await page.focus('[data-click="toggleExportMenu"]');
+  await page.keyboard.press('Enter');
+  await until(() => document.activeElement?.dataset?.xmKey === 'content:all', 'the keyboard did not land in the menu');
+  for (const k of ['ArrowDown', 'ArrowDown', 'ArrowRight']) await page.keyboard.press(k);
+  const at = await page.evaluate(() => [document.activeElement.dataset.xmKey, getComputedStyle(document.activeElement).outlineStyle]);
+  expect(at[0] === 'doc:md::' && at[1] !== 'none', `↓ ↓ → came to ${JSON.stringify(at)}`);
+  await page.keyboard.press('Escape');
+  await until(() => document.getElementById('export-menu').classList.contains('hidden') && document.activeElement?.dataset?.click === 'toggleExportMenu', 'Esc did not give the focus back');
+
+  // a 1100×700 window: the menu ends above the window's edge, nothing covers it, it scrolls inside
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await sleep(300);
+  await open();
+  const fit = await page.evaluate(() => {
+    const m = document.getElementById('export-menu'), r = m.getBoundingClientRect();
+    const under = document.elementFromPoint(r.left + r.width / 2, r.bottom - 6);
+    return { bottom: r.bottom, h: innerHeight, right: r.right, w: innerWidth, top: m.contains(under), scrolls: m.scrollHeight > m.clientHeight };
+  });
+  expect(fit.bottom <= fit.h - 8 && fit.right <= fit.w && fit.top, `the menu at 1100×700: ${JSON.stringify(fit)}`);
+  await page.evaluate(() => hideExportMenu());
+  await page.setViewportSize({ width: 1300, height: 860 });
+});
+
 // The player docked under the other sections (reported by the user: a recording played on after another section was
 // opened, and nothing showed what was playing or where; then asked for the player itself, not a small copy). The same
 // #player-footer element moves into #player-dock with its sizes kept, the section above gets shorter, play / pause

@@ -1044,7 +1044,9 @@ function rpHiddenWords(seg) {
 function rpExportOptions() {
   const o = state.exportOpts || {};
   // «Без запинок» is off until ticked: an export keeps every word unless asked (and JSON always does)
-  return { times: o.times !== false, names: o.names !== false, nofill: !!o.nofill };
+  // content: what a document of the meeting holds (all | summary | transcript), the choice of «Текст встречи»
+  return { times: o.times !== false, names: o.names !== false, nofill: !!o.nofill,
+    content: ['summary', 'transcript'].includes(o.content) ? o.content : 'all' };
 }
 
 function rpExportOptionsHtml() {
