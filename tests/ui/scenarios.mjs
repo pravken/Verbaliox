@@ -704,7 +704,9 @@ await step('settings search finds renamed options', async () => {
     ['MCP', 'set-mcp-local-only'], ['Obsidian', 'set-obsidian-auto'], ['CFG', 'set-dub-cfg'], ['vault', 'set-obsidian-auto'],
     ['потоки', 'set-cpu-threads'], ['Резерв памяти', 'set-mem-reserve-ram'], ['Подготовка звука', 'set-proc-denoise'],
     ['Эксперименты', 'set-dub-workers'], ['Не мешать на встречах', 'set-analysis-after-meetings'],
-    ['Откладывать расшифровку', 'set-analysis-after-meetings'], ['Только запись', 'set-economy-for']].map(([q, id]) => {
+    ['Откладывать расшифровку', 'set-analysis-after-meetings'], ['Только запись', 'set-economy-for'],
+    ['Создавать обзор', 'set-auto-summary'], ['Делать итоги', 'set-auto-summary'], ['Главы', 'set-auto-chapters'],
+    ['Качество анализа', 'set-analysis-chain'], ['Проверять обзор', 'set-summary-grounding']].map(([q, id]) => {
     settingsSearch(q);
     const card = document.getElementById(id).closest('.settings-card');
     return [q, !card.classList.contains('hidden') && !card.closest('[data-stab]').classList.contains('hidden')];
@@ -721,6 +723,41 @@ await step('settings search finds renamed options', async () => {
       order: rows.every((r, i) => !i || !!(rows[i - 1].compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING)) };
   });
   expect(bg.one && bg.tab === 'general' && bg.order, `the background card: ${JSON.stringify(bg)}`);
+});
+
+// «Находить задачи автоматически» and «Главы» are made with the summary after a transcription: under «Делать итоги
+// после расшифровки», locked while it is off; «Согласованный анализ» and «Проверять итоги» apply to any analysis,
+// in a card of their own
+await step('settings rows that follow the summary', async () => {
+  await page.evaluate(() => { openModal('settings', 'general'); selectSettingsTab('analysis'); });
+  await sleep(500);
+  const deps = () => page.evaluate(() => ['set-auto-commitments', 'set-auto-chapters'].map(id => {
+    const el = document.getElementById(id);
+    return { off: el.disabled, dep: el.closest('.sx-row').classList.contains('sx-dep') };
+  }));
+  const saved = () => page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings.auto_summary));
+  try {
+    let d = await deps();
+    expect(d.every(x => x.dep && !x.off), `with the summary on: ${JSON.stringify(d)}`);
+    await page.click('#set-auto-summary');
+    d = await deps();
+    expect(d.every(x => x.off), `with the summary off: ${JSON.stringify(d)}`);
+    let v = '';
+    for (let i = 0; i < 40 && v !== 'false'; i++) { await sleep(150); v = await saved(); }
+    expect(v === 'false', `auto_summary not saved: ${v}`);
+    const split = await page.evaluate(() => {
+      const c = id => document.getElementById(id).closest('.settings-card');
+      return c('set-analysis-chain') === c('set-summary-grounding') && c('set-analysis-chain') !== c('set-auto-summary');
+    });
+    expect(split, 'the quality switches are not in a card of their own');
+  } finally {
+    if (await page.evaluate(() => !document.getElementById('set-auto-summary').checked)) await page.click('#set-auto-summary');
+    let v = '';
+    for (let i = 0; i < 40 && v !== 'true'; i++) { await sleep(150); v = await saved(); }
+    await page.evaluate(() => closeModal('settings'));
+  }
+  const back = await page.evaluate(() => document.getElementById('set-auto-commitments').disabled);
+  expect(!back, 'the tasks switch stayed locked with the summary on again');
 });
 
 // «Содержимое заметки» (asked by the user: what the Markdown note holds): a box taken off leaves its heading out of the

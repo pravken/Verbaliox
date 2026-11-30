@@ -747,8 +747,9 @@
 
         </div>
 
-        <!-- What runs by itself after a transcription -->
-        <div class="settings-card" data-sx-keys="обзор overview summary протокол minutes задачи tasks обещания не мешать на встречах по шагам пересказ названия язык language">
+        <!-- What runs by itself after a transcription: the tasks and the chapters are made with the summary
+             (app/transcriber._auto_analysis), so they follow its switch (static/js/settings.js syncAutoSummaryDeps) -->
+        <div class="settings-card" data-sx-keys="обзор overview summary итоги задачи tasks обещания главы chapters темы topics названия язык language">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="afterTitle">После расшифровки</h4></div>
           <!-- the language of the analysis (app/analysis_lang.py): its languages are added by static/js/settings.js -->
           <div class="sx-row">
@@ -762,21 +763,32 @@
           </div>
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="autoSummaryToggle">Делать итоги после расшифровки</span></span>
-            <input type="checkbox" role="switch" class="vs-switch" id="set-auto-summary" checked />
+            <input type="checkbox" role="switch" class="vs-switch" id="set-auto-summary" data-change="syncAutoSummaryDeps" checked />
           </label>
-          <label class="sx-row">
+          <label class="sx-row sx-dep">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="autoCommitmentsToggle">Находить задачи автоматически</span>
               <span class="sx-row-cap" data-i18n="autoCommitmentsHint">Кто, что и к какому сроку — в «Задачах» и в справке перед встречей</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-auto-commitments" checked />
+          </label>
+          <label class="sx-row sx-dep">
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="autoChaptersToggle">Главы</span>
+              <span class="sx-row-cap" data-i18n="autoChaptersHint">Темы над шкалой времени, для записей длиннее 10 минут</span></span>
+            <input type="checkbox" role="switch" class="vs-switch" id="set-auto-chapters" checked />
           </label>
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="autoTitleToggle">Называть записи по содержанию</span>
               <span class="sx-row-cap" data-i18n="autoTitleHint">Записи с типовым названием получают название по тексту. Названия, заданные вручную, не меняются</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-auto-title" checked />
           </label>
+        </div>
+
+        <!-- How any analysis is made, the automatic one and one started by hand (app/analysis_chain.py, app/grounding.py) -->
+        <div class="settings-card" data-sx-keys="качество quality согласованный consistent по шагам протокол minutes проверять check обзор overview итоги summary">
+          <div class="sx-head"><h4 class="sx-card-title" data-i18n="anQualityTitle">Качество анализа</h4>
+            <p class="sx-card-cap" data-i18n="anQualityHint">Для любого анализа: автоматического и запущенного вручную</p></div>
           <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="chainToggle">Согласованный анализ (решения, задачи, протокол)</span>
-              <span class="sx-row-cap" data-i18n="chainHint">Решения и задачи в протоколе совпадают слово в слово. На ~25% дольше</span></span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="chainToggle">Согласованный анализ (решения, задачи, итоги)</span>
+              <span class="sx-row-cap" data-i18n="chainHint">Решения и задачи в итогах совпадают слово в слово. На ~25% дольше</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-analysis-chain" checked />
           </label>
           <label class="sx-row">

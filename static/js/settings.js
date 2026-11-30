@@ -228,6 +228,8 @@ ${t('modelsFolder')}: ${data.paths.models}`;
     document.getElementById('set-summary-grounding').checked = s.summary_grounding !== 'false';
     document.getElementById('set-analysis-chain').checked = s.analysis_chain !== 'false';
     document.getElementById('set-auto-commitments').checked = s.auto_commitments !== 'false';
+    document.getElementById('set-auto-chapters').checked = s.auto_chapters !== 'false';
+    syncAutoSummaryDeps();
     document.getElementById('set-dict-fuzzy').checked = s.dictionary_fuzzy !== 'false';
     document.getElementById('set-feature-suggest').checked = s.feature_suggest !== 'false';
     document.getElementById('set-quiet-mode').checked = s.quiet_mode === 'true';
@@ -2675,6 +2677,7 @@ function settingsFormValues() {
     summary_grounding: String(document.getElementById('set-summary-grounding').checked),
     analysis_chain: String(document.getElementById('set-analysis-chain').checked),
     auto_commitments: String(document.getElementById('set-auto-commitments').checked),
+    auto_chapters: String(document.getElementById('set-auto-chapters').checked),
     dictionary_fuzzy: String(document.getElementById('set-dict-fuzzy').checked),
     feature_suggest: String(document.getElementById('set-feature-suggest').checked),
     semantic_search: String(document.getElementById('set-semantic').checked),
@@ -2723,6 +2726,7 @@ function syncSettingsFormFromState() {
   check('set-proc-leveling', s.proc_leveling !== 'false');
   check('set-ask-import', s.ask_import_params !== 'false');
   check('set-auto-summary', s.auto_summary !== 'false');
+  syncAutoSummaryDeps();
   fillWorkdaySettings(s);
   const now = settingsFormValues();
   SETTINGS_SET_ELSEWHERE.forEach(k => { if (k in now) _settingsBaseline[k] = now[k]; });
@@ -3143,6 +3147,7 @@ const SETTINGS_RESET = {
   analysis: [['set-auto-summary', 'auto_summary', 'check'], ['set-auto-title', 'auto_title', 'check'],
     ['set-analysis-lang', 'analysis_lang', 'value'],
     ['set-summary-grounding', 'summary_grounding', 'check'], ['set-analysis-chain', 'analysis_chain', 'check'], ['set-auto-commitments', 'auto_commitments', 'check'],
+    ['set-auto-chapters', 'auto_chapters', 'check'],
     ['set-semantic', 'semantic_search', 'check'], ['set-live-tr-quality', 'live_translate_model_quality', 'value'],
     ['set-live-tr-fast', 'live_translate_model_fast', 'value']],
   calendar: [['set-workday-start', 'work_day_start', 'value'], ['set-workday-end', 'work_day_end', 'value'],
@@ -3161,7 +3166,7 @@ const SETTINGS_DEFAULTS = {
   queue_when: 'always', queue_cpu_max: '30', queue_gpu_max: '30', queue_from: '19:00', queue_to: '08:00',
   record_source_mode: 'both', live_whisper_model: 'auto', call_auto_record: 'false', rec_echo_cancel: 'true', teams_captions: 'false', rec_sounds: 'true', import_copy: 'false', rec_voice_filter: 'true',
   diarization_enabled: 'true', voice_profiles: 'true', vad_filter: 'true', proc_denoise: 'true', proc_loudnorm: 'true', proc_leveling: 'true', ask_import_params: 'true', clean_fillers: 'true', onnx_gpu: 'true', onnx_gigaam_device: 'auto', onnx_parakeet_device: 'auto', asr_ensemble: 'false',
-  auto_summary: 'true', analysis_after_meetings: 'true', auto_title: 'true', analysis_lang: 'auto', summary_grounding: 'true', analysis_chain: 'true', auto_commitments: 'true', semantic_search: 'false', dictionary_fuzzy: 'true', feature_suggest: 'true',
+  auto_summary: 'true', analysis_after_meetings: 'true', auto_title: 'true', analysis_lang: 'auto', summary_grounding: 'true', analysis_chain: 'true', auto_commitments: 'true', auto_chapters: 'true', semantic_search: 'false', dictionary_fuzzy: 'true', feature_suggest: 'true',
   live_translate_model_quality: '', live_translate_model_fast: '',
   work_day_start: '09:00', work_day_end: '18:00', meet_auto_all: 'false', meet_ask_inperson: 'true',  // as the controls show them
   holiday_country: '', holiday_subdiv: '', meet_notify: 'true', meet_notify_before: '300', worktime_track: 'true', apps_track: 'false', work_remind_hours: '8',
@@ -3699,6 +3704,16 @@ function syncWorkdayHint() {
     ask.disabled = false;
     document.getElementById('ask-inperson-off')?.classList.toggle('hidden', all.checked);
   }
+}
+
+// The tasks and the chapters are made with the summary after a transcription (app/transcriber._auto_analysis):
+// without «Делать итоги после расшифровки» their switches do nothing, so they are locked under it (asked by the user)
+function syncAutoSummaryDeps() {
+  const on = document.getElementById('set-auto-summary')?.checked !== false;
+  ['set-auto-commitments', 'set-auto-chapters'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = !on;
+  });
 }
 
 // --- The search: every card of every section with the words, the sections without them dimmed ---
