@@ -252,13 +252,13 @@
         <div class="space-y-2">
           <label class="flex items-start gap-2 cursor-pointer text-[11.5px] text-white">
             <input type="checkbox" id="dub-denoise" data-change="syncDubNoiseControls" data-change-args='["dub"]' class="mt-0.5 rounded bg-apple-sidebar border-white/20 text-apple-blue" />
-            <span><span data-i18n="dubDenoiseLabel">Шумоподавление</span>
+            <span><span data-i18n="dubDenoiseLabel">Шумоподавление фона дубляжа</span>
               <span class="block text-[11px] text-apple-tertiary leading-snug mt-0.5" data-i18n="dubDenoiseHint">Шумоподавление FFmpeg для фона дубляжа и для исходной дорожки в файле дубляжа. Убирает ровный шум (гул, шипение, вентилятор), но не стук и голоса вдали; музыка и атмосфера становятся немного глуше. Голос при этом чистый на обеих дорожках.</span></span>
           </label>
           <label class="flex items-start gap-2 cursor-pointer text-[11.5px] text-white">
             <input type="checkbox" id="dub-roomtone" checked class="mt-0.5 rounded bg-apple-sidebar border-white/20 text-apple-blue" />
-            <span><span data-i18n="dubRoomToneLabel">Добавлять к синтезированному голосу шум помещения</span>
-              <span class="block text-[11px] text-apple-tertiary leading-snug mt-0.5" data-i18n="dubRoomToneHint">Фон остаётся как в оригинале. К синтезированному голосу добавляется шум помещения из пауз исходной записи, чтобы голос звучал естественно, а не наложенным поверх. Голос станет немного менее чистым. При включённом шумоподавлении не применяется.</span></span>
+            <span><span data-i18n="dubRoomToneLabel">Добавлять фон помещения к голосу</span>
+              <span class="block text-[11px] text-apple-tertiary leading-snug mt-0.5" data-i18n="dubRoomToneHint">Фон остаётся как в оригинале. К синтезированному голосу добавляется фон помещения из пауз исходной записи, чтобы голос звучал естественно, а не наложенным поверх. Голос станет немного менее чистым. При шумоподавлении фона дубляжа не применяется.</span></span>
           </label>
         </div>
 

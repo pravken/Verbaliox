@@ -332,7 +332,7 @@
         </div>
 
         <!-- The microphone's sound: the speakers' echo taken out, the noise filter (app/voice_filter.py) -->
-        <div class="settings-card" data-sx-keys="эхо echo шум noise ИИ-очистка DeepFilterNet фильтр filter">
+        <div class="settings-card" data-sx-keys="эхо echo шум noise шумоподавление микрофона ИИ-очистка DeepFilterNet фильтр filter">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="micAutoTitle">Улучшение звука микрофона</h4></div>
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="echoToggle">Убирать эхо колонок</span>
@@ -340,8 +340,8 @@
             <input type="checkbox" role="switch" class="vs-switch" id="set-echo-cancel" checked />
           </label>
           <div class="sx-row">
-            <span class="sx-row-text"><label for="set-voice-filter" class="sx-row-label" data-i18n="voiceFilterToggle">Шумоподавление микрофона (DeepFilterNet)</label>
-              <span class="sx-row-cap" data-i18n="voiceFilterHint">Оставляет только голос. Применяется после остановки записи</span>
+            <span class="sx-row-text"><label for="set-voice-filter" class="sx-row-label" data-i18n="voiceFilterToggle">Очистка голоса в записи (DeepFilterNet)</label>
+              <span class="sx-row-cap" data-i18n="voiceFilterHint">Меняет файл записи. Не работает в режиме «Только запись»</span>
               <span id="voice-filter-status" class="sx-row-cap"></span></span>
             <div class="sx-row-ctl">
               <button type="button" id="voice-filter-download" class="hidden ui-btn ui-btn-subtle" data-click="installVoiceFilter" data-i18n="voiceFilterDownload">Скачать фильтр</button>
@@ -569,7 +569,7 @@
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="impSound">Подготовка звука</h4>
             <p class="sx-card-cap" data-i18n="sxSoundCap">Только для распознавания; исходные файлы не меняются</p></div>
           <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="impDenoise">Шумоподавление</span></span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="impDenoise">Шумоподавление перед распознаванием</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-proc-denoise" checked />
           </label>
           <label class="sx-row">
@@ -1248,7 +1248,7 @@
         </div>
 
         <!-- Dub settings -->
-        <div class="settings-card" data-sx-keys="дубляж dubbing эксперименты процессы синтеза CFG следование образцу шумоподавление фон помещения room tone">
+        <div class="settings-card" data-sx-keys="дубляж dubbing эксперименты процессы синтеза CFG следование образцу шумоподавление фона дубляжа фон помещения шум помещения room tone">
           <div class="sx-row">
             <span class="sx-row-text"><label for="set-dub-workers" class="sx-row-label" data-i18n="sdubWorkersLabel">Параллельная озвучка</label>
               <span class="sx-row-cap" data-i18n="sdubWorkersHint">Каждый процесс — ~7 ГБ видеопамяти. Больше процессов — быстрее</span></span>
@@ -1280,7 +1280,7 @@
             </div>
           </div>
           <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="dubDenoiseLabel">Шумоподавление</span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="dubDenoiseLabel">Шумоподавление фона дубляжа</span>
               <span class="sx-row-cap" data-i18n="sdubDenoiseCap">Убирает ровный шум фона. Голос не затрагивается</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-dub-denoise" data-change="syncDubNoiseControls" data-change-args='["set"]' />
           </label>
