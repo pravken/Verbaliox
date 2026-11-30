@@ -373,20 +373,53 @@ def api_people_remove_photo(name: str) -> Dict[str, int]:
 @router.get("/api/meetings/{meeting_id}/people")
 def api_meeting_people(meeting_id: int) -> Dict[str, Any]:
     """For the speakers of a recording: the calendar's invited people, who is mentioned in the text,
-    and the names of the directory (suggestions for a name)."""
-    from app.people import calendar_attendees, directory, mentions
-
+    the names of the directory (suggestions for a name), «Кто был на встрече» and the voices left to match."""
     m = get_meeting(meeting_id)
     if not m:
         raise HTTPException(status_code=404, detail="Встреча не найдена")
+    return _meeting_people(m)
+
+
+def _meeting_people(m: Dict[str, Any]) -> Dict[str, Any]:
+    from app.people import _rows, calendar_attendees, directory, meeting_attendees, mentions, voice_matching
+    from app.transcriber import is_transcribing
+
     people = directory()
+    attendees, saved = meeting_attendees(m)
     # Every invited person, also one a speaker already took: one person split into two speakers is
     # named the same and then merged (the page marks the names already in the recording)
     return {
         "calendar": calendar_attendees(m),
         "mentions": mentions(m, people),
         "names": [{"name": p["name"], "kind": p["kind"], "role": p["role"], "is_me": p["is_me"]} for p in people],
+        "attendees": attendees,
+        "attendees_saved": saved,
+        # while it is recognized the voices are not split yet: there is nothing to match
+        "transcribing": is_transcribing(m["id"]),
+        "matching": voice_matching(m, attendees, _rows()),
     }
+
+
+class AttendeesPayload(BaseModel):
+    names: List[str]
+
+
+@router.put("/api/meetings/{meeting_id}/attendees")
+def api_set_attendees(meeting_id: int, payload: AttendeesPayload) -> Dict[str, Any]:
+    """«Кто был на встрече»: kept also while the recording is recognized (asked by the user: the speakers could
+    not be named then). It changes neither the text nor the speakers, so a job's result does not overwrite it."""
+    import json
+
+    from app.people import clean_attendees
+
+    if not get_meeting(meeting_id):
+        raise HTTPException(status_code=404, detail="Встреча не найдена")
+    names = clean_attendees(payload.names)
+    update_meeting_fields(meeting_id, attendees_json=json.dumps(names, ensure_ascii=False))
+    m = get_meeting(meeting_id)
+    if not m:  # deleted meanwhile
+        raise HTTPException(status_code=404, detail="Встреча не найдена")
+    return _meeting_people(m)
 
 class SpeakerMergePayload(BaseModel):
     source: str

@@ -1716,6 +1716,24 @@ input[type="range"].rp-volume::-webkit-slider-thumb { -webkit-appearance: none; 
 .sp-chip-other { background: transparent; border-style: dashed; color: var(--accent-text); }
 .sp-chip-used { color: #C7C7CC; }
 .sp-chip-note { font-size: 11px; color: #8E8E93; }
+/* «Кто был на встрече» (while recognized) and «Сопоставить голоса» (after): the rows of the voices share
+   one grid, so the number, the name, ▶ and the names stand on the same place in every row */
+.sp-att { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 12px; background: rgb(var(--accent-rgb) / 0.06);
+  border: 1px solid rgb(var(--accent-rgb) / 0.22); }
+.sp-att-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.sp-att-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 26px; }
+.sp-att-chip { display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 4px 0 10px; border-radius: 13px;
+  border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.12)); background: rgba(255, 255, 255, 0.06); color: #E5E5EA; font-size: var(--fs-caption); line-height: 1.35; }
+.sp-att-x { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 10px; color: var(--hc-dim, #8E8E93); font-size: 14px; line-height: 1; }
+.sp-att-x:hover { background: rgba(255, 255, 255, 0.1); color: #F5F5F7; }
+.sp-att-add { display: flex; align-items: center; gap: 8px; }
+.sp-att-input { flex: 1; max-width: 320px; height: 30px; padding: 0 10px; border-radius: 8px; resize: none; font-size: var(--fs-ui); }
+.sp-match-row { display: grid; grid-template-columns: 28px 120px 28px minmax(0, 1fr); align-items: center; gap: 10px; }
+.sp-match-av { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 14px; font-weight: 700; font-size: var(--fs-caption); }
+.sp-match-name { font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-match-play { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 14px;
+  border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.14)); color: var(--accent-text); }
+.sp-match-play:hover { background: rgba(255, 255, 255, 0.08); }
 .sp-mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
 .sp-mrow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.06)); text-align: left; color: #E5E5EA; }

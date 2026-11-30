@@ -1865,6 +1865,7 @@ function openSpeakerChipMenu(e, spkId) {
 
 // The speaker's name in every line, the speakers tab and exports (one name per speaker of a recording)
 async function renameSpeakerPrompt(spkId) {
+  if (spOfferNamesList()) return;  // recognized now: the voices are split at its end, the names are listed meanwhile
   const m = state.activeMeeting;
   const s = ((m && m.speakers) || {})[spkId];
   if (!s) return;
@@ -1908,7 +1909,7 @@ async function renameSpeaker(spkId, value) {
 }
 
 async function updateSpeaker(speakerId, newName, newColor) {
-  if (!state.activeMeeting) return;
+  if (!state.activeMeeting || spOfferNamesList()) return;
   const current = state.activeMeeting.speakers[speakerId] || {};
   const nameToSave = newName !== null ? newName.trim() : current.name;
   const colorToSave = newColor !== null ? newColor : current.color;
@@ -1923,6 +1924,12 @@ async function updateSpeaker(speakerId, newName, newColor) {
     })
   });
   const data = await readJson(res);
+  // the recognition began meanwhile (app/main._ensure_not_transcribing): the list of names instead
+  if (res.status === 409 && /^Запись распознаётся/.test(String(data.detail || '')) && state.activeMeeting) {
+    state.activeMeeting.transcribing = true;
+    spOfferNamesList();
+    return;
+  }
   if (!res.ok) { showToast(errorText(data, res)); renderSpeakersPanel(); return; }
   state.activeMeeting = data;
   renderSpeakerPillsBar();
@@ -2408,6 +2415,7 @@ async function unmergeSegments(meetingId, [first, second]) {
 // The speaker's name of a line, changed in place (as on the Participants page): Enter saves for every
 // line of the recording, Esc puts the name back; the toast offers «Отменить»
 function startInlineSpeakerRename(segId) {
+  if (spOfferNamesList()) return;
   const m = state.activeMeeting;
   const seg = m && (m.segments || []).find(s => s.id === segId);
   const spk = seg && (m.speakers || {})[seg.speaker];

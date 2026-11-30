@@ -930,7 +930,7 @@
               <h2 class="sp-h2" data-i18n="spWhoSpoke">Говорящие</h2>
               <span class="sp-note" data-i18n="spWhoSpokeNote">Имя меняется во всех репликах сразу</span>
               <span class="flex-1"></span>
-              <button data-click="openResplitDialog" class="an-btn" data-i18n-title="spResplitTip" title="Разделить реплики по голосам заново, не распознавая текст">
+              <button id="sp-resplit-btn" data-click="openResplitDialog" class="an-btn" data-i18n-title="spResplitTip" title="Разделить реплики по голосам заново, не распознавая текст">
                 <svg class="tb-ai" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2l1.9 5.6 5.6 1.9-5.6 1.9L10 17l-1.9-5.6-5.6-1.9 5.6-1.9z"/><path d="M18.5 13l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg>
                 <span data-i18n="spResplit">Разделить заново</span>
               </button>
@@ -940,6 +940,8 @@
               </button>
             </div>
             <datalist id="sp-names"></datalist>
+            <!-- «Кто был на встрече» while it is recognized, «Сопоставить голоса» after (people.js: spRenderAttendees) -->
+            <div id="sp-attendees" class="hidden"></div>
             <div id="speakers-list" class="sp-list"></div>
             <div id="sp-mentions"></div>
           </section>
