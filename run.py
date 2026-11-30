@@ -674,7 +674,8 @@ class TrayController:
             threading.Thread(target=self._poll, daemon=True, name="tray_status").start()
         return started
 
-    # ---- quiet mode: no notifications from the tray (switched in its menu or in Settings)
+    # ---- quiet mode: no notifications from the tray but an automatic recording's start and end
+    # (switched in its menu or in Settings)
     def _quiet(self) -> bool:
         from app.database import get_all_settings
 
@@ -683,6 +684,22 @@ class TrayController:
     def _notify(self, title: str, text: str, warning: bool = False, target: str = "") -> None:
         if not self._quiet():
             self.tray.notify(title, text, warning=warning, target=target)
+
+    def _show_notices(self, notices: list) -> None:
+        """The notifications of the server (app/app_status.add_notice: the meeting reminders, the workday, the
+        recordings not transcribed, the updates). The quiet mode silences them all but a recording the app
+        started or stopped by itself («always»): a recording is never silent."""
+        quiet = None
+        for n in notices:
+            if not n.get("always"):
+                if quiet is None:
+                    quiet = self._quiet()
+                if quiet:
+                    continue
+            if n.get("target", "").startswith("join:"):  # a meeting starting: a toast with «Подключиться»
+                threading.Thread(target=self._join_toast, args=(n,), daemon=True).start()
+                continue
+            self.tray.notify(n["title"], n["text"], target=n.get("target", ""))
 
     def _join_toast(self, n: dict) -> None:
         """The start of a calendar meeting: a Windows toast whose «Подключиться» opens the call
@@ -866,11 +883,7 @@ class TrayController:
                 self._status = st
                 from app.app_status import take_notices
 
-                for n in take_notices():  # a recording started or stopped by itself: never silent
-                    if n.get("target", "").startswith("join:"):  # a meeting starting: a toast with «Подключиться»
-                        threading.Thread(target=self._join_toast, args=(n,), daemon=True).start()
-                        continue
-                    self.tray.notify(n["title"], n["text"], target=n.get("target", ""))
+                self._show_notices(take_notices())
                 self._check_hotkey_result(st)
                 self.tray.set_status(st["state"], st["text"])
                 running = {(q["id"], q["kind"]): q for q in st["queue"] if q.get("state") == "running"}

@@ -86,7 +86,7 @@ AUTO_SOURCES_EN = {"call": "call", "calendar": "calendar meeting", "meeting": "T
 
 def auto_recording_notice(started: bool, source: str, name: str = "") -> Dict[str, str]:
     """The short notification of a recording the app started or stopped by itself: one was going
-    on without a word otherwise. Shown even in quiet mode: a recording is never silent."""
+    on without a word otherwise. Shown even in quiet mode («always»): a recording is never silent."""
     what = (name or "").strip()[:80]
     if started:
         title = tr("● Идёт запись", "● Recording")
@@ -104,14 +104,15 @@ def auto_recording_notice(started: bool, source: str, name: str = "") -> Dict[st
         title = tr("Запись сохранена", "Recording saved")
         text = (f"{what} · " if what else "") + tr("отправлена на расшифровку", "sent for transcription")
     # a click on it opens the studio with the recording running, or the recording saved
-    notice = {"title": title, "text": text, "target": "studio" if started else "last"}
+    notice = {"title": title, "text": text, "target": "studio" if started else "last", "always": True}
     _notices.append(notice)
     del _notices[:-5]
     return notice
 
 
 def add_notice(title: str, text: str, target: str = "") -> None:
-    """A Windows notification the tray shows next (a click opens `target`, static/js/home.js openFromNotice)."""
+    """A Windows notification the tray shows next (a click opens `target`, static/js/home.js openFromNotice);
+    not shown in the quiet mode (run.py TrayController._show_notices)."""
     _notices.append({"title": title, "text": text, "target": target})
     del _notices[:-5]
 
