@@ -962,7 +962,7 @@ class TrayController:
         from app.database import get_all_settings
 
         settings = get_all_settings()
-        presets = [("call", tr("Звонок", "Call")), ("note", tr("Голосовая заметка", "Voice note")),
+        presets = [("call", tr("Созвон", "Call")), ("note", tr("Голосовая заметка", "Voice note")),
                    ("system", tr("Звук компьютера", "Computer audio"))]
         try:
             presets += [(p["id"], p["name"]) for p in json.loads(settings.get("record_presets") or "[]")
@@ -970,7 +970,7 @@ class TrayController:
         except ValueError:
             pass
         default = settings.get("record_default_preset") or "call"
-        return [(tr("Запись с настройкой", "Record with preset"), [(name + ("  ★" if pid == default else ""), f"record:{pid}", 0)
+        return [(tr("Запись с набором", "Record with preset"), [(name + ("  ★" if pid == default else ""), f"record:{pid}", 0)
                                           for pid, name in presets[:12]], 0)]
 
     def on_command(self, cmd: str) -> None:

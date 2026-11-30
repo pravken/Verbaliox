@@ -54,16 +54,6 @@ async function populateAudioInputDevices() {
   }
 }
 
-function onSettingsRecordSourceChange() {
-  const val = document.getElementById('set-record-source').value;
-  const recSel = document.getElementById('record-source-select');
-  if (recSel) recSel.value = val;
-  if (_settingsTestCtx) {
-    stopSettingsAudioTest();
-    toggleSettingsAudioTest();
-  }
-}
-
 function onSettingsRecordMicChange() {
   const val = document.getElementById('set-record-mic').value;
   const recMic = document.getElementById('record-mic-select');
@@ -74,24 +64,17 @@ function onSettingsRecordMicChange() {
   }
 }
 
+// The microphone chosen in the studio is the one of Settings too. The source is the preset's (a new recording
+// starts from the default preset: applyRecordPreset), not a setting of its own
 function syncRecordModalToSettings() {
-  const src = document.getElementById('record-source-select').value;
   const mic = document.getElementById('record-mic-select').value;
-  if (document.getElementById('set-record-source')) {
-    document.getElementById('set-record-source').value = src;
-  }
   if (document.getElementById('set-record-mic')) {
     document.getElementById('set-record-mic').value = mic;
   }
   fetch('/api/settings', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      settings: {
-        record_source_mode: src,
-        record_mic_device: mic
-      }
-    })
+    body: JSON.stringify({ settings: { record_mic_device: mic } })
   });
 }
 
@@ -326,7 +309,9 @@ async function toggleSettingsAudioTest() {
     return;
   }
   try {
-    const sourceMode = document.getElementById('set-record-source').value || 'mic';
+    // the source of the default preset chosen above (Settings → Запись → «Набор записи по умолчанию»)
+    const presetId = document.getElementById('set-record-preset')?.value || defaultRecordPresetId();
+    const sourceMode = (recordPresets().find(p => p.id === presetId) || {}).source || 'both';
     const micId = document.getElementById('set-record-mic').value || '';
     const { ctx, mixedStream, acquiredStreams } = await buildCaptureStream(sourceMode, micId);
     _settingsTestCtx = ctx;
@@ -422,6 +407,8 @@ async function saveRecordPresetSettings(own, defaultId) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.ok && data.settings && state.system) state.system.settings = uiSettingsOverlay(data.settings);
+  // the lists of Settings show the same presets and the same default
+  if (typeof fillRecordPresetSettings === 'function') fillRecordPresetSettings();
 }
 
 function renderRecordPresetSelect(selectedId) {
@@ -794,10 +781,6 @@ async function prepareStudio(presetId) {
   if (isRecording()) { renderStudioState(); return; }
   await initLiveCaptionControls();
   await populateAudioInputDevices();
-  if (!_studioPrepared) {
-    const savedSource = (state.system && state.system.settings && state.system.settings.record_source_mode) || 'both';
-    document.getElementById('record-source-select').value = savedSource;
-  }
   if (!_studioPrepared) {
     try { document.getElementById('record-video-select').value = localStorage.getItem('verbaliox_record_video') || ''; } catch (e) {}
     if (!document.getElementById('record-video-select').value) document.getElementById('record-video-select').value = '';

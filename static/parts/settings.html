@@ -284,16 +284,15 @@
             <h3 class="sx-section-title" data-i18n="rdSasNavRecord">Запись</h3>
           </div>
         <!-- Audio source and level -->
-        <div class="settings-card" data-sx-keys="источник записи source микрофон microphone уровень сигнала level сигналы sounds">
+        <!-- The default recording preset is the studio's ★ (record_default_preset): the red button, the hotkey and the
+             tray record with it; its source is part of the preset (static/js/studio.js recordPresets) -->
+        <div class="settings-card" data-sx-keys="источник записи source записывать record набор записи по умолчанию default preset готовые настройки микрофон microphone уровень сигнала level сигналы sounds">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="recSettingsTitle">Источник звука</h4></div>
           <div class="sx-row">
-            <span class="sx-row-text"><label for="set-record-source" class="sx-row-label" data-i18n="recSourceModeLabel">Записывать</label></span>
+            <span class="sx-row-text"><label for="set-record-preset" class="sx-row-label" data-i18n="recDefaultPresetLabel">Набор записи по умолчанию</label>
+              <span id="record-preset-src" class="sx-row-cap"></span></span>
             <div class="sx-row-ctl">
-              <select id="set-record-source" data-change="onSettingsRecordSourceChange" class="sx-select">
-                <option value="mic" data-i18n="sourceMic">Только микрофон</option>
-                <option value="system" data-i18n="sourceSystem">Системный звук</option>
-                <option value="both" data-i18n="sourceBoth">Микрофон и системный звук</option>
-              </select>
+              <select id="set-record-preset" data-change="onSettingsDefaultPresetChange" class="sx-select"></select>
             </div>
           </div>
           <div class="sx-row">
@@ -381,7 +380,7 @@
             <div id="call-mic-now" class="sx-status"></div>
           </div>
           <div id="call-preset-row" class="sx-row sx-dep" data-call-row>
-            <span class="sx-row-text"><label id="lbl-call-preset" for="set-call-preset" class="sx-row-label" data-i18n="callPresetLabel">Настройки для звонков</label></span>
+            <span class="sx-row-text"><label id="lbl-call-preset" for="set-call-preset" class="sx-row-label" data-i18n="callPresetLabel">Набор записи для звонков</label></span>
             <div class="sx-row-ctl">
               <select id="set-call-preset" aria-labelledby="lbl-call-preset" class="sx-select"></select>
             </div>

@@ -75,15 +75,15 @@
 
     <!-- =====================================================================
          STUDIO: recording, its sources, the text while recording, the user's notes and marks
-         (studio* in static/js/studio.js). Ready-made settings on top, the rail of the recording's options on
+         (studio* in static/js/studio.js). The recording presets on top, the rail of the recording's options on
          the left, the recording and what goes on in it on the right
          ===================================================================== -->
     <div id="studio-view" class="hidden flex-1 min-h-0 flex flex-col bg-apple-bg">
     <div class="st-presets studio-settings">
-      <span class="st-label" data-i18n="rdSasPresets">Готовые настройки</span>
+      <span class="st-label" data-i18n="rdSasPresets">Наборы записи</span>
       <div id="st-preset-chips" class="st-chips"></div>
         <div class="flex items-center gap-1.5 st-preset-tools">
-          <select id="record-preset-select" data-i18n-title="recPresetLabel" title="Набор настроек" data-change="applyRecordPreset" data-change-args='[{"$": "value"}]'
+          <select id="record-preset-select" data-i18n-title="recPresetLabel" title="Набор записи" data-change="applyRecordPreset" data-change-args='[{"$": "value"}]'
             class="hidden flex-1 min-w-0 h-8 bg-apple-card border apple-border rounded-lg px-2 text-xs text-white focus:outline-none"></select>
           <button data-click="setDefaultRecordPreset" id="rec-preset-default-btn" class="st-btn st-btn-sq" data-i18n-title="tipPresetDefault" title="Сделать набором по умолчанию для кнопки «Запись»">★</button>
           <button data-click="saveRecordPresetAs" class="st-btn st-btn-sq" data-i18n-title="tipPresetSaveAs" title="Сохранить текущие параметры как новый набор">

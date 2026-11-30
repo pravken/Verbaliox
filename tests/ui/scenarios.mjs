@@ -712,6 +712,27 @@ await step('settings search finds renamed options', async () => {
   expect(Object.values(found).every(Boolean), `settings search: ${JSON.stringify(found)}`);
 });
 
+// «Набор записи по умолчанию» (the former «Записывать» decided nothing: a recording took the source of the studio's ★
+// preset): the list writes the studio's ★, the studio opens with that preset, its source is shown under its name
+await step('default recording preset', async () => {
+  await page.evaluate(() => openModal('settings', 'record'));
+  await sleep(500);
+  await page.selectOption('#set-record-preset', 'note');
+  await sleep(900);
+  const r = await page.evaluate(async () => {
+    const s = await fetch('/api/system').then(x => x.json()).then(d => d.settings);
+    const cap = document.getElementById('record-preset-src').textContent;
+    closeModal('settings');
+    await openRecordModal();
+    return { saved: s.record_default_preset, cap, src: document.getElementById('record-source-select').value,
+      studio: document.getElementById('record-preset-select').value,
+      star: document.getElementById('rec-preset-default-btn').classList.contains('is-on') };
+  });
+  await page.evaluate(async () => { await saveRecordPresetSettings(recordPresets().filter(p => !p.builtin), 'call'); applyRecordPreset('call'); });
+  expect(r.saved === 'note' && r.src === 'mic' && r.studio === 'note' && r.star && /микрофон/.test(r.cap) && !/компьютер/.test(r.cap),
+    `the default preset: ${JSON.stringify(r)}`);
+});
+
 // «Содержимое заметки» (asked by the user: what the Markdown note holds): a box taken off leaves its heading out of the
 // example at once and is saved; the boxes of each group line up in two columns
 await step('note content boxes', async () => {
@@ -878,7 +899,7 @@ await step('first run wizard', async () => {
   expect(first.speech_model_ru === 'gigaam-v3', `Russian model not set: ${JSON.stringify(first)}`);
   expect(['parakeet-v3', 'large-v3-turbo'].includes(first.whisper_model), `main model not set: ${JSON.stringify(first)}`);
   expect(first.language === 'auto', `language not left to detection: ${JSON.stringify(first)}`);
-  expect(first.record_source_mode === 'mic', `the sound source not saved: ${JSON.stringify(first)}`);
+  expect(first.record_default_preset === 'note', `the sound source not saved as the default preset: ${JSON.stringify(first)}`);
   expect(first.start_with_windows === 'true' && first.close_to_tray === 'true', `the start with Windows not saved: ${JSON.stringify(first)}`);
   expect(first.holiday_country === 'DE' && first.holiday_subdiv === 'BY', `the country of the holidays not saved: ${JSON.stringify(first)}`);
   expect(JSON.parse(first.setup_done || '[]').includes('holidays'), `the steps after an update would ask again: ${JSON.stringify(first)}`);

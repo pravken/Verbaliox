@@ -285,14 +285,6 @@ ${t('modelsFolder')}: ${data.paths.models}`;
     // values, the next save writes what the lists show
     for (const f of ['gigaam', 'parakeet']) _settingsBaseline[`onnx_${f}_device`] = s[`onnx_${f}_device`] || 'auto';
 
-    const srcMode = s.record_source_mode || 'both';
-    if (document.getElementById('set-record-source')) {
-      document.getElementById('set-record-source').value = srcMode;
-    }
-    if (document.getElementById('record-source-select')) {
-      document.getElementById('record-source-select').value = srcMode;
-    }
-
     updateOllamaUI(data.ollama);
     if (data.models) {
       updateWhisperModelsUI(data.models);
@@ -1306,7 +1298,8 @@ function openFirstRunWizard(data) {
         ...(calSource ? { calendar_ics: calSource, meet_auto_all: String(st.allMeet) } : {}),
         ...(st.startup ? { start_with_windows: 'true', close_to_tray: 'true' } : {}),
         ...(st.teams && env.calls ? { teams_captions: 'true' } : {}),
-        record_source_mode: st.source,
+        // the source is the default recording preset's (the studio's ★): the red button, the hotkey and the tray
+        record_default_preset: { both: 'call', mic: 'note', system: 'system' }[st.source] || 'call',
         ...(st.mic && st.source !== 'system' ? { record_mic_device: st.mic } : {}),
         ...(env.filter && !st.filter ? { rec_voice_filter: 'false' } : {}),
         ...(st.country ? { holiday_country: st.country, holiday_subdiv: st.subdiv } : {}),
@@ -1837,10 +1830,46 @@ async function fillCallSettings(s) {
   const chosen = new Set((s.call_apps || 'zoom,teams,telegram').split(','));
   document.getElementById('call-apps').innerHTML = Object.entries(CALL_APP_NAMES).map(([id, name]) =>
     `<label class="flex items-center gap-1.5 text-[11.5px] text-apple-label cursor-pointer"><input type="checkbox" data-call-app="${id}" ${chosen.has(id) ? 'checked' : ''} class="rounded bg-apple-sidebar border-white/20 text-apple-blue" />${escapeHtml(name)}</label>`).join('');
-  const sel = document.getElementById('set-call-preset');
-  sel.innerHTML = recordPresets().map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(presetLabel(p))}</option>`).join('');
-  sel.value = [...sel.options].some(o => o.value === s.call_preset) ? s.call_preset : (sel.options[0] || {}).value || '';
+  fillRecordPresetSettings(s);
   renderCallSettings();
+}
+
+// The recording presets of the studio in the lists of Settings: «Набор записи по умолчанию» is the studio's ★
+// (record_default_preset: the red button, the hotkey, the tray), «Набор записи для звонков» the one of calls
+// (`s`: the settings just read, their call preset shown; without it the list keeps its choice)
+function fillRecordPresetSettings(s = null) {
+  const options = recordPresets().map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(presetLabel(p))}</option>`).join('');
+  const def = document.getElementById('set-record-preset');
+  if (def) {
+    def.innerHTML = options;
+    def.value = defaultRecordPresetId();
+    renderRecordPresetSource();
+  }
+  const call = document.getElementById('set-call-preset');
+  if (call) {
+    const keep = s ? s.call_preset : call.value;
+    call.innerHTML = options;
+    call.value = [...call.options].some(o => o.value === keep) ? keep : (call.options[0] || {}).value || '';
+  }
+}
+
+// The source is a part of the preset: shown under its name
+function renderRecordPresetSource() {
+  const p = recordPresets().find(x => x.id === document.getElementById('set-record-preset')?.value);
+  const cap = document.getElementById('record-preset-src');
+  if (cap) cap.textContent = p ? t('presetSourceCap').replace('{src}', () => t(`presetSrc_${p.source}`)) : '';
+}
+
+// Written as the studio's ★ writes it; the studio not recording takes it at once
+async function onSettingsDefaultPresetChange() {
+  const id = document.getElementById('set-record-preset').value;
+  renderRecordPresetSource();
+  await saveRecordPresetSettings(recordPresets().filter(p => !p.builtin), id);
+  if (_studioPrepared && !isRecording()) applyRecordPreset(id);
+  if (_settingsTestCtx) {
+    stopSettingsAudioTest();
+    toggleSettingsAudioTest();
+  }
 }
 
 // What uses the microphone now, refreshed while the settings are open: during a call it shows
@@ -2683,7 +2712,6 @@ function settingsFormValues() {
     mem_reserve_ram: document.getElementById('set-mem-reserve-ram')?.value || 'auto',
     mem_reserve_vram: document.getElementById('set-mem-reserve-vram')?.value || 'auto',
     ...obsidianSettingsPayload(),
-    record_source_mode: document.getElementById('set-record-source')?.value || 'both',
     record_mic_device: document.getElementById('set-record-mic')?.value || '',
     live_whisper_model: document.getElementById('set-live-model')?.value || 'auto',
     record_hotkey: document.getElementById('set-record-hotkey')?.value.trim() || '',
@@ -3131,7 +3159,7 @@ const SETTINGS_RESET = {
     ['set-economy-for', 'economy_for', 'value'], ['set-queue-when', 'queue_when', 'value'],
     ['set-queue-cpu-max', 'queue_cpu_max', 'value'],
     ['set-queue-gpu-max', 'queue_gpu_max', 'value'], ['set-queue-from', 'queue_from', 'value'], ['set-queue-to', 'queue_to', 'value']],
-  record: [['set-record-source', 'record_source_mode', 'value'], ['set-live-model', 'live_whisper_model', 'value'],
+  record: [['set-live-model', 'live_whisper_model', 'value'],
     ['set-call-record', 'call_auto_record', 'check'], ['set-echo-cancel', 'rec_echo_cancel', 'check'], ['set-teams-captions', 'teams_captions', 'check'], ['set-rec-sounds', 'rec_sounds', 'check'],
     ['set-import-copy', 'import_copy', 'check'], ['set-voice-filter', 'rec_voice_filter', 'check']],
   recognition: [['set-diarization', 'diarization_enabled', 'check'], ['set-voice-profiles', 'voice_profiles', 'check'],
@@ -3158,7 +3186,7 @@ const SETTINGS_DEFAULTS = {
   start_with_windows: 'false', close_to_tray: 'false', idle_unload_minutes: '10', quiet_mode: 'false', economy_mode: 'false', economy_for: '0', mcp_local_only: 'false', live_captions_auto: 'false', cpu_threads: 'auto',
   mem_reserve_ram: 'auto', mem_reserve_vram: 'auto',
   queue_when: 'always', queue_cpu_max: '30', queue_gpu_max: '30', queue_from: '19:00', queue_to: '08:00',
-  record_source_mode: 'both', live_whisper_model: 'auto', call_auto_record: 'false', rec_echo_cancel: 'true', teams_captions: 'false', rec_sounds: 'true', import_copy: 'false', rec_voice_filter: 'true',
+  live_whisper_model: 'auto', call_auto_record: 'false', rec_echo_cancel: 'true', teams_captions: 'false', rec_sounds: 'true', import_copy: 'false', rec_voice_filter: 'true',
   diarization_enabled: 'true', voice_profiles: 'true', vad_filter: 'true', proc_denoise: 'true', proc_loudnorm: 'true', proc_leveling: 'true', ask_import_params: 'true', clean_fillers: 'true', onnx_gpu: 'true', onnx_gigaam_device: 'auto', onnx_parakeet_device: 'auto', asr_ensemble: 'false',
   auto_summary: 'true', analysis_after_meetings: 'true', auto_title: 'true', analysis_lang: 'auto', summary_grounding: 'true', analysis_chain: 'true', auto_commitments: 'true', semantic_search: 'false', dictionary_fuzzy: 'true', feature_suggest: 'true',
   live_translate_model_quality: '', live_translate_model_fast: '',
