@@ -74,7 +74,7 @@ class CreationTimeTest(unittest.TestCase):
                 self.assertEqual(media_date.recorded_time(Path("x.mp4"), "2025-02-02 09:00:00"), ("2025-02-02 09:00:00", "file"))
                 self.assertEqual(media_date.recorded_time(Path("x.mp4")), ("", "added"))
 
-    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is not installed")
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "no ffmpeg on PATH")
     def test_a_real_file_read_with_ffprobe(self):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "a.m4a"
