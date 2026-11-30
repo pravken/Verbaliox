@@ -168,6 +168,12 @@ def clean(key: str, value: Any) -> str:
         if text_s and text_s != "auto" and text_s not in TEXT_LANGUAGES:
             raise ValueError(f"{key}: недопустимое значение")
         return text_s
+    if key == "analysis_lang":  # «Как в записи» or a language the prompts name (app/analysis_lang.py)
+        from app.analysis_lang import AUTO, supported
+
+        if text_s != AUTO and text_s not in supported():
+            raise ValueError(f"{key}: недопустимое значение")
+        return text_s
     if key == "dictation_translate_to":
         from app.translation import TEXT_LANGUAGES
 

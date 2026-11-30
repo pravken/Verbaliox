@@ -159,7 +159,7 @@ def api_rename_series(series_id: int, payload: SeriesRenamePayload) -> Dict[str,
     return {"ok": True}
 
 class SinceLastPayload(BaseModel):
-    lang: str = "ru"
+    lang: Optional[str] = None  # none: the language of the recording's analysis (app/analysis_lang.py)
     model: Optional[str] = None
 
 @router.post("/api/meetings/{meeting_id}/since-last")
@@ -167,8 +167,11 @@ def api_since_last(meeting_id: int, payload: SinceLastPayload) -> Dict[str, Any]
     """"Since last time": the previous meeting's tasks checked against this one."""
     from app.series import since_last_time
 
+    m = get_meeting(meeting_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="Встреча не найдена")
     try:
-        md = since_last_time(meeting_id, payload.model or None, payload.lang or "ru")
+        md = since_last_time(meeting_id, payload.model or None, _analysis_lang(meeting_id, m, payload.lang))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -986,7 +989,56 @@ class SummaryRequestPayload(BaseModel):
     template: str = "protocol"
     custom_prompt: str = ""
     model: Optional[str] = None
+    # the language chosen for this recording's analysis (its «Язык» chip), kept as the recording's choice;
+    # none — the recording's own choice, the setting, the transcript's language (app/analysis_lang.py)
     lang: Optional[str] = None
+
+
+class AnalysisLangPayload(BaseModel):
+    lang: str = ""  # "" — none of its own: the setting «Язык анализа» decides
+
+
+def _analysis_lang(meeting_id: int, m: Dict[str, Any], lang: Optional[str]) -> str:
+    """The language of an analysis asked for from the page: a language given becomes the recording's choice
+    (its later analyses, the automatic ones too, take it), then the one order of app/analysis_lang.py."""
+    from app import analysis_lang
+    from app.database import update_meeting_fields
+
+    asked = str(lang or "").strip()
+    if asked and asked != analysis_lang.AUTO:
+        code = analysis_lang.chosen(asked)
+        if not code:
+            raise HTTPException(status_code=400, detail="Язык анализа не поддерживается")
+        if code != (m.get("analysis_lang") or ""):
+            update_meeting_fields(meeting_id, analysis_lang=code)
+        m = {**m, "analysis_lang": code}
+    return analysis_lang.resolve(m)
+
+
+def analysis_lang_info(m: Dict[str, Any]) -> Dict[str, str]:
+    """What the «Язык» chip of «Анализ» shows: the recording's choice ("" none), the language its next analysis
+    is made in, the one its overview was made in ("" unknown)."""
+    from app import analysis_lang
+
+    return {"analysis_lang": analysis_lang.chosen(m.get("analysis_lang")), "analysis_lang_next": analysis_lang.resolve(m),
+            "summary_lang": m.get("summary_lang") or ""}
+
+
+@router.put("/api/meetings/{meeting_id}/analysis-lang")
+def api_set_analysis_lang(meeting_id: int, payload: AnalysisLangPayload) -> Dict[str, str]:
+    """The language of this recording's analysis; "" gives the choice back to the setting «Язык анализа»."""
+    from app import analysis_lang
+    from app.database import update_meeting_fields
+
+    m = get_meeting(meeting_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="Встреча не найдена")
+    asked = payload.lang.strip()
+    code = "" if asked in ("", analysis_lang.AUTO) else analysis_lang.chosen(asked)
+    if asked not in ("", analysis_lang.AUTO) and not code:
+        raise HTTPException(status_code=400, detail="Язык анализа не поддерживается")
+    update_meeting_fields(meeting_id, analysis_lang=code)
+    return analysis_lang_info({**m, "analysis_lang": code})
 
 def _roster(m: Dict[str, Any]) -> List[str]:
     try:
@@ -1020,6 +1072,7 @@ def api_generate_summary(meeting_id: int, payload: SummaryRequestPayload) -> Dic
         unload_diarizer()
         clear_vram()
 
+    answer_lang = _analysis_lang(meeting_id, m, payload.lang)
     template_prompt = ""
     if payload.template.startswith("tpl:"):
         from app.database import summary_templates
@@ -1038,7 +1091,7 @@ def api_generate_summary(meeting_id: int, payload: SummaryRequestPayload) -> Dic
             # «Пересоздать» the overview: the tasks the recording has stay (ticked off, edited) and the protocol
             # takes them; they are found only when there are none yet (found by an audit)
             has_tasks = any(t.get("status") != "deleted" for t in commitments.for_meetings([meeting_id]))
-            result_md = analysis_chain.run(meeting_id, payload.model or None, payload.lang or m.get("language") or "ru",
+            result_md = analysis_chain.run(meeting_id, payload.model or None, answer_lang,
                                            find_tasks=not has_tasks)
             in_steps = True
         else:
@@ -1049,7 +1102,7 @@ def api_generate_summary(meeting_id: int, payload: SummaryRequestPayload) -> Dic
                 template_key=payload.template,
                 custom_prompt=payload.custom_prompt,
                 model_name=payload.model or None,
-                answer_lang=payload.lang or m.get("language") or "ru",
+                answer_lang=answer_lang,
                 user_notes=m.get("user_notes") or "", mfu=m.get("mfu") or "", features_note=features_note_for(m),
                 context_note=meeting_context_note(m, payload.template),
                 template_prompt=template_prompt,
@@ -1064,7 +1117,7 @@ def api_generate_summary(meeting_id: int, payload: SummaryRequestPayload) -> Dic
     key = "custom" if payload.custom_prompt.strip() else payload.template
     if not in_steps:  # the analysis in steps checks its protocol before its lists go in
         result_md = maybe_ground(result_md, key, m)
-    summaries = merge_summaries(meeting_id, {key: result_md}, remove=("error",))
+    summaries = merge_summaries(meeting_id, {key: result_md}, remove=("error",), lang=answer_lang)
     if key == "protocol":  # made by hand: the analysis that waited for a meeting to end is not redone over it
         from app import meeting_guard
 
@@ -1072,7 +1125,8 @@ def api_generate_summary(meeting_id: int, payload: SummaryRequestPayload) -> Dic
     from app.obsidian import refresh_if_exported
 
     refresh_if_exported(meeting_id)  # every section made goes into the note too, the answers to questions included
-    return {"key": key, "summary": result_md, "summaries": summaries}
+    return {"key": key, "summary": result_md, "summaries": summaries, "lang": answer_lang,
+            **analysis_lang_info(get_meeting(meeting_id) or m)}
 
 
 @router.post("/api/meetings/{meeting_id}/teams-transcript")

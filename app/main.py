@@ -546,10 +546,12 @@ def api_get_meeting(meeting_id: int) -> Dict[str, Any]:
     path = m.get("media_path") or ""
     # The file was moved or its disk is not there: the page offers «Указать файл…»
     missing = bool(path) and not m.get("media_removed") and m.get("status") != "mixing" and not Path(path).is_file()
+    from app.analysis_lang import resolve as analysis_lang
     from app.transcriber import is_transcribing
 
-    # a recognition queued or running: the page offers «Кто был на встрече» instead of renaming (it is refused)
-    return {**m, "media_missing": missing, "transcribing": is_transcribing(meeting_id)}
+    # a recognition queued or running: the page offers «Кто был на встрече» instead of renaming (it is refused);
+    # the language the next analysis is made in: the «Язык» chip of «Анализ» shows it until an overview is made
+    return {**m, "media_missing": missing, "transcribing": is_transcribing(meeting_id), "analysis_lang_next": analysis_lang(m)}
 
 
 def _recordings_dir() -> Path:

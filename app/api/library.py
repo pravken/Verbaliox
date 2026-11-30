@@ -671,7 +671,9 @@ def api_generate_title(meeting_id: int) -> Dict[str, Any]:
     m = get_meeting(meeting_id)
     if not m:
         raise HTTPException(status_code=404, detail="Встреча не найдена")
-    lang = m.get("language") if m.get("language") not in (None, "", "auto") else "ru"
+    from app.analysis_lang import resolve as analysis_lang
+
+    lang = analysis_lang(m)  # the language of the recording's analysis, as the title made after a transcription
     try:
         title = generate_meeting_title(m.get("segments") or [], m.get("speakers") or {}, answer_lang=lang)
     except (LlmError, RuntimeError, ValueError) as e:

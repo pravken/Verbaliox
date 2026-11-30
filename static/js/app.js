@@ -999,13 +999,14 @@ async function createAnalysisSection(key, ev) {
     if (key === 'commitments') {
       res = await fetch(`/api/meetings/${m.id}/commitments`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: chosenModel }) });
     } else if (key === 'since_last') {
-      res = await fetch(`/api/meetings/${m.id}/since-last`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: chosenModel, lang: state.uiLang }) });
+      res = await fetch(`/api/meetings/${m.id}/since-last`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: chosenModel, lang: anLangAsked(m) }) });
     } else {
-      res = await fetch(`/api/meetings/${m.id}/summary`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ template: key, model: chosenModel, lang: state.uiLang }) });
+      res = await fetch(`/api/meetings/${m.id}/summary`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ template: key, model: chosenModel, lang: anLangAsked(m) }) });
     }
     const data = await readJson(res);
     if (!res.ok) throw new Error(data.detail || t('errorGeneric'));
     if (data.summaries) m.summaries = data.summaries;
+    anLangTake(m, data);
     if (key === 'commitments') {
       state.anCommit = { id: m.id, n: Array.isArray(data) ? data.length : (data.items || []).length || 0 };
       // a task found now was added to the overview's «Следующие шаги» (app/analysis_chain.sync_next_steps)
@@ -1435,6 +1436,19 @@ function linkifyTimestamps(root, maxSec, onSeek) {
   }
 }
 
+// The language of an analysis asked for: the recording's own choice (the «Язык» chip of «Анализ»), none — the server
+// decides (app/analysis_lang.py: the setting, the transcript's language). Not the interface's: an English
+// recording got its overview in Russian when made again from the page (found by the user)
+function anLangAsked(m) {
+  return (m && m.analysis_lang) || undefined;
+}
+
+// What the server answered about the languages (the overview's, the next analysis'): the chip shows it
+function anLangTake(m, data) {
+  if (!m || !data) return;
+  for (const k of ['analysis_lang', 'analysis_lang_next', 'summary_lang']) if (typeof data[k] === 'string') m[k] = data[k];
+}
+
 // The model for this request: an Ollama tag
 function summaryModelChoice() {
   const value = document.getElementById('summary-llm-select')?.value || '';
@@ -1470,11 +1484,12 @@ async function runCustomQuestion() {
   try {
     const res = await fetch(`/api/meetings/${m.id}/summary`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ template: 'custom', custom_prompt: prompt, model: chosenModel, lang: state.uiLang }),
+      body: JSON.stringify({ template: 'custom', custom_prompt: prompt, model: chosenModel, lang: anLangAsked(m) }),
     });
     const data = await readJson(res);
     if (!res.ok) throw new Error(data.detail || t('errorGeneric'));
     m.summaries = data.summaries;
+    anLangTake(m, data);
   } catch (e) {
     showError(serverText(e.message));
   } finally {
