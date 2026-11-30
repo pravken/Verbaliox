@@ -40,10 +40,11 @@ const step = async (name, fn) => {
     errors.push(`${name}: ${e.message.split('\n')[0]}${why.length ? ` [${why.join(' | ')}]` : ''}`);
   }
   if (shots) await page.screenshot({ path: `${shots}/${String(++n).padStart(2, '0')}-${name.replace(/\W+/g, '-')}.png` });
-  // a question window a step left open (a confirmation, a dialog drawn by a script) would stand over the next steps:
+  // a question window a step left open (a confirmation, a dialog drawn by a script such as the templates editor, whose
+  // question can come a moment after its step) would stand over the next steps:
   // it is closed, and its title is printed with the step's name so the step can be fixed
   await closeUpdAfter(name, 'after');
-  const left = await page.evaluate(() => [...document.querySelectorAll('div.modal-backdrop[role="dialog"]:not([id])')]
+  const left = await page.evaluate(() => [...document.querySelectorAll('div.modal-backdrop[role="dialog"]:not([id]), #templates-editor')]
     .filter(d => !d.classList.contains('hidden')).map(d => { const h = (d.querySelector('h2, h3, .font-semibold') || d).textContent.trim().slice(0, 60); d.remove(); return h; }))
     .catch(() => []);
   if (left.length) console.log(`note: «${name}» left a window open: ${left.join(' | ')}`);

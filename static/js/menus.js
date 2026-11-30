@@ -554,7 +554,7 @@ function vxSubmenus(menu) {
   });
   // the menu scrolling in a low window (vxFitInView): the submenu follows its row, or closes once the row is out of sight
   // (once a frame, and again at the end of a smooth scroll)
-  let follow = 0;
+  let follow = 0, watchToken = 0;
   const followRow = () => {
     follow = 0;
     const { trigger, menu: sub } = vxSub;
@@ -562,12 +562,17 @@ function vxSubmenus(menu) {
     const m = menu.getBoundingClientRect(), r = trigger.getBoundingClientRect();
     if (r.bottom <= m.top || r.top >= m.bottom) { closeSubmenus(); return; }
     placeSubmenu(sub, trigger, menu);
-    // a smooth scroll may end without a last event: the row looked at once more next frame, followed while it moves
-    requestAnimationFrame(() => {
-      if (!follow && vxSub.trigger === trigger && Math.abs(trigger.getBoundingClientRect().top - r.top) > 0.5) {
-        follow = requestAnimationFrame(followRow);
-      }
-    });
+    // a smooth scroll may end without a last event (the submenu stayed a few pixels off its row): the row is watched
+    // frame by frame until it has stood still for a few frames, and the submenu is placed again whenever it moved
+    const token = ++watchToken;
+    let at = r.top, calm = 0;
+    const watch = () => {
+      if (token !== watchToken || vxSub.trigger !== trigger || vxSub.menu !== sub) return;
+      const now = trigger.getBoundingClientRect().top;
+      if (Math.abs(now - at) > 0.5) { at = now; calm = 0; followRow(); return; }
+      if (++calm < 8) requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
   };
   menu.addEventListener('scroll', () => { if (!follow) follow = requestAnimationFrame(followRow); }, { passive: true });
   menu.addEventListener('scrollend', followRow, { passive: true });
