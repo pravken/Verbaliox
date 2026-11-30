@@ -28,9 +28,26 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(analysis_lang.resolve({"analysis_lang": "en", "language": "ru"}, fixed), "en")  # its own choice
         self.assertEqual(analysis_lang.resolve({"analysis_lang": "", "language": "ru"}, fixed), "de")  # the setting
         self.assertEqual(analysis_lang.resolve({"language": "en"}, auto), "en")  # as in the recording
-        self.assertEqual(analysis_lang.resolve({"language": "auto"}, auto), "ru")  # nothing known
-        self.assertEqual(analysis_lang.resolve({"language": "mixed"}, {}), "ru")
+        self.assertEqual(analysis_lang.resolve({"language": ""}, auto), "ru")  # nothing known
         self.assertEqual(analysis_lang.resolve(None, {}), "ru")
+
+    def test_a_recording_in_several_languages_is_analysed_in_its_language(self):
+        """Asked by the user: «Как в записи» for a recording in several languages tells the model to write in the
+        language of the recording, as the automatic analysis did before the one order, not in Russian."""
+        from app.ollama_client import _lang_phrase
+
+        auto = {"analysis_lang": "auto"}
+        self.assertEqual(analysis_lang.resolve({"language": "mixed"}, auto), analysis_lang.MIXED)
+        self.assertEqual(analysis_lang.resolve({"language": "auto"}, auto), analysis_lang.MIXED)
+        self.assertEqual(analysis_lang.resolve({"language": "ru"}, auto, transcript_lang="mixed"), analysis_lang.MIXED)
+        # recognized as «Несколько языков»: its language is the most frequent one, the analysis keeps the mix
+        several = {"language": "ru", "transcript_made_with": '{"language": "mixed", "speakers": 0}'}
+        self.assertEqual(analysis_lang.resolve(several, auto, transcript_lang="ru"), analysis_lang.MIXED)
+        self.assertEqual(_lang_phrase(analysis_lang.resolve(several, auto)), "на том же языке, на котором ведётся запись")
+        # a language chosen for the recording or in the setting still decides
+        self.assertEqual(analysis_lang.resolve({**several, "analysis_lang": "en"}, auto), "en")
+        self.assertEqual(analysis_lang.resolve(several, {"analysis_lang": "de"}), "de")
+        self.assertEqual(analysis_lang.resolve({"language": "ru", "transcript_made_with": "{}"}, auto), "ru")
 
     def test_the_language_just_heard_comes_before_the_stored_one(self):
         self.assertEqual(analysis_lang.resolve({"language": "ru"}, {"analysis_lang": "auto"}, transcript_lang="en"), "en")

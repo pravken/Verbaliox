@@ -1889,11 +1889,12 @@ def speaker_seconds(meeting_ids: Iterable[int]) -> Dict[int, Dict[str, float]]:
 
 
 def meeting_langs(meeting_id: int) -> Dict[str, Any]:
-    """The languages of a recording without its transcript: the one heard, the analysis' choice, the overview's."""
+    """The languages of a recording without its transcript: the one heard, the analysis' choice, the summary's,
+    and how it was recognized (several languages: app/analysis_lang.resolve)."""
     with _db_lock:
         conn = get_connection()
         try:
-            row = conn.execute("SELECT language, analysis_lang, summary_lang FROM meetings WHERE id = ?",
+            row = conn.execute("SELECT language, analysis_lang, summary_lang, transcript_made_with FROM meetings WHERE id = ?",
                                (meeting_id,)).fetchone()
         finally:
             conn.close()
