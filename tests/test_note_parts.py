@@ -109,6 +109,7 @@ def _former_more(value):
         conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('obsidian_more', ?)", (value,))
         conn.commit()
         conn.close()
+    database.forget_settings()  # written past update_settings: read anew
 
 
 class FormerMoreTest(unittest.TestCase):

@@ -24,6 +24,7 @@ def _former(vault: str, sub: str) -> None:
         conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('obsidian_subfolder', ?)", (sub,))
         conn.commit()
         conn.close()
+    database.forget_settings()  # written past update_settings: the cached settings are read anew (Windows CI saw the old ones)
 
 
 @unittest.skipIf(obsidian is None, "app dependencies not installed")
