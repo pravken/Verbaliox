@@ -124,6 +124,9 @@ function spAttRemove(i) {
   spAttSave(names);
 }
 
+// The saves go one after another and only the latest list is sent (found by a scenario: two names added quickly, the
+// answer to the first came after the second and put the list back to one name; the server could keep the older one too)
+const spAttQ = { busy: false, next: null };
 async function spAttSave(names) {
   const m = state.activeMeeting;
   if (!m) return;
@@ -131,12 +134,27 @@ async function spAttSave(names) {
     spCtx.data = { ...spCtx.data, attendees: names, attendees_saved: true };
     spRenderAttendees(m, spCtx.data);
   }
-  const res = await fetch(`/api/meetings/${m.id}/attendees`, {
+  spAttQ.next = { id: m.id, names };
+  if (spAttQ.busy) return;
+  spAttQ.busy = true;
+  try {
+    while (spAttQ.next) {
+      const job = spAttQ.next;
+      spAttQ.next = null;
+      await spAttSend(job.id, job.names);
+    }
+  } finally { spAttQ.busy = false; }
+}
+
+async function spAttSend(id, names) {
+  const res = await fetch(`/api/meetings/${id}/attendees`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names }),
-  });
-  const data = await readJson(res);
-  if (!res.ok) { showError(serverText(data.detail)); return; }
-  if (state.activeMeeting && state.activeMeeting.id === m.id) {
+  }).catch(() => null);
+  const data = res ? await readJson(res) : {};
+  if (!res || !res.ok) { showError(serverText(data.detail) || t('tkSaveFailed')); return; }
+  if (spAttQ.next && spAttQ.next.id === id) return;  // a newer list is on its way: this answer is not shown
+  const m = state.activeMeeting;
+  if (m && m.id === id) {
     spCtx.id = m.id;
     spCtx.data = data;
     spRenderAttendees(state.activeMeeting, data);
