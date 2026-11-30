@@ -241,13 +241,13 @@
             </div>
           </div>
           <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="updateAutoToggle">Проверять обновления при запуске</span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="updateAutoToggle">Проверять обновления</span>
               <span class="sx-row-cap" data-i18n="updateHint">С GitHub запрашивается только номер последней версии</span></span>
-            <input type="checkbox" role="switch" class="vs-switch" id="set-update-check" checked />
+            <input type="checkbox" role="switch" class="vs-switch" id="set-update-check" data-change="syncUpdateRows" checked />
           </label>
-          <label class="sx-row">
+          <label id="update-auto-row" class="sx-row sx-dep">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="updateAutoInstall">Устанавливать обновления автоматически</span>
-              <span class="sx-row-cap" data-i18n="updateAutoInstallCap">При закрытии программы. Записи, модели и настройки не затрагиваются</span></span>
+              <span class="sx-row-cap" data-i18n="updateAutoInstallCap">При закрытии или в трее, когда программа не занята. Записи, модели и настройки не затрагиваются</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-update-auto" checked />
           </label>
           <label class="sx-row">
@@ -919,9 +919,9 @@
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="rdSasWorktime">Считать отработанное время</span>
               <span class="sx-row-cap" data-i18n="rdSasWorktimeHint">Минуты активности, записи и звонков. Видно в «Обзоре»</span></span>
-            <input type="checkbox" role="switch" class="vs-switch" id="set-worktime-track" checked />
+            <input type="checkbox" role="switch" class="vs-switch" id="set-worktime-track" data-change="syncWorktimeRows" checked />
           </label>
-          <div class="sx-row sx-dep">
+          <div id="work-remind-row" class="sx-row sx-dep">
             <span class="sx-row-text"><label for="set-work-remind" class="sx-row-label" data-i18n="rdSasWorkRemind">Напомнить, когда отработано</label></span>
             <div class="sx-row-ctl">
               <select id="set-work-remind" class="sx-select sx-narrow">
@@ -931,7 +931,7 @@
               </select>
             </div>
           </div>
-          <div class="sx-row">
+          <div id="apps-track-row" class="sx-row sx-dep">
             <span class="sx-row-text"><label for="set-apps-track" class="sx-row-label" data-i18n="rdSasApps">Учёт времени по программам</label>
               <span class="sx-row-cap" data-i18n="rdSasAppsHint">Сохраняется только название активной программы. Окна, тексты и снимки экрана — нет</span></span>
             <div class="sx-row-ctl">

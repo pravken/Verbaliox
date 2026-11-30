@@ -36,6 +36,22 @@ async function installFfmpeg() {
   }
 }
 
+// --- An option that only matters while the one above is on (sx-dep): dimmed and locked while that one is off ---
+function syncDepRows(parentId, rowIds) {
+  const on = document.getElementById(parentId)?.checked !== false;
+  for (const id of rowIds) {
+    const row = document.getElementById(id);
+    if (!row) continue;
+    row.classList.toggle('is-off', !on);
+    row.querySelectorAll('input, select').forEach(el => { el.disabled = !on; });  // «Удалить историю» stays
+  }
+}
+
+// the reminder and the programs count nothing while the worked time is not counted (app/worktime.check)
+function syncWorktimeRows() { syncDepRows('set-worktime-track', ['work-remind-row', 'apps-track-row']); }
+// an update is installed only once a check found it
+function syncUpdateRows() { syncDepRows('set-update-check', ['update-auto-row']); }
+
 // --- «Хранить звук записей»: one choice held in two settings, as app/settings_schema.audio_keep_choice reads them:
 // «До расшифровки» deletes the sound once transcribed (delete_media_after), the days delete it after them ---
 const AUDIO_KEEP_DAYS = ['7', '30', '90', '365'];
@@ -217,6 +233,7 @@ ${t('modelsFolder')}: ${data.paths.models}`;
     document.getElementById('set-update-check').checked = s.update_check !== 'false';
     document.getElementById('set-media-retention').value = audioKeepChoice(s);
     document.getElementById('set-update-auto').checked = s.update_auto !== 'false';
+    syncUpdateRows();
     document.getElementById('set-update-beta').checked = s.update_beta === 'true';
     document.getElementById('set-start-with-windows').checked = s.start_with_windows === 'true';
     document.getElementById('set-close-to-tray').checked = s.close_to_tray === 'true';
@@ -3315,6 +3332,7 @@ function fillWorkdaySettings(s) {
     if (![...wr.options].some(o => o.value === h)) wr.insertAdjacentHTML('beforeend', `<option value="${escapeHtml(h)}">${escapeHtml(h)} ${escapeHtml(t('dbHoursShort'))}</option>`);
     wr.value = h;
   }
+  syncWorktimeRows();
   syncWorkdayHint();
   fillHolidaySettings(s);
   renderDaysOff(s.days_off);
