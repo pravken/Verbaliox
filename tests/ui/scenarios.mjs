@@ -3633,6 +3633,83 @@ await step('one place for the search', async () => {
   await page.setViewportSize({ width: 1300, height: 860 });
 });
 
+// «Кто был на встрече» (asked by the user: the speakers could not be renamed while the recording was recognized):
+// while it is recognized the speakers' tab keeps a list of names (a rename tried in the text leads there), saved
+// on the server; after it the voices left unnamed get a name of the list with one click each («Сопоставить голоса»)
+await step('names listed while recognized, voices matched after', async () => {
+  const id = 1;
+  const put = names => page.evaluate(([mid, list]) => fetch(`/api/meetings/${mid}/attendees`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names: list }) }).then(r => r.json()), [id, names]);
+  await put([]);
+  const real = await page.evaluate(mid => fetch(`/api/meetings/${mid}`).then(r => r.json()), id);
+  const keys = ['SPEAKER_00', 'SPEAKER_01', 'SPEAKER_02'];
+  let busy = true;
+  const named = {};
+  const patched = [];
+  const fake = () => busy
+    ? { ...real, status: 'transcribing', progress: 40, transcribing: true, speakers: { SPEAKER_00: { ...real.speakers.SPEAKER_00, name: 'Участник 1' } },
+        segments: real.segments.map(s => ({ ...s, speaker: 'SPEAKER_00' })) }
+    : { ...real, status: 'completed', transcribing: false,
+        speakers: Object.fromEntries(keys.map((k, i) => [k, { ...real.speakers[k], name: named[k] || `Участник ${i + 1}` }])) };
+  const handler = r => {
+    if (r.request().method() === 'PATCH') {
+      const body = r.request().postDataJSON();
+      patched.push([body.speaker_id, body.name]);
+      named[body.speaker_id] = body.name;
+    }
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fake()) });
+  };
+  const url = new RegExp(`/api/meetings/${id}(/speakers)?$`);
+  await page.route(url, handler);
+  try {
+    await page.evaluate(mid => { switchAppView('library'); openRecordTab('transcript'); return selectMeeting(mid); }, id);
+    await until(() => state.activeMeeting && state.activeMeeting.transcribing === true, 'the recording did not read as recognized');
+    // a rename tried in the text: no request, the list of names instead
+    await page.evaluate(() => renameSpeakerPrompt('SPEAKER_00'));
+    await until(() => state.activeWorkspaceTab === 'speakers' && document.activeElement && document.activeElement.id === 'sp-att-input',
+      'a rename while recognized did not lead to the list of names');
+    expect(!patched.length, `a rename was sent while recognized: ${JSON.stringify(patched)}`);
+    expect(await page.evaluate(() => document.getElementById('speakers-list').classList.contains('hidden')), 'the cards of «Участник 1» are shown while recognized');
+    await page.fill('#sp-att-input', 'Вера Лосева');
+    await page.press('#sp-att-input', 'Enter');
+    await page.fill('#sp-att-input', 'Глеб Орлов, Дана Ким');
+    await page.click('#sp-attendees .sp-att-add .an-btn');
+    await until(() => document.querySelectorAll('#sp-att-chips .sp-att-chip').length === 3, 'the names did not appear as chips');
+    // a refresh of the recording (its progress) keeps what is being typed
+    await page.fill('#sp-att-input', 'Ник');
+    await page.evaluate(() => renderSpeakersPanel());
+    expect(await page.inputValue('#sp-att-input') === 'Ник', 'a refresh took what was typed');
+    await page.fill('#sp-att-input', '');
+    await until(mid => fetch(`/api/meetings/${mid}/people`).then(r => r.json()).then(d => d.attendees.join() === 'Вера Лосева,Глеб Орлов,Дана Ким'),
+      'the list was not saved on the server', 5000, id);
+    // the recognition ends: three voices without a name, the names of the list one click away
+    busy = false;
+    await page.evaluate(mid => selectMeeting(mid, false), id);
+    await until(() => document.querySelectorAll('#sp-attendees .sp-match-row').length === 3, 'no «Сопоставить голоса» for three voices');
+    const boxes = await page.evaluate(() => [...document.querySelectorAll('#sp-attendees .sp-match-row')].map(row => {
+      const x = sel => Math.round(row.querySelector(sel).getBoundingClientRect().left);
+      return { play: x('.sp-match-play'), chips: x('.sp-guests'), names: row.querySelectorAll('.sp-guests .sp-chip:not(.sp-chip-other)').length };
+    }));
+    expect(boxes.every(b => b.play === boxes[0].play && b.chips === boxes[0].chips && b.names === 3), `the rows are not aligned: ${JSON.stringify(boxes)}`);
+    for (const [k, name] of [['SPEAKER_00', 'Вера Лосева'], ['SPEAKER_01', 'Глеб Орлов']]) {
+      await page.click(`#sp-attendees .sp-match-row[data-spk="${k}"] .sp-chip:text-is("${name}")`);
+      await until(([key, n]) => !document.querySelector(`#sp-attendees .sp-match-row[data-spk="${key}"]`)
+        && ![...document.querySelectorAll('#sp-attendees .sp-chip')].some(c => c.textContent === n), `${name} is still offered`, 5000, [k, name]);
+    }
+    // two names for two voices are not guessed: the last one is still asked
+    expect(await page.evaluate(() => document.querySelectorAll('#sp-attendees .sp-match-row').length === 1), 'the last voice was not asked');
+    await page.click('#sp-attendees .sp-match-row[data-spk="SPEAKER_02"] .sp-chip:text-is("Дана Ким")');
+    await until(() => document.getElementById('sp-attendees').classList.contains('hidden'), '«Сопоставить голоса» stayed with every voice named');
+    expect(JSON.stringify(patched) === JSON.stringify([['SPEAKER_00', 'Вера Лосева'], ['SPEAKER_01', 'Глеб Орлов'], ['SPEAKER_02', 'Дана Ким']]),
+      `the renames sent: ${JSON.stringify(patched)}`);
+  } finally {
+    await page.unroute(url, handler);
+    await put([]);
+    await page.evaluate(mid => { document.querySelectorAll('#toast > *').forEach(x => x.remove()); return selectMeeting(mid, false); }, id).catch(() => {});
+    await page.evaluate(() => openRecordTab('transcript')).catch(() => {});
+  }
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));

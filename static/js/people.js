@@ -7,7 +7,8 @@
 // (app/people.py) with merging of spellings and people or departments added by hand.
 
 // What the server knows around the open recording: calendar guests, mentions, the directory's names
-const spCtx = { id: null, data: null, loading: null };
+// busy: whether the recording was being recognized when it was read (its voices to match change at the end)
+const spCtx = { id: null, data: null, loading: null, busy: null };
 
 async function loadSpeakersContext(force) {
   const m = state.activeMeeting;
@@ -15,11 +16,140 @@ async function loadSpeakersContext(force) {
   if (!force && spCtx.id === m.id && spCtx.data) return spCtx.data;
   if (!force && spCtx.id === m.id && spCtx.loading) return spCtx.loading;
   spCtx.id = m.id;
+  spCtx.busy = spTranscribing(m);
   spCtx.loading = fetch(`/api/meetings/${m.id}/people`).then(r => r.ok ? r.json() : null).catch(() => null);
   const data = await spCtx.loading;
   spCtx.loading = null;
-  if (spCtx.id === m.id) spCtx.data = data || { calendar: [], mentions: [], names: [] };
+  if (spCtx.id === m.id) spCtx.data = data || { calendar: [], mentions: [], names: [], attendees: [], matching: null };
   return spCtx.data;
+}
+
+// The recording is being recognized (or waits for it): its speakers are not split by voice yet, a rename is
+// refused by the server. The server says so (app/main.api_get_meeting); a recording read elsewhere: by its status
+const SP_RECOGNIZING = ['queued', 'extracting_audio', 'transcribing', 'diarizing', 'merging', 'splitting'];
+function spTranscribing(m) {
+  if (!m) return false;
+  return typeof m.transcribing === 'boolean' ? m.transcribing : SP_RECOGNIZING.includes(m.status);
+}
+
+// --- «Кто был на встрече»: the names typed while the recording is recognized (the calendar's invitees until
+// the list is changed); after it the voices left unnamed are matched to them, one click per voice ---
+function spAttendees(ctx) { return (ctx && ctx.attendees) || []; }
+
+// The voices to name and the names of the list still free; null when there is nothing to match
+function spMatchState(m, ctx) {
+  if (!m || !ctx || spTranscribing(m)) return null;
+  const sp = m.speakers || {};
+  const used = new Set(Object.values(sp).filter(s => !spIsDefault(s.name)).map(s => String(s.name).trim().toLowerCase()));
+  // the server's choice (variants of a name merged in «Все люди» count as used), less the names given since
+  const free = (ctx.matching && Array.isArray(ctx.matching.left)) ? ctx.matching.left : spAttendees(ctx);
+  const left = free.filter(n => !used.has(String(n).trim().toLowerCase()));
+  const unnamed = Object.keys(sp).filter(k => spIsDefault(sp[k].name));
+  return left.length && unnamed.length ? { left, unnamed } : null;
+}
+
+function spRenderAttendees(m, ctx) {
+  const box = document.getElementById('sp-attendees');
+  if (!box) return null;
+  const match = spMatchState(m, ctx);
+  const mode = !m ? '' : spTranscribing(m) ? 'list' : match ? 'match' : '';
+  box.classList.toggle('hidden', !mode);
+  if (!mode) { box.innerHTML = ''; box.dataset.mode = ''; return null; }
+  if (mode === 'list') {
+    // the field stays as it is (what is typed in it, the focus): only the names are drawn anew
+    if (box.dataset.mode !== 'list' || box.dataset.mid !== String(m.id)) {
+      box.innerHTML = `<div class="sp-att">
+          <div class="sp-att-head"><h3 class="sp-h3">${escapeHtml(t('spAttTitle'))}</h3>
+            <span class="sp-note">${escapeHtml(t('spAttWhy'))}</span></div>
+          <div class="sp-att-chips" id="sp-att-chips"></div>
+          <div class="sp-att-add">
+            <input id="sp-att-input" class="an-fld sp-att-input" list="sp-names" autocomplete="off" placeholder="${escapeHtml(t('spAttPh'))}"
+              aria-label="${escapeHtml(t('spAttPh'))}" ${pageCall('keydown', 'spAttKey', [{ $: 'event' }])}>
+            <button class="an-btn" ${pageCall('click', 'spAttAdd')}>${escapeHtml(t('spAttAdd'))}</button>
+          </div>
+        </div>`;
+    }
+    const names = spAttendees(ctx);
+    const chips = names.map((n, i) => `<span class="sp-att-chip">${escapeHtml(n)}<button class="sp-att-x"
+        aria-label="${escapeHtml(t('spAttRemove').replace('{name}', () => n))}" title="${escapeHtml(t('spAttRemove').replace('{name}', () => n))}"
+        ${pageCall('click', 'spAttRemove', [i])}>×</button></span>`).join('');
+    const from = ctx && names.length && !ctx.attendees_saved ? `<span class="sp-note">${escapeHtml(t('spAttFromCalendar'))}</span>` : '';
+    document.getElementById('sp-att-chips').innerHTML = (chips || (ctx ? `<span class="sp-note">${escapeHtml(t('spAttEmpty'))}</span>` : '')) + from;
+  } else {
+    const sp = m.speakers || {};
+    box.innerHTML = `<div class="sp-att">
+        <div class="sp-att-head"><h3 class="sp-h3">${escapeHtml(t('spMatchTitle'))}</h3>
+          <span class="sp-note">${escapeHtml(t('spMatchNote'))}</span></div>
+        ${match.unnamed.map(id => {
+          const s = sp[id];
+          const color = /^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color : '#0A84FF';
+          return `<div class="sp-match-row" data-spk="${escapeHtml(id)}">
+            <span class="sp-match-av" style="background:${spTint(color)};color:${color}">${escapeHtml(spInitial(s.name))}</span>
+            <span class="sp-match-name" title="${escapeHtml(s.name || id)}">${escapeHtml(s.name || id)}</span>
+            <button class="sp-match-play" title="${escapeHtml(t('tipPlayVoiceSample'))}" aria-label="${escapeHtml(t('tipPlayVoiceSample'))}"
+              ${pageCall('click', 'previewSpeakerVoice', [Number(s.sample_start) || 0, Number(s.sample_end) || 5])}>${SVG_ICONS.playMini}</button>
+            <div class="sp-guests">${match.left.map(n => `<button class="sp-chip" ${pageCall('click', 'spRename', [id, n])}>${escapeHtml(n)}</button>`).join('')}
+              <button class="sp-chip sp-chip-other" ${pageCall('click', 'spFocusName', [id])}>${escapeHtml(t('spMatchOther'))}</button></div>
+          </div>`;
+        }).join('')}
+      </div>`;
+  }
+  box.dataset.mode = mode;
+  box.dataset.mid = String(m.id);
+  return mode;
+}
+
+function spAttKey(ev) {
+  if (ev.key === 'Enter') { ev.preventDefault(); spAttAdd(); }
+}
+
+function spAttAdd() {
+  const input = document.getElementById('sp-att-input');
+  if (!input) return;
+  // a few at once: «Анна, Борис» pasted from a letter
+  const typed = String(input.value || '').split(/[,;\n]/).map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean);
+  input.value = '';
+  input.focus();
+  if (!typed.length) return;
+  const names = [...spAttendees(spCtx.data)];
+  for (const n of typed) if (!names.some(x => x.toLowerCase() === n.toLowerCase())) names.push(n);
+  spAttSave(names);
+}
+
+function spAttRemove(i) {
+  const names = [...spAttendees(spCtx.data)];
+  names.splice(i, 1);
+  spAttSave(names);
+}
+
+async function spAttSave(names) {
+  const m = state.activeMeeting;
+  if (!m) return;
+  if (spCtx.id === m.id && spCtx.data) {  // shown at once; the server's list (cleaned) comes after
+    spCtx.data = { ...spCtx.data, attendees: names, attendees_saved: true };
+    spRenderAttendees(m, spCtx.data);
+  }
+  const res = await fetch(`/api/meetings/${m.id}/attendees`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names }),
+  });
+  const data = await readJson(res);
+  if (!res.ok) { showError(serverText(data.detail)); return; }
+  if (state.activeMeeting && state.activeMeeting.id === m.id) {
+    spCtx.id = m.id;
+    spCtx.data = data;
+    spRenderAttendees(state.activeMeeting, data);
+  }
+}
+
+// A rename tried while the recording is recognized (the server refuses it): the list of names instead
+function spOfferNamesList() {
+  const m = state.activeMeeting;
+  if (!spTranscribing(m)) return false;
+  openRecordTab('speakers');
+  renderSpeakersPanel();
+  setTimeout(() => document.getElementById('sp-att-input')?.focus(), 0);
+  showToast(t('spAttWhy'));
+  return true;
 }
 
 function spInitial(name) {
@@ -140,18 +270,32 @@ function renderSpeakersPanel(opts = {}) {
   if (!box) return;
   const speakers = (m && m.speakers) || {};
   const keys = Object.keys(speakers);
+  // read anew when the recognition began or ended since: the list of names, the voices left to match
+  const fresh = !!m && spCtx.id === m.id && spCtx.busy === spTranscribing(m);
+  const ctx = fresh ? spCtx.data : null;
+  if (m && !ctx && !(fresh && spCtx.loading)) {
+    loadSpeakersContext(spCtx.id === m.id).then(() => { if (state.activeMeeting === m) renderSpeakersPanel({ background: true }); });
+  }
+  const mode = spRenderAttendees(m, ctx);
+  // While it is recognized every line is «Участник 1» (the voices are split at the end): no cards to rename
+  box.classList.toggle('hidden', mode === 'list');
+  if (mode === 'list') {
+    box.innerHTML = '';
+    document.getElementById('sp-mentions').innerHTML = '';
+    return;
+  }
   if (!keys.length) {
     box.innerHTML = `<div class="sp-empty">${escapeHtml(t('emptySpeakers'))}</div>`;
     document.getElementById('sp-mentions').innerHTML = '';
     return;
   }
-  const ctx = spCtx.id === m.id ? spCtx.data : null;
-  if (!ctx) loadSpeakersContext().then(() => { if (state.activeMeeting === m) renderSpeakersPanel({ background: true }); });
   const talk = spTalk(m);
   const total = Object.values(talk).reduce((a, r) => a + r.seconds, 0) || 1;
   const names = new Set(keys.map(k => String(speakers[k].name || '').trim().toLowerCase()));
-  // A name a speaker already has stays offered (one person split into two speakers): it merges them
-  const guests = ((ctx && ctx.calendar) || []).slice(0, 10);
+  // A name a speaker already has stays offered (one person split into two speakers): it merges them.
+  // The names of «Кто был на встрече» (the calendar's invitees until it is changed); not while «Сопоставить
+  // голоса» above offers them
+  const guests = mode === 'match' ? [] : spAttendees(ctx).slice(0, 10);
   const list = document.getElementById('sp-names');
   if (list && ctx) list.innerHTML = (ctx.names || []).map(p => `<option value="${escapeHtml(p.name)}"></option>`).join('');
   if (opts.background && spTyping(box)) {
