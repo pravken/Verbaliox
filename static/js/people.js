@@ -17,10 +17,18 @@ async function loadSpeakersContext(force) {
   if (!force && spCtx.id === m.id && spCtx.loading) return spCtx.loading;
   spCtx.id = m.id;
   spCtx.busy = spTranscribing(m);
+  const ver = spAttQ.ver;
   spCtx.loading = fetch(`/api/meetings/${m.id}/people`).then(r => r.ok ? r.json() : null).catch(() => null);
   const data = await spCtx.loading;
   spCtx.loading = null;
-  if (spCtx.id === m.id) spCtx.data = data || { calendar: [], mentions: [], names: [], attendees: [], matching: null };
+  if (spCtx.id === m.id) {
+    let d = data || { calendar: [], mentions: [], names: [], attendees: [], matching: null };
+    // the list of names changed while this was read (a save on its way or done since): the list typed stays
+    if ((spAttQ.busy || spAttQ.next || spAttQ.ver !== ver) && spCtx.data && spCtx.data.attendees) {
+      d = { ...d, attendees: spCtx.data.attendees, attendees_saved: true };
+    }
+    spCtx.data = d;
+  }
   return spCtx.data;
 }
 
@@ -126,7 +134,7 @@ function spAttRemove(i) {
 
 // The saves go one after another and only the latest list is sent (found by a scenario: two names added quickly, the
 // answer to the first came after the second and put the list back to one name; the server could keep the older one too)
-const spAttQ = { busy: false, next: null };
+const spAttQ = { busy: false, next: null, ver: 0 };
 async function spAttSave(names) {
   const m = state.activeMeeting;
   if (!m) return;
@@ -134,6 +142,7 @@ async function spAttSave(names) {
     spCtx.data = { ...spCtx.data, attendees: names, attendees_saved: true };
     spRenderAttendees(m, spCtx.data);
   }
+  spAttQ.ver++;
   spAttQ.next = { id: m.id, names };
   if (spAttQ.busy) return;
   spAttQ.busy = true;
