@@ -3681,62 +3681,84 @@ await step('one place for the search', async () => {
   await page.setViewportSize({ width: 1300, height: 860 });
 });
 
-// The mini player of the status bar (reported by the user: a recording played on after another section was opened,
-// and nothing said what was playing or where). Hidden next to the recording's own player; in another section it
-// shows the title and the time, plays and pauses, seeks, its title leads back at the same moment, ✕ stops it;
-// another recording opened takes the media, and the mini player does not stay with the old one
-await step('mini player away from the recording', async () => {
-  const media = () => page.evaluate(() => { const p = document.getElementById('media-player'); return { paused: p.paused, t: p.currentTime }; });
-  const miniShown = () => page.evaluate(() => !document.getElementById('sb-mini').classList.contains('hidden'));
+// The player docked under the other sections (reported by the user: a recording played on after another section was
+// opened, and nothing showed what was playing or where; then asked for the player itself, not a small copy). The same
+// #player-footer element moves into #player-dock with its sizes kept, the section above gets shorter, play / pause
+// works there, the title leads back (the bar back in its place), ✕ stops it; another recording opened takes the media
+// and the dock goes; the playing recording deleted from the docked player stops and the dock goes
+await step('player docked away from the recording', async () => {
+  const docked = () => page.evaluate(() => { const d = document.getElementById('player-dock'); return !d.classList.contains('hidden') && d.contains(document.getElementById('player-footer')); });
+  const paused = () => page.evaluate(() => document.getElementById('media-player').paused);
+  const sizes = () => page.evaluate(() => ['play-pause-btn', 'speed-cycle-btn', 'rp-delete-btn', 'rp-min-btn', 'player-current-time'].map(id => {
+    const r = document.getElementById(id).getBoundingClientRect(); return `${id}:${Math.round(r.width)}x${Math.round(r.height)}`; }).join(' '));
+  await page.evaluate(() => switchAppView('library'));
   await page.evaluate(() => openMeeting(1));
   await until(() => state.activeMeeting && state.activeMeeting.id === 1 && document.getElementById('media-player').readyState >= 1, 'the recording did not load', 8000);
   await page.evaluate(() => switchWorkspaceTab('transcript'));
-  expect(!(await miniShown()), 'the mini player is shown before anything played');
-  await page.click('#play-pause-btn');
-  await until(() => !document.getElementById('media-player').paused, 'the recording does not play');
-  expect(!(await miniShown()), 'the mini player is shown next to the recording\'s own player');
-  const load = () => page.evaluate(() => { const r = document.getElementById('sb-load').getBoundingClientRect(); return `${r.left},${r.right},${r.top}`; });
-  const loadBefore = await load();
-  await page.evaluate(() => switchAppView('tasks'));
-  await until(() => !document.getElementById('sb-mini').classList.contains('hidden'), 'no mini player in «Задачи»');
-  const title = await page.evaluate(() => state.activeMeeting.title);
-  expect((await page.textContent('#sb-mini-title')).trim() === title, `the title is not the recording's: ${await page.textContent('#sb-mini-title')}`);
-  expect(/^\d\d:\d\d \/ 01:00$/.test((await page.textContent('#sb-mini-time')).trim()), `the time: ${await page.textContent('#sb-mini-time')}`);
-  expect(await load() === loadBefore, 'the load indicator of the status bar moved');
-  const inBar = await page.evaluate(() => { const b = document.getElementById('app-statusbar').getBoundingClientRect(), m = document.getElementById('sb-mini').getBoundingClientRect();
-    return m.top >= b.top && m.bottom <= b.bottom && m.left >= document.getElementById('sb-load').getBoundingClientRect().right; });
-  expect(inBar, 'the mini player is not inside the status bar, right of the load');
-  await page.click('#sb-mini-play');
-  await until(() => document.getElementById('media-player').paused, 'the mini player did not pause');
-  expect(await miniShown(), 'the mini player went away on a pause');
-  await page.click('#sb-mini-play');
-  await until(() => !document.getElementById('media-player').paused, 'the mini player did not play again');
-  const tr = await page.locator('#sb-mini-track').boundingBox();
-  await page.mouse.click(tr.x + tr.width / 2, tr.y + tr.height / 2);
-  const mid = (await media()).t;
-  expect(mid > 27 && mid < 33, `a click in the middle of the line went to ${mid}`);
-  await page.click('#sb-mini-title');
-  await until(() => state.appView === 'library' && document.getElementById('sb-mini').classList.contains('hidden'), 'the title did not lead back to the recording');
-  expect((await media()).t >= mid, 'the position was lost on the way back');
-  expect(!(await media()).paused, 'the playback stopped on the way back');
-  await page.evaluate(() => switchAppView('dashboard'));
-  await until(() => !document.getElementById('sb-mini').classList.contains('hidden'), 'no mini player in «Обзор»');
-  await page.click('#sb-mini .sb-mini-x');
-  await until(() => document.getElementById('media-player').paused && document.getElementById('sb-mini').classList.contains('hidden'), '✕ did not stop and hide');
+  const before = await sizes();
+  // nothing played yet: no dock
   await page.evaluate(() => switchAppView('tasks'));
   await sleep(200);
-  expect(!(await miniShown()), 'the mini player came back after ✕');
-  // another recording opened while one plays: the media is the new one's, the mini player does not keep the old title
+  expect(!(await docked()), 'the player is docked before anything played');
+  await page.evaluate(() => switchAppView('library'));
+  await page.click('#play-pause-btn');
+  await until(() => !document.getElementById('media-player').paused, 'the recording does not play');
+  expect(!(await docked()), 'the player is docked in the recording\'s own view');
+  await page.evaluate(() => { window.__footer = document.getElementById('player-footer'); });
+  await page.evaluate(() => switchAppView('tasks'));
+  await until(() => { const d = document.getElementById('player-dock'); return !d.classList.contains('hidden') && d.contains(window.__footer) && document.getElementById('player-footer') === window.__footer; }, 'the same player is not docked in «Задачи»');
+  expect(await sizes() === before, `the controls changed their size in the dock: ${await sizes()} / ${before}`);
+  const title = await page.evaluate(() => state.activeMeeting.title);
+  expect((await page.textContent('#player-dock-title')).trim() === title, `the dock's title is not the recording's: ${await page.textContent('#player-dock-title')}`);
+  const box = await page.evaluate(() => { const v = document.getElementById('tasks-view').getBoundingClientRect(), d = document.getElementById('player-dock').getBoundingClientRect(),
+    s = document.getElementById('app-statusbar').getBoundingClientRect(), main = document.getElementById('player-dock').parentElement.getBoundingClientRect();
+    return { over: v.bottom > d.top + 0.5, gap: Math.round(s.top - d.bottom), width: Math.round(main.width - d.width) }; });
+  expect(!box.over && box.gap === 0 && box.width === 0, `the dock covers the section or is not above the status bar across the main area: ${JSON.stringify(box)}`);
+  await page.click('#player-dock #play-pause-btn');
+  await until(() => document.getElementById('media-player').paused, 'play / pause in the dock did not pause');
+  expect(await docked(), 'the dock went away on a pause');
+  await page.click('#player-dock #play-pause-btn');
+  await until(() => !document.getElementById('media-player').paused, 'play / pause in the dock did not play again');
+  const at = await page.evaluate(() => document.getElementById('media-player').currentTime);
+  await page.click('#player-dock-title');
+  await until(() => state.appView === 'library' && document.getElementById('player-dock').classList.contains('hidden')
+    && document.getElementById('workspace-content').contains(window.__footer), 'the title did not lead back with the player in its place');
+  expect(await page.evaluate(() => document.getElementById('media-player').currentTime) >= at && !(await paused()), 'the playback was lost on the way back');
+  expect(await sizes() === before, `the controls changed their size back in place: ${await sizes()} / ${before}`);
+  // the studio shows it docked too; the theatre is not entered by any of it
+  await page.evaluate(() => switchAppView('studio'));
+  await until(() => !document.getElementById('player-dock').classList.contains('hidden'), 'no docked player in the studio');
+  expect(await page.evaluate(() => !document.getElementById('studio-view').classList.contains('hidden') && !state.theatre), 'the studio is not shown, or the theatre opened');
+  await page.click('#player-dock .pd-x');
+  await until(() => document.getElementById('media-player').paused && document.getElementById('player-dock').classList.contains('hidden')
+    && document.getElementById('workspace-content').contains(window.__footer), '✕ did not stop and put the player back');
+  await page.evaluate(() => switchAppView('tasks'));
+  await sleep(200);
+  expect(!(await docked()), 'the dock came back after ✕');
+  // another recording opened while one plays: the media is the new one's, the dock does not stay with the old one
   await page.evaluate(() => switchAppView('library'));
   await page.click('#play-pause-btn');
   await until(() => !document.getElementById('media-player').paused, 'the recording does not play again');
   await page.evaluate(() => switchAppView('tasks'));
-  await until(() => !document.getElementById('sb-mini').classList.contains('hidden'), 'no mini player the second time');
+  await until(() => !document.getElementById('player-dock').classList.contains('hidden'), 'no dock the second time');
   await page.evaluate(() => openMeeting(2));
   await until(() => state.activeMeeting && state.activeMeeting.id === 2 && document.getElementById('media-player').readyState >= 1, 'the second recording did not load', 8000);
   await page.evaluate(() => switchAppView('tasks'));
   await sleep(200);
-  expect(!(await miniShown()), 'the mini player stayed with the recording that is no longer loaded');
+  expect(!(await docked()), 'the dock stayed with the recording that is no longer loaded');
+  // the playing recording deleted from the docked player: the sound stops and the dock goes
+  await page.evaluate(() => switchAppView('library'));
+  await page.click('#play-pause-btn');
+  await until(() => !document.getElementById('media-player').paused, 'the second recording does not play');
+  await page.evaluate(() => switchAppView('home'));
+  await until(() => !document.getElementById('player-dock').classList.contains('hidden'), 'no dock in «Сегодня»');
+  await page.evaluate(() => { window.__ask = window.confirmDeleteDialog; window.confirmDeleteDialog = async () => ({}); });
+  try {
+    await page.click('#player-dock #rp-delete-btn');
+    await until(() => !state.meetings.some(m => m.id === 2), 'the recording was not deleted', 8000);
+    await until(() => document.getElementById('player-dock').classList.contains('hidden') && document.getElementById('media-player').paused
+      && document.getElementById('workspace-content').contains(window.__footer), 'the deleted recording plays on or stays docked');
+  } finally { await page.evaluate(() => { window.confirmDeleteDialog = window.__ask; }); }
   await page.evaluate(() => switchAppView('library'));
 });
 
