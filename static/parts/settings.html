@@ -132,15 +132,16 @@
         </div>
 
         <!-- Memory: models unloaded when idle (app/idle_unload.py), the memory kept for other programs
-             (app/mem_reserve.py), the «Только запись» mode (app/economy.py: off, or on for a time) -->
-        <div class="settings-card" data-sx-keys="оставлять системе ОЗУ RAM VRAM видеопамять выгрузить unload экономия economy recording only">
+             (app/mem_reserve.py) -->
+        <div class="settings-card" data-sx-keys="оставлять системе ОЗУ RAM VRAM видеопамять выгрузить unload простой idle">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="idleUnloadTitle">Память</h4></div>
           <div class="sx-row">
-            <span class="sx-row-text"><label for="set-idle-unload" class="sx-row-label" data-i18n="idleUnloadLabel">Выгрузка неиспользуемых моделей</label>
-              <span class="sx-row-cap" data-i18n="idleUnloadDesc">Модели выгружаются через минуту после обработки или после простоя; загрузка обратно — несколько секунд</span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="idleUnloadLabel">Выгрузка неиспользуемых моделей</span>
+              <span class="sx-row-cap" data-i18n="idleUnloadDesc">Модели выгружаются через минуту после обработки и после простоя; «Не выгружать» отключает и то и другое</span>
               <span id="idle-unload-status" class="sx-row-cap"></span></span>
             <div class="sx-row-ctl">
               <button data-click="unloadAllModelsNow" class="ui-btn ui-btn-subtle" data-i18n="idleUnloadNow">Выгрузить сейчас</button>
+              <label for="set-idle-unload" class="sx-ctl-name" data-i18n="idleUnloadAfter">После простоя:</label>
               <select id="set-idle-unload" class="sx-select sx-narrow">
                 <option value="0" data-i18n="idleUnloadNever">Не выгружать</option>
                 <option value="1" data-i18n="idleMin1">1 мин</option>
@@ -162,6 +163,14 @@
                 <select id="set-mem-reserve-vram" class="sx-select sx-narrow"></select></label>
             </div>
           </div>
+        </div>
+
+        <!-- «Фоновая обработка»: what holds the automatic work of the queue — the transcription, the analysis and the
+             mix of the tracks — from the widest to the narrowest: «Только запись» (app/economy.py) holds everything,
+             the meetings (app/meeting_guard.py) hold it while one goes on, and «Обрабатывать очередь»
+             (app/queue_window.py) says when it may start otherwise -->
+        <div class="settings-card" data-sx-keys="очередь queue фоновая обработка background расписание schedule простой idle нагрузка load процессор видеокарта ночью только запись recording only экономия economy не мешать на встречах do not disturb откладывать во время встреч postpone meetings">
+          <div class="sx-head"><h4 class="sx-card-title" data-i18n="queueWhenTitle">Фоновая обработка</h4></div>
           <div class="sx-row">
             <span class="sx-row-text"><label for="set-economy-for" class="sx-row-label" data-i18n="economyToggle">Режим «Только запись»</label>
               <span class="sx-row-cap" data-i18n="economyHint">Пока включено, работает только запись; остальное ждёт</span></span>
@@ -177,12 +186,11 @@
               </select>
             </div>
           </div>
-        </div>
-
-        <!-- «Фоновая обработка»: when the automatic work of the queue may start — the transcription, the analysis
-             and the mix of the tracks (app/queue_window.py) -->
-        <div class="settings-card" data-sx-keys="очередь queue фоновая обработка background расписание schedule простой idle нагрузка load процессор видеокарта ночью">
-          <div class="sx-head"><h4 class="sx-card-title" data-i18n="queueWhenTitle">Фоновая обработка</h4></div>
+          <label class="sx-row">
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="afterMeetingsToggle">Откладывать расшифровку и анализ во время встреч</span>
+              <span class="sx-row-cap" data-i18n="afterMeetingsHint">Модели выгружаются, субтитры не включаются автоматически. Ручной запуск работает сразу</span></span>
+            <input type="checkbox" role="switch" class="vs-switch" id="set-analysis-after-meetings" checked />
+          </label>
           <div class="sx-row">
             <span class="sx-row-text"><label for="set-queue-when" class="sx-row-label" data-i18n="queueWhenLabel">Обрабатывать очередь</label>
               <span class="sx-row-cap" data-i18n="queueWhenHint">Когда начинать автоматическую расшифровку, анализ и сведение дорожек. Начатая задача не прерывается; запущенное вручную идёт сразу</span></span>
@@ -820,13 +828,14 @@
 
         </div>
 
-        <!-- What runs by itself after a transcription -->
-        <div class="settings-card" data-sx-keys="обзор overview summary протокол minutes задачи tasks обещания не мешать на встречах по шагам пересказ названия язык language">
+        <!-- What runs by itself after a transcription: the tasks and the chapters are made with the summary
+             (app/transcriber._auto_analysis), so they follow its switch (static/js/settings.js syncAutoSummaryDeps) -->
+        <div class="settings-card" data-sx-keys="создавать обзор overview summary итоги задачи tasks обещания главы chapters темы topics названия язык language">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="afterTitle">После расшифровки</h4></div>
           <!-- the language of the analysis (app/analysis_lang.py): its languages are added by static/js/settings.js -->
           <div class="sx-row">
             <span class="sx-row-text"><label for="set-analysis-lang" class="sx-row-label" data-i18n="analysisLangLabel">Язык анализа</label>
-              <span class="sx-row-cap" data-i18n="analysisLangHint">Обзор, задачи, темы и название записи. У записи можно выбрать свой язык во вкладке «Анализ»</span></span>
+              <span class="sx-row-cap" data-i18n="analysisLangHint">Итоги, задачи, темы и название записи. У записи можно выбрать свой язык во вкладке «Анализ»</span></span>
             <div class="sx-row-ctl">
               <select id="set-analysis-lang" class="sx-select sx-narrow">
                 <option value="auto" data-i18n="recAnLangAuto">Как в записи</option>
@@ -834,31 +843,37 @@
             </div>
           </div>
           <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="autoSummaryToggle">Создавать обзор</span></span>
-            <input type="checkbox" role="switch" class="vs-switch" id="set-auto-summary" checked />
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="autoSummaryToggle">Делать итоги после расшифровки</span></span>
+            <input type="checkbox" role="switch" class="vs-switch" id="set-auto-summary" data-change="syncAutoSummaryDeps" checked />
           </label>
-          <label class="sx-row">
+          <label class="sx-row sx-dep">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="autoCommitmentsToggle">Находить задачи автоматически</span>
               <span class="sx-row-cap" data-i18n="autoCommitmentsHint">Кто, что и к какому сроку — в «Задачах» и в справке перед встречей</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-auto-commitments" checked />
+          </label>
+          <label class="sx-row sx-dep">
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="autoChaptersToggle">Главы</span>
+              <span class="sx-row-cap" data-i18n="autoChaptersHint">Темы над шкалой времени, для записей длиннее 10 минут</span></span>
+            <input type="checkbox" role="switch" class="vs-switch" id="set-auto-chapters" checked />
           </label>
           <label class="sx-row">
             <span class="sx-row-text"><span class="sx-row-label" data-i18n="autoTitleToggle">Называть записи по содержанию</span>
               <span class="sx-row-cap" data-i18n="autoTitleHint">Записи с типовым названием получают название по тексту. Названия, заданные вручную, не меняются</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-auto-title" checked />
           </label>
+        </div>
+
+        <!-- How any analysis is made, the automatic one and one started by hand (app/analysis_chain.py, app/grounding.py) -->
+        <div class="settings-card" data-sx-keys="качество quality согласованный consistent по шагам протокол minutes проверять обзор check overview итоги summary">
+          <div class="sx-head"><h4 class="sx-card-title" data-i18n="anQualityTitle">Качество анализа</h4>
+            <p class="sx-card-cap" data-i18n="anQualityHint">Для любого анализа: автоматического и запущенного вручную</p></div>
           <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="afterMeetingsToggle">Не мешать на встречах</span>
-              <span class="sx-row-cap" data-i18n="afterMeetingsHint">Во время встречи расшифровка и анализ ждут, модели выгружаются. Ручной запуск работает сразу</span></span>
-            <input type="checkbox" role="switch" class="vs-switch" id="set-analysis-after-meetings" checked />
-          </label>
-          <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="chainToggle">Согласованный анализ (решения, задачи, протокол)</span>
-              <span class="sx-row-cap" data-i18n="chainHint">Решения и задачи в протоколе совпадают слово в слово. На ~25% дольше</span></span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="chainToggle">Согласованный анализ (решения, задачи, итоги)</span>
+              <span class="sx-row-cap" data-i18n="chainHint">Решения и задачи в итогах совпадают слово в слово. На ~25% дольше</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-analysis-chain" checked />
           </label>
           <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="groundingToggle">Проверять обзор по тексту записи</span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="groundingToggle">Проверять итоги по тексту записи</span>
               <span class="sx-row-cap" data-i18n="groundingHint">Каждый пункт получает ссылку на место в записи или пометку «не найдено»</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-summary-grounding" checked />
           </label>
@@ -1034,7 +1049,7 @@
             <input type="checkbox" role="switch" class="vs-switch" id="set-obsidian-feature_folders" data-change="updateObsidianPreview" />
           </label>
           <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="obsGenerateToggle">Создавать обзор и задачи для заметки, если их ещё нет</span></span>
+            <span class="sx-row-text"><span class="sx-row-label" data-i18n="obsGenerateToggle">Делать итоги и задачи для заметки, если их ещё нет</span></span>
             <input type="checkbox" role="switch" class="vs-switch" id="set-obsidian-generate" checked />
           </label>
           <!-- What the note holds (app/obsidian.PARTS): the automatic note and «Экспорт → MD (Obsidian)» alike -->
@@ -1054,7 +1069,7 @@
               <div class="mdc-group">
                 <div class="mdc-cap" data-i18n="obsGrpResults">Итоги</div>
                 <div class="mdc-list">
-                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-summary" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncSummary">«Кратко» и обзор</span></label></div>
+                  <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-summary" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncSummary">«Кратко» и итоги</span></label></div>
                   <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-promises" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncPromises">Задачи по людям</span></label></div>
                   <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-tasks" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncTasks">Задачи</span></label><label class="mdc-item mdc-dep"><input type="checkbox" id="set-obsidian-tasks_checklist" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncChecklist">Чек-листом</span></label></div>
                   <div class="mdc-cell"><label class="mdc-item"><input type="checkbox" id="set-obsidian-chapters" checked data-change="updateObsidianMdPreview" /><span data-i18n="obsIncChapters">Главы</span></label></div>

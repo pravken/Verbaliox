@@ -19,19 +19,19 @@ def _hex_to_rgb(hex_color: str) -> Tuple[int, int, int]:
 _LABELS: Dict[str, Dict[str, str]] = {
     "ru": {
         "untitled": "Запись", "date": "Дата", "processed": "Дата обработки", "duration": "Длительность",
-        "model": "Модель", "participants": "Участники", "unknown": "не определены", "overview": "Обзор",
+        "model": "Модель", "participants": "Участники", "unknown": "не определены", "overview": "Итоги",
         "transcript": "Расшифровка", "translation": "Перевод",
         "mt_note": "Машинный перевод ({lang}), модель {model}", "mt_stale": "устарело: {stale}, без перевода: {missing}",
     },
     "en": {
         "untitled": "Recording", "date": "Date", "processed": "Processed", "duration": "Duration",
-        "model": "Model", "participants": "Participants", "unknown": "not identified", "overview": "Overview",
+        "model": "Model", "participants": "Participants", "unknown": "not identified", "overview": "Summary",
         "transcript": "Transcript", "translation": "Translation",
         "mt_note": "Machine translation ({lang}), model {model}", "mt_stale": "outdated: {stale}, untranslated: {missing}",
     },
     "de": {
         "untitled": "Aufnahme", "date": "Datum", "processed": "Verarbeitet", "duration": "Dauer",
-        "model": "Modell", "participants": "Teilnehmer", "unknown": "nicht erkannt", "overview": "Überblick",
+        "model": "Modell", "participants": "Teilnehmer", "unknown": "nicht erkannt", "overview": "Zusammenfassung",
         "transcript": "Transkript", "translation": "Übersetzung",
         "mt_note": "Maschinelle Übersetzung ({lang}), Modell {model}", "mt_stale": "veraltet: {stale}, nicht übersetzt: {missing}",
     },

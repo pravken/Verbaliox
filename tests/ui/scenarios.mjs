@@ -707,13 +707,62 @@ await step('settings search finds renamed options', async () => {
     ['Шумоподавление перед распознаванием', 'set-proc-denoise'], ['Шумоподавление фона дубляжа', 'set-dub-denoise'],
     ['Удалять звук после расшифровки', 'set-media-retention'], ['До расшифровки', 'set-media-retention'],
     ['Участники', 'set-diarization'], ['Разделение по говорящим', 'set-diarization'],
-    ['Точность (Whisper)', 'set-compute-type'], ['Проверять обновления', 'set-update-check']].map(([q, id]) => {
+    ['Точность (Whisper)', 'set-compute-type'], ['Проверять обновления', 'set-update-check'],
+    ['Эксперименты', 'set-dub-workers'], ['Не мешать на встречах', 'set-analysis-after-meetings'],
+    ['Откладывать расшифровку', 'set-analysis-after-meetings'], ['Только запись', 'set-economy-for'],
+    ['Создавать обзор', 'set-auto-summary'], ['Делать итоги', 'set-auto-summary'], ['Главы', 'set-auto-chapters'],
+    ['Качество анализа', 'set-analysis-chain'], ['Проверять обзор', 'set-summary-grounding']].map(([q, id]) => {
     settingsSearch(q);
     const card = document.getElementById(id).closest('.settings-card');
     return [q, !card.classList.contains('hidden') && !card.closest('[data-stab]').classList.contains('hidden')];
   })));
   await page.evaluate(() => { clearSettingsSearch(); closeModal('settings'); });
   expect(Object.values(found).every(Boolean), `settings search: ${JSON.stringify(found)}`);
+  // the three settings of when the background work runs share one card on «Общие», in order: «Только запись» holds
+  // everything, then the meetings, then «Обрабатывать очередь»
+  const bg = await page.evaluate(() => {
+    const ids = ['set-economy-for', 'set-analysis-after-meetings', 'set-queue-when'];
+    const cards = ids.map(id => document.getElementById(id).closest('.settings-card'));
+    const rows = ids.map(id => document.getElementById(id).closest('.sx-row'));
+    return { one: cards.every(c => c === cards[0]), tab: settingsTabOf(cards[0].closest('[data-stab]').dataset.stab),
+      order: rows.every((r, i) => !i || !!(rows[i - 1].compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING)) };
+  });
+  expect(bg.one && bg.tab === 'general' && bg.order, `the background card: ${JSON.stringify(bg)}`);
+});
+
+// «Находить задачи автоматически» and «Главы» are made with the summary after a transcription: under «Делать итоги
+// после расшифровки», locked while it is off; «Согласованный анализ» and «Проверять итоги» apply to any analysis,
+// in a card of their own
+await step('settings rows that follow the summary', async () => {
+  await page.evaluate(() => { openModal('settings', 'general'); selectSettingsTab('analysis'); });
+  await sleep(500);
+  const deps = () => page.evaluate(() => ['set-auto-commitments', 'set-auto-chapters'].map(id => {
+    const el = document.getElementById(id);
+    return { off: el.disabled, dep: el.closest('.sx-row').classList.contains('sx-dep') };
+  }));
+  const saved = () => page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings.auto_summary));
+  try {
+    let d = await deps();
+    expect(d.every(x => x.dep && !x.off), `with the summary on: ${JSON.stringify(d)}`);
+    await page.click('#set-auto-summary');
+    d = await deps();
+    expect(d.every(x => x.off), `with the summary off: ${JSON.stringify(d)}`);
+    let v = '';
+    for (let i = 0; i < 40 && v !== 'false'; i++) { await sleep(150); v = await saved(); }
+    expect(v === 'false', `auto_summary not saved: ${v}`);
+    const split = await page.evaluate(() => {
+      const c = id => document.getElementById(id).closest('.settings-card');
+      return c('set-analysis-chain') === c('set-summary-grounding') && c('set-analysis-chain') !== c('set-auto-summary');
+    });
+    expect(split, 'the quality switches are not in a card of their own');
+  } finally {
+    if (await page.evaluate(() => !document.getElementById('set-auto-summary').checked)) await page.click('#set-auto-summary');
+    let v = '';
+    for (let i = 0; i < 40 && v !== 'true'; i++) { await sleep(150); v = await saved(); }
+    await page.evaluate(() => closeModal('settings'));
+  }
+  const back = await page.evaluate(() => document.getElementById('set-auto-commitments').disabled);
+  expect(!back, 'the tasks switch stayed locked with the summary on again');
 });
 
 // An option that does nothing without the one above is locked while that one is off (the worked time: the
@@ -3343,9 +3392,10 @@ await step('name chip in the analysis', async () => {
   expect(/готовит Олег/.test(back), 'the name did not come back');
 });
 
-// The language of the analysis (found by the user: an English recording got its overview in English after the
-// transcription and in Russian when made again from the page): the «Язык» chip of «Анализ» shows the overview's
-// language, and choosing another one makes the overview again in it (the request names it; app/analysis_lang.py)
+// The language of the analysis (found by the user: an English recording got its summary in English after the
+// transcription and in Russian when made again from the page): the «Язык» chip of «Анализ» shows the summary's
+// language. Choosing another one keeps it for the recording and lights «Пересоздать на английском» without making
+// anything (asked by the user); that button makes the summary in it (the request names it; app/analysis_lang.py)
 await step('analysis language chip', async () => {
   await page.evaluate(() => { switchAppView('library'); openMeeting(1); });
   await until(() => state.activeMeeting && state.activeMeeting.id === 1 && (state.activeMeeting.segments || []).length > 0, 'the recording did not open', 8000);
@@ -3370,17 +3420,27 @@ await step('analysis language chip', async () => {
     const items = await page.$$eval('#text-menu button', els => els.map(e => e.textContent.trim()));
     expect(items[0] === 'По умолчанию · Русский' && items.includes(en) && items.includes('Русский'), `the list: ${items.join(' | ')}`);
     await page.locator('#text-menu button', { hasText: new RegExp(`^${en}$`) }).click();
-    for (let i = 0; i < 50 && !sent.length; i++) await sleep(100);
-    expect(sent.length === 1 && sent[0].lang === 'en' && sent[0].template === 'protocol', `the request: ${JSON.stringify(sent)}`);
     await until(x => (document.getElementById('an-lang-chip')?.textContent || '').includes(x), 'the chip does not show English', 5000, en);
+    await sleep(800);
+    expect(!sent.length, `the choice made the summary by itself: ${JSON.stringify(sent)}`);
     const kept = await page.evaluate(() => fetch('/api/meetings/1').then(r => r.json()).then(m => m.analysis_lang));
     expect(kept === 'en', `the recording's choice: ${kept}`);
-    // the list again: the choice lit, the overview's language marked
+    const btn = () => page.evaluate(() => { const b = document.getElementById('an-regen-btn'); return { text: b.textContent.trim(), lit: b.classList.contains('an-btn-primary') }; });
+    let b = await btn();
+    expect(b.lit && b.text.endsWith('Пересоздать на английском'), `the button after the choice: ${JSON.stringify(b)}`);
+    // the list again: the choice lit, the summary's language marked
     await page.click('#an-lang-chip');
     await until(() => !!document.querySelector('#text-menu'), 'the list did not open again');
     const marked = await page.$$eval('#text-menu button.tm-on', els => els.map(e => e.textContent.trim()));
-    expect(marked.length === 1 && marked[0] === `${en}текущий обзор`, `the list after the choice: ${marked.join(' | ')}`);
+    expect(marked.length === 1 && marked[0] === en, `the list after the choice: ${marked.join(' | ')}`);
     await page.evaluate(() => closeTextMenu());
+    // the button makes it, in the language chosen
+    await page.click('#an-regen-btn');
+    for (let i = 0; i < 50 && !sent.length; i++) await sleep(100);
+    expect(sent.length === 1 && sent[0].lang === 'en' && sent[0].template === 'protocol', `the request: ${JSON.stringify(sent)}`);
+    await until(() => /Пересоздать анализ$/.test((document.getElementById('an-regen-btn')?.textContent || '').trim()), 'the button did not come back after the summary was made', 8000);
+    b = await btn();
+    expect(!b.lit, `the button after the summary: ${JSON.stringify(b)}`);
   } finally {
     await page.unroute(route);
     await page.evaluate(async () => {
@@ -4148,6 +4208,14 @@ await step('names listed while recognized, voices matched after', async () => {
     busy = false;
     await page.evaluate(mid => selectMeeting(mid, false), id);
     await until(() => document.querySelectorAll('#sp-attendees .sp-match-row').length === 3, 'no «Сопоставить голоса» for three voices');
+    // «Расшифровка» says so in one line; «Сопоставить» leads to the matching
+    await page.evaluate(() => openRecordTab('transcript'));
+    await until(() => !document.getElementById('tx-voices-hint').classList.contains('hidden'), 'no line about the voices on «Расшифровка»');
+    const line = (await page.textContent('#tx-voices-text')).trim();
+    expect(line === '3 голоса без имени', `the line: ${line}`);
+    await page.click('#tx-voices-match');
+    await until(() => state.activeWorkspaceTab === 'speakers' && document.querySelectorAll('#sp-attendees .sp-match-row').length === 3
+      && document.getElementById('sp-attendees').getBoundingClientRect().top < innerHeight, '«Сопоставить» did not open «Сопоставить голоса»');
     const boxes = await page.evaluate(() => [...document.querySelectorAll('#sp-attendees .sp-match-row')].map(row => {
       const x = sel => Math.round(row.querySelector(sel).getBoundingClientRect().left);
       return { play: x('.sp-match-play'), chips: x('.sp-guests'), names: row.querySelectorAll('.sp-guests .sp-chip:not(.sp-chip-other)').length };
@@ -4162,6 +4230,7 @@ await step('names listed while recognized, voices matched after', async () => {
     expect(await page.evaluate(() => document.querySelectorAll('#sp-attendees .sp-match-row').length === 1), 'the last voice was not asked');
     await page.click('#sp-attendees .sp-match-row[data-spk="SPEAKER_02"] .sp-chip:text-is("Дана Ким")');
     await until(() => document.getElementById('sp-attendees').classList.contains('hidden'), '«Сопоставить голоса» stayed with every voice named');
+    expect(await page.evaluate(() => document.getElementById('tx-voices-hint').classList.contains('hidden')), 'the line about the voices stayed with every voice named');
     expect(JSON.stringify(patched) === JSON.stringify([['SPEAKER_00', 'Вера Лосева'], ['SPEAKER_01', 'Глеб Орлов'], ['SPEAKER_02', 'Дана Ким']]),
       `the renames sent: ${JSON.stringify(patched)}`);
   } finally {

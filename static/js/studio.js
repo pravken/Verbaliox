@@ -3272,6 +3272,7 @@ async function studioSetAuto(key, on) {
   const el = mirror && document.getElementById(mirror);
   if (el) el.checked = on;
   if (key === 'call_auto_record' && typeof renderCallSettings === 'function') renderCallSettings();
+  if (key === 'auto_summary' && typeof syncAutoSummaryDeps === 'function') syncAutoSummaryDeps();
   renderStudioRail();
 }
 
