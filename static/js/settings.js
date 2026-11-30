@@ -36,6 +36,22 @@ async function installFfmpeg() {
   }
 }
 
+// --- «Хранить звук записей»: one choice held in two settings, as app/settings_schema.audio_keep_choice reads them:
+// «До расшифровки» deletes the sound once transcribed (delete_media_after), the days delete it after them ---
+const AUDIO_KEEP_DAYS = ['7', '30', '90', '365'];
+
+function audioKeepChoice(s) {
+  if (s.delete_media_after === 'true') return 'transcribed';
+  const days = parseInt(s.media_retention_days, 10) || 0;
+  if (days <= 0) return '0';
+  return AUDIO_KEEP_DAYS.find(d => Number(d) >= days) || '0';  // never sooner than before
+}
+
+function audioKeepSettings(choice) {
+  return choice === 'transcribed' ? { delete_media_after: 'true', media_retention_days: '0' }
+    : { delete_media_after: 'false', media_retention_days: AUDIO_KEEP_DAYS.includes(choice) ? choice : '0' };
+}
+
 // --- The voice filter (app/voice_filter.py, DeepFilterNet): downloaded on request, its state under the switch ---
 function renderVoiceFilterStatus(st) {
   const text = document.getElementById('voice-filter-status');
@@ -199,8 +215,7 @@ ${t('modelsFolder')}: ${data.paths.models}`;
     document.getElementById('set-voice-profiles').checked = s.voice_profiles !== 'false';
     syncVoiceProfilesToggle();
     document.getElementById('set-update-check').checked = s.update_check !== 'false';
-    document.getElementById('set-delete-media-after').checked = s.delete_media_after === 'true';
-    document.getElementById('set-media-retention').value = s.media_retention_days || '0';
+    document.getElementById('set-media-retention').value = audioKeepChoice(s);
     document.getElementById('set-update-auto').checked = s.update_auto !== 'false';
     document.getElementById('set-update-beta').checked = s.update_beta === 'true';
     document.getElementById('set-start-with-windows').checked = s.start_with_windows === 'true';
@@ -2640,8 +2655,7 @@ function settingsFormValues() {
     diarization_enabled: String(document.getElementById('set-diarization').checked),
     voice_profiles: String(document.getElementById('set-voice-profiles').checked),
     update_check: String(document.getElementById('set-update-check').checked),
-    delete_media_after: String(document.getElementById('set-delete-media-after').checked),
-    media_retention_days: document.getElementById('set-media-retention').value || '0',
+    ...audioKeepSettings(document.getElementById('set-media-retention').value),
     update_auto: String(document.getElementById('set-update-auto').checked),
     update_beta: String(document.getElementById('set-update-beta').checked),
     start_with_windows: String(document.getElementById('set-start-with-windows').checked),
@@ -3151,7 +3165,7 @@ const SETTINGS_RESET = {
     ['set-translate-hotkey', 'dictation_translate_hotkey', 'value'], ['set-dictation-language', 'dictation_language', 'value'],
     ['set-dictation-save', 'dictation_save', 'check']],
   export: [['set-file-name-template', 'file_name_template', 'value'], ['set-date-folders', 'date_folders', 'value']],
-  privacy: [['set-delete-media-after', 'delete_media_after', 'check'], ['set-media-retention', 'media_retention_days', 'value']],
+  privacy: [['set-media-retention', 'media_retention_days', 'value']],
   updates: [['set-update-check', 'update_check', 'check'], ['set-update-auto', 'update_auto', 'check'], ['set-update-beta', 'update_beta', 'check']],
 };
 const SETTINGS_DEFAULTS = {

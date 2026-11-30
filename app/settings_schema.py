@@ -308,6 +308,41 @@ def check_together(values: Dict[str, str], stored: Dict[str, str]) -> None:
             raise ValueError("Начало и конец расписания совпадают: укажите разное время")
 
 
+# «Хранить звук записей» (Settings → Библиотека): one choice held in two settings — delete_media_after (the
+# sound deleted once transcribed, app/transcriber.py) and media_retention_days (deleted after N days,
+# app/main._retention_loop). The first made the second do nothing, while both stayed switchable.
+AUDIO_KEEP = ("0", "transcribed", "7", "30", "90", "365")
+
+
+def audio_keep_choice(settings: Dict[str, str]) -> str:
+    """The choice the settings hold: "transcribed" (until transcribed), else the days ("0": always). Days not
+    in the list are taken up to the next one (the sound is never deleted sooner than before); more than a year: always."""
+    if (settings.get("delete_media_after") or "false").lower() == "true":
+        return "transcribed"
+    days = as_int(settings.get("media_retention_days"), 0)
+    if days <= 0:
+        return "0"
+    return next((c for c in AUDIO_KEEP[2:] if int(c) >= days), "0")
+
+
+def audio_keep_settings(choice: str) -> Dict[str, str]:
+    """The two settings of a choice of «Хранить звук записей»."""
+    if choice == "transcribed":
+        return {"delete_media_after": "true", "media_retention_days": "0"}
+    if choice not in AUDIO_KEEP:
+        raise ValueError("Неверный срок хранения звука")
+    return {"delete_media_after": "false", "media_retention_days": choice}
+
+
+def one_audio_decision(values: Dict[str, str]) -> None:
+    """A save that sets one of the two settings sets the other to match (an older page sends them apart):
+    deleting once transcribed keeps no days; days chosen turn off deleting once transcribed."""
+    if values.get("delete_media_after") == "true":
+        values["media_retention_days"] = "0"
+    elif as_int(values.get("media_retention_days"), 0) > 0:
+        values["delete_media_after"] = "false"
+
+
 def is_speech_model(name: str) -> bool:
     """A model of the catalog, "auto" or nothing (the settings decide). faster-whisper would take any
     other name as a Hugging Face repository and download it: a model nobody checked, under any license."""

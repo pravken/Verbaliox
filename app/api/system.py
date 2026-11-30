@@ -168,7 +168,7 @@ def api_mcp_config() -> Dict[str, Any]:
 @router.post("/api/settings")
 def api_update_settings(payload: SettingsUpdatePayload) -> Dict[str, Any]:
     from app.database import _CLOUD_SETTINGS
-    from app.settings_schema import SERVER_KEYS, check_together, clean_all
+    from app.settings_schema import SERVER_KEYS, check_together, clean_all, one_audio_decision
 
     try:
         # the cloud settings of earlier versions are not stored again (an older page may still send them),
@@ -177,6 +177,7 @@ def api_update_settings(payload: SettingsUpdatePayload) -> Dict[str, Any]:
                             if not str(k).startswith("llm_") and k not in _CLOUD_SETTINGS and k not in SERVER_KEYS})
         before = get_all_settings()
         check_together(values, before)
+        one_audio_decision(values)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     was_auto = (before.get("obsidian_auto") or "false") == "true"

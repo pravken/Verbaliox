@@ -1092,18 +1092,16 @@
             <h3 class="sx-section-title" data-i18n="rdSasNavPrivacy">Приватность и хранение</h3>
           </div>
         <!-- Privacy: the sound of recordings -->
-        <div class="settings-card" data-sx-keys="приватность privacy хранение retention удалять звук">
+        <!-- «До расшифровки» is delete_media_after, the days media_retention_days (app/settings_schema.audio_keep_choice) -->
+        <div class="settings-card" data-sx-keys="приватность privacy хранение retention удалять звук после расшифровки delete after transcription">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="privacyTitle">Звук записей</h4></div>
-          <label class="sx-row">
-            <span class="sx-row-text"><span class="sx-row-label" data-i18n="deleteMediaAfter">Удалять звук после расшифровки</span>
-              <span class="sx-row-cap" data-i18n="deleteMediaAfterHint">Остаются текст, анализ и заметки</span></span>
-            <input type="checkbox" role="switch" class="vs-switch" id="set-delete-media-after" />
-          </label>
           <div class="sx-row">
-            <span class="sx-row-text"><label id="lbl-media-retention" for="set-media-retention" class="sx-row-label" data-i18n="retentionLabel">Хранить звук записей</label></span>
+            <span class="sx-row-text"><label id="lbl-media-retention" for="set-media-retention" class="sx-row-label" data-i18n="retentionLabel">Хранить звук записей</label>
+              <span class="sx-row-cap" data-i18n="retentionHint">Текст, анализ и заметки остаются</span></span>
             <div class="sx-row-ctl">
               <select id="set-media-retention" aria-labelledby="lbl-media-retention" class="sx-select sx-narrow">
                 <option value="0" data-i18n="retentionForever">Всегда</option>
+                <option value="transcribed" data-i18n="retentionTranscribed">До расшифровки</option>
                 <option value="7" data-i18n="retention7">7 дней</option>
                 <option value="30" data-i18n="retention30">30 дней</option>
                 <option value="90" data-i18n="retention90">90 дней</option>

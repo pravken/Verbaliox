@@ -315,6 +315,17 @@ def init_db() -> None:
             cur.execute("DELETE FROM settings WHERE key = 'obsidian_more'")
             cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('obsidian_parts_v1', '1')")
 
+        # One-time: «Удалять звук после расшифровки» and «Хранить звук записей» became one choice
+        # (app/settings_schema.audio_keep_choice); the two settings are set to what that choice holds
+        if not cur.execute("SELECT 1 FROM settings WHERE key = 'audio_keep_v1'").fetchone():
+            from app.settings_schema import audio_keep_choice, audio_keep_settings
+
+            stored = dict(cur.execute("SELECT key, value FROM settings WHERE key IN "
+                                      "('delete_media_after', 'media_retention_days')").fetchall())
+            for k, v in audio_keep_settings(audio_keep_choice(stored)).items():
+                cur.execute("UPDATE settings SET value = ? WHERE key = ?", (v, k))
+            cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('audio_keep_v1', '1')")
+
         _one_notes_folder(cur)
         drop_cloud_leftovers(cur)
 
