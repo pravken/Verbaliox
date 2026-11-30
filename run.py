@@ -674,7 +674,8 @@ class TrayController:
             threading.Thread(target=self._poll, daemon=True, name="tray_status").start()
         return started
 
-    # ---- quiet mode: no notifications from the tray (switched in its menu or in Settings)
+    # ---- quiet mode: no notifications from the tray but an automatic recording's start and end
+    # (switched in its menu or in Settings)
     def _quiet(self) -> bool:
         from app.database import get_all_settings
 
@@ -683,6 +684,22 @@ class TrayController:
     def _notify(self, title: str, text: str, warning: bool = False, target: str = "") -> None:
         if not self._quiet():
             self.tray.notify(title, text, warning=warning, target=target)
+
+    def _show_notices(self, notices: list) -> None:
+        """The notifications of the server (app/app_status.add_notice: the meeting reminders, the workday, the
+        recordings not transcribed, the updates). The quiet mode silences them all but a recording the app
+        started or stopped by itself («always»): a recording is never silent."""
+        quiet = None
+        for n in notices:
+            if not n.get("always"):
+                if quiet is None:
+                    quiet = self._quiet()
+                if quiet:
+                    continue
+            if n.get("target", "").startswith("join:"):  # a meeting starting: a toast with «Подключиться»
+                threading.Thread(target=self._join_toast, args=(n,), daemon=True).start()
+                continue
+            self.tray.notify(n["title"], n["text"], target=n.get("target", ""))
 
     def _join_toast(self, n: dict) -> None:
         """The start of a calendar meeting: a Windows toast whose «Подключиться» opens the call
@@ -712,7 +729,8 @@ class TrayController:
             self.window.evaluate_js(f"window.openFromNotice && window.openFromNotice({json.dumps(target)})")
 
     # ---- «Только запись»: no model works, until turned off or for a time (app/economy.py; also in
-    # Settings → Общие); «Не мешать на встречах»: the analysis waits while a meeting goes on (app/meeting_guard.py)
+    # Settings → Общие); «Откладывать расшифровку и анализ во время встреч»: the transcription and the analysis
+    # wait while a meeting goes on (app/meeting_guard.py)
     def _economy(self) -> bool:
         from app import economy
 
@@ -866,11 +884,7 @@ class TrayController:
                 self._status = st
                 from app.app_status import take_notices
 
-                for n in take_notices():  # a recording started or stopped by itself: never silent
-                    if n.get("target", "").startswith("join:"):  # a meeting starting: a toast with «Подключиться»
-                        threading.Thread(target=self._join_toast, args=(n,), daemon=True).start()
-                        continue
-                    self.tray.notify(n["title"], n["text"], target=n.get("target", ""))
+                self._show_notices(take_notices())
                 self._check_hotkey_result(st)
                 self.tray.set_status(st["state"], st["text"])
                 running = {(q["id"], q["kind"]): q for q in st["queue"] if q.get("state") == "running"}
@@ -924,7 +938,7 @@ class TrayController:
             *self._record_items(st),
             *self._dictation_item(st),
             (None, None, 0),
-            (tr("Не мешать на встречах", "Do not disturb in meetings"), "meetings_quiet",
+            (tr("Откладывать расшифровку и анализ во время встреч", "Postpone transcription and analysis during meetings"), "meetings_quiet",
              0x8 if self._meetings_quiet() else 0),  # MF_CHECKED
             *self._economy_items(),
             (None, None, 0),
@@ -962,7 +976,7 @@ class TrayController:
         from app.database import get_all_settings
 
         settings = get_all_settings()
-        presets = [("call", tr("Звонок", "Call")), ("note", tr("Голосовая заметка", "Voice note")),
+        presets = [("call", tr("Созвон", "Call")), ("note", tr("Голосовая заметка", "Voice note")),
                    ("system", tr("Звук компьютера", "Computer audio"))]
         try:
             presets += [(p["id"], p["name"]) for p in json.loads(settings.get("record_presets") or "[]")
@@ -970,7 +984,7 @@ class TrayController:
         except ValueError:
             pass
         default = settings.get("record_default_preset") or "call"
-        return [(tr("Запись с настройкой", "Record with preset"), [(name + ("  ★" if pid == default else ""), f"record:{pid}", 0)
+        return [(tr("Запись с набором", "Record with preset"), [(name + ("  ★" if pid == default else ""), f"record:{pid}", 0)
                                           for pid, name in presets[:12]], 0)]
 
     def on_command(self, cmd: str) -> None:

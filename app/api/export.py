@@ -37,27 +37,21 @@ def _build_export_bytes(
 
 @router.get("/api/meetings/{meeting_id}/export/{fmt}")
 def api_export_meeting(meeting_id: int, fmt: str, lang: Optional[str] = None, variant: str = "translated",
-                       times: bool = True, names: bool = True, nofill: bool = False) -> Response:
+                       times: bool = True, names: bool = True, nofill: bool = False, content: str = "all") -> Response:
     m = get_meeting(meeting_id)
     if not m:
         raise HTTPException(status_code=404, detail="Встреча не найдена")
 
-    content, media_type, filename = _build_export_bytes(m, fmt, lang, variant, {"times": times, "names": names, "nofill": nofill})
+    content, media_type, filename = _build_export_bytes(m, fmt, lang, variant, {"times": times, "names": names, "nofill": nofill, "content": content})
     encoded_filename = quote(filename)
     headers = {
         "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}",
     }
     return Response(content=content, media_type=media_type, headers=headers)
 
-@router.post("/api/export-dir/pick")
-def api_pick_export_dir() -> Dict[str, Any]:
-    """Lets the user choose the default export folder via a native folder dialog."""
-    chosen = _pick_path_native("folder", _default_export_dir())
-    if not chosen:
-        return {"ok": False, "cancelled": True}
-    update_settings({"export_dir": chosen})
-    return {"ok": True, "folder": chosen}
-
+# The folder of the exports: no setting of its own on the page (asked by the user: «я же сам потом выбираю куда
+# сохранить»); every «Сохранить как» remembers its folder (app/main._remember_export_dir), the next one starts
+# there, an export saved by itself after its job (app/pending_exports.py) goes there
 @router.get("/api/export-dir")
 def api_get_export_dir() -> Dict[str, Any]:
     return {"folder": str(_default_export_dir())}
@@ -274,6 +268,7 @@ def api_meeting_info(meeting_id: int) -> Dict[str, Any]:
         "audio": _file_entry(m.get("audio_path") or ""),
         "probe": _ffprobe_details(Path(m["media_path"])) if media and media["exists"] else {},
         "recorded_at": m.get("recorded_at") or "",
+        "recorded_from": m.get("recorded_from") or "",  # where the date of the recording came from (app/media_date.py)
         "created_at": m.get("created_at") or "",
         "completed_at": m.get("completed_at") or "",
         "duration": m.get("duration") or 0.0,
@@ -350,7 +345,16 @@ def api_pick_obsidian_vault() -> Dict[str, Any]:
     if not chosen:
         return {"ok": False, "cancelled": True}
     update_settings({"obsidian_vault": chosen})
-    return {"ok": True, "folder": chosen, "is_vault": (Path(chosen) / ".obsidian").is_dir()}
+    return {"ok": True, "folder": chosen, "is_vault": _in_vault(Path(chosen))}
+
+
+def _in_vault(folder: Path) -> bool:
+    """The folder of the notes is an Obsidian vault or a folder inside one (the notes folder is one setting now:
+    a vault's subfolder is chosen as it is)."""
+    try:
+        return any((p / ".obsidian").is_dir() for p in (folder, *folder.parents))
+    except OSError:
+        return False
 
 @router.post("/api/obsidian/export-all")
 def api_obsidian_export_all(missing_only: bool = False, complete: bool = False) -> Dict[str, Any]:
@@ -380,8 +384,9 @@ def api_obsidian_status() -> Dict[str, Any]:
     target = vault_dir(settings)
     return {
         "vault": vault,
-        "exists": bool(vault) and Path(vault).is_dir(),
-        "is_vault": bool(vault) and (Path(vault) / ".obsidian").is_dir(),
+        # a folder the first note makes (its parent is there) is not «not found»
+        "exists": bool(vault) and (Path(vault).is_dir() or Path(vault).parent.is_dir()),
+        "is_vault": bool(vault) and _in_vault(Path(vault)),
         "folder": str(target) if target else "",
     }
 
@@ -406,7 +411,7 @@ class ExportRequestPayload(BaseModel):
     fmt: str = ""
     lang: Optional[str] = None
     variant: str = "translated"
-    opts: Optional[Dict[str, Any]] = None  # times, names, nofill of the export menu
+    opts: Optional[Dict[str, Any]] = None  # times, names, nofill, content of the export menu
     model: Optional[str] = None
 
 @router.post("/api/meetings/{meeting_id}/export-request")

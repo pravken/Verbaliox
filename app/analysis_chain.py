@@ -244,7 +244,10 @@ def run(meeting_id: int, model_name: Optional[str] = None, answer_lang: Optional
     m = get_meeting(meeting_id)
     if not m or not m.get("segments"):
         raise ValueError("Нет текста записи")
-    answer_lang = answer_lang or m.get("language") or "ru"
+    if not answer_lang:  # the one order of the analysis' language (app/analysis_lang.py)
+        from app.analysis_lang import resolve
+
+        answer_lang = resolve(m)
     lang = _lang(answer_lang)
     common = dict(
         segments=m["segments"], speakers=m.get("speakers") or {}, model_name=model_name,

@@ -33,14 +33,16 @@
       <!-- Recording: a button at the right end. While recording the capsule is three buttons (asked by the user: the way
            to the studio was not obvious): the dot, the time and the sources open the studio, «Студия ›» says so and shows
            whether the captions are on, «Стоп» stops (updateRecordButtonState in static/js/shell.js) -->
+      <!-- «Студия» on its own beside «Запись» (asked by the user: inside the capsule it fitted badly); while recording its
+           outline tells whether the captions are on (updateRecordButtonState in static/js/shell.js) -->
+      <button data-click="recStudioChip" id="tb-rec-studio" type="button" class="st-pill tb-studio" data-i18n-title="tbRecOpenStudio" title="Открыть студию: субтитры и текст записи" data-i18n-aria="tbRecOpenStudio" aria-label="Открыть студию: субтитры и текст записи">
+          <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.5 10.2a2 2 0 1 0 0 3.6M17 10.2a2 2 0 1 0 0 3.6"/></svg>
+          <span data-i18n="tbRecStudio">Студия</span>
+          <svg class="st-pill-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
       <div id="tb-rec-wrap" class="relative tb-rec-wrap">
         <button data-click="recButtonClick" data-click-args='[{"$": "event"}]' id="tb-rec" class="tb-rec" data-i18n-title="tipTbRecord" data-i18n-aria="tipTbRecord" aria-label="Начать запись с последними настройками (Ctrl+Alt+R)" title="Начать запись с последними настройками (Ctrl+Alt+R)">
           <span id="tb-rec-dot" class="tb-rec-dot"></span><span id="tb-rec-clock" class="tb-rec-clock hidden"><span id="tb-rec-clock-t"></span></span><span class="rec-src rec-src-tb hidden" data-rec-src></span><span id="tb-rec-label" class="tb-lbl" data-i18n="tbRecord">Запись</span>
-        </button>
-        <button data-click="recStudioChip" id="tb-rec-studio" type="button" class="st-pill tb-rec-studio hidden" data-i18n-title="tbRecOpenStudio" title="Открыть студию: субтитры и текст записи" data-i18n-aria="tbRecOpenStudio" aria-label="Открыть студию: субтитры и текст записи">
-          <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.5 10.2a2 2 0 1 0 0 3.6M17 10.2a2 2 0 1 0 0 3.6"/></svg>
-          <span class="tb-rec-studio-t" data-i18n="tbRecStudio">Студия</span>
-          <svg class="st-pill-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
         </button>
         <button data-click="shellQuickRecord" id="tb-rec-stop" type="button" class="tb-rec-stop hidden" data-i18n-title="tipTbRecordStop" title="Остановить запись" data-i18n="tbRecStop">Стоп</button>
         <!-- Once, on the first recording: where the captions and the text are (the setting hint_studio_entry_seen) -->
@@ -73,15 +75,15 @@
 
     <!-- =====================================================================
          STUDIO: recording, its sources, the text while recording, the user's notes and marks
-         (studio* in static/js/studio.js). Ready-made settings on top, the rail of the recording's options on
+         (studio* in static/js/studio.js). The recording presets on top, the rail of the recording's options on
          the left, the recording and what goes on in it on the right
          ===================================================================== -->
     <div id="studio-view" class="hidden flex-1 min-h-0 flex flex-col bg-apple-bg">
     <div class="st-presets studio-settings">
-      <span class="st-label" data-i18n="rdSasPresets">Готовые настройки</span>
+      <span class="st-label" data-i18n="rdSasPresets">Наборы записи</span>
       <div id="st-preset-chips" class="st-chips"></div>
         <div class="flex items-center gap-1.5 st-preset-tools">
-          <select id="record-preset-select" data-i18n-title="recPresetLabel" title="Набор настроек" data-change="applyRecordPreset" data-change-args='[{"$": "value"}]'
+          <select id="record-preset-select" data-i18n-title="recPresetLabel" title="Набор записи" data-change="applyRecordPreset" data-change-args='[{"$": "value"}]'
             class="hidden flex-1 min-w-0 h-8 bg-apple-card border apple-border rounded-lg px-2 text-xs text-white focus:outline-none"></select>
           <button data-click="setDefaultRecordPreset" id="rec-preset-default-btn" class="st-btn st-btn-sq" data-i18n-title="tipPresetDefault" title="Сделать набором по умолчанию для кнопки «Запись»">★</button>
           <button data-click="saveRecordPresetAs" class="st-btn st-btn-sq" data-i18n-title="tipPresetSaveAs" title="Сохранить текущие параметры как новый набор">
@@ -201,11 +203,11 @@
       <div id="st-fly-after" class="hidden st-cap-pop st-fly" role="dialog" data-i18n-aria="stRailAfter" aria-label="После записи">
         <div class="st-pop-h" data-i18n="stRailAfter">После записи</div>
         <label class="st-toggle" data-i18n-title="rdSasAutoAnalysisHint" title="Итоги, решения и задачи появятся автоматически">
-          <span class="st-toggle-t" data-i18n="rdSasAutoAnalysis">✦ Анализ после распознавания</span>
+          <span class="st-toggle-t" data-i18n="rdSasAutoAnalysis">✦ Делать итоги после расшифровки</span>
           <input type="checkbox" id="st-auto-summary" data-change="studioSetAuto" data-change-args='["auto_summary", {"$": "checked"}]' role="switch" class="vs-switch" />
         </label>
         <label class="st-toggle" data-i18n-title="rdSasAutoCallHint" title="Запись начнётся автоматически и остановится в конце звонка">
-          <span class="st-toggle-t" data-i18n="rdSasAutoCall">Начинать, когда начинается звонок</span>
+          <span class="st-toggle-t" data-i18n="rdSasAutoCall">Записывать звонки автоматически</span>
           <input type="checkbox" id="st-call-record" data-change="studioSetAuto" data-change-args='["call_auto_record", {"$": "checked"}]' role="switch" class="vs-switch" />
         </label>
         <label class="st-toggle" data-i18n-title="rdSasMeetingFollowHint" title="При переходе в другую встречу запись сохраняется и начинается новая; когда встреча заканчивается, запись останавливается">
@@ -214,7 +216,7 @@
         </label>
         <!-- Decided by itself (on once the filter is downloaded); the switch is in Settings → Record -->
         <div class="st-toggle st-toggle-col">
-          <span class="st-toggle-t" data-i18n="voiceFilterToggle">✦ ИИ-очистка голоса в микрофоне</span>
+          <span class="st-toggle-t" data-i18n="voiceFilterToggle">Очистка голоса в записи (DeepFilterNet)</span>
           <span id="st-voice-filter-note" class="st-hint" data-i18n="stVoiceFilterHint">Шум убирается из микрофона при сохранении записи</span>
           <button type="button" id="st-voice-filter-download" class="hidden st-btn self-start" data-click="studioInstallVoiceFilter" data-i18n="voiceFilterDownload">Скачать фильтр</button>
         </div>
@@ -583,7 +585,7 @@
              «Расшифровка» (opened first), «Анализ», «Участники», «Сведения» -->
         <div id="tb-record" class="tb-group tb-rec-tabs hidden" role="group" data-i18n-aria="tbRecordGroup" aria-label="Открытая запись">
           <button data-click="openRecordTab" data-click-args='["transcript"]' id="nav-transcript" class="tb-subtab" data-i18n-title="tipTabTranscript" title="Показать полную расшифровку речи по ролям и таймкодам (Ctrl+3)"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg><span class="tb-lbl" data-i18n="tabTranscript">Расшифровка</span></button>
-          <button data-click="openRecordTab" data-click-args='["summary"]' id="nav-summary" class="tb-subtab" data-i18n-title="tipTabSummary" title="Структурированный обзор, задачи и ответы на вопросы по записи"><svg class="tb-ai" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2l1.9 5.6 5.6 1.9-5.6 1.9L10 17l-1.9-5.6-5.6-1.9 5.6-1.9z"/><path d="M18.5 13l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg><span class="tb-lbl" data-i18n="tabSummary">Анализ</span><span id="nav-summary-n" class="tb-badge hidden"></span></button>
+          <button data-click="openRecordTab" data-click-args='["summary"]' id="nav-summary" class="tb-subtab" data-i18n-title="tipTabSummary" title="Итоги, задачи и ответы на вопросы по записи"><svg class="tb-ai" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2l1.9 5.6 5.6 1.9-5.6 1.9L10 17l-1.9-5.6-5.6-1.9 5.6-1.9z"/><path d="M18.5 13l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg><span class="tb-lbl" data-i18n="tabSummary">Анализ</span><span id="nav-summary-n" class="tb-badge hidden"></span></button>
           <button data-click="openRecordTab" data-click-args='["speakers"]' id="nav-speakers" class="tb-subtab" data-i18n-title="tipTabSpeakers" title="Управление участниками, прослушивание образцов голоса и переименование"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M15.5 6.2a3 3 0 0 1 0 5.6M17.5 14.4A5.5 5.5 0 0 1 20.5 19"/></svg><span class="tb-lbl" data-i18n="tabSpeakers">Участники</span><span id="nav-speakers-n" class="tb-badge hidden"></span></button>
           <button data-click="openRecordTab" data-click-args='["info"]' id="nav-info" class="tb-subtab" data-i18n-title="tipTabInfo" title="Где лежит файл, его формат, даты и состояние обработки"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.4"/></svg><span class="tb-lbl" data-i18n="tabInfo">Сведения</span></button>
         </div>
@@ -597,7 +599,7 @@
             class="apple-segment-btn apple-segment-active" data-i18n="tabTranscript">Расшифровка</button>
           <button data-click="switchWorkspaceTab" data-click-args='["summary"]' id="wtab-summary"
             data-i18n-title="tipTabSummary"
-            title="Структурированный обзор, задачи и ответы на вопросы по записи"
+            title="Итоги, задачи и ответы на вопросы по записи"
             class="apple-segment-btn text-apple-secondary hover:text-white" data-i18n="tabSummary">Анализ</button>
           <button data-click="switchWorkspaceTab" data-click-args='["speakers"]' id="wtab-speakers"
             data-i18n-title="tipTabSpeakers"
@@ -646,7 +648,7 @@
             </button>
 
             <!-- Every export in one place (renderExportMenu in static/js/menus.js); what is not made yet is made first -->
-            <div id="export-menu" class="hidden absolute right-0 mt-1.5 w-80 macos-menu z-40 max-h-[75vh] overflow-y-auto" data-click="stopEvent" data-click-args='[{"$": "event"}]'></div>
+            <div id="export-menu" class="hidden absolute right-0 mt-1.5 macos-menu z-40 max-h-[75vh] overflow-y-auto" data-click="stopEvent" data-click-args='[{"$": "event"}]'></div>
           </div>
         </div>
         </div>
@@ -770,6 +772,15 @@
           </div>
         </div>
 
+        <!-- Voices left without a name while names of «Кто был на встрече» are free (people.js spRenderVoicesHint):
+             one line, «Сопоставить» opens «Участники» at «Сопоставить голоса» -->
+        <div id="tx-voices-hint" class="hidden border-b apple-border bg-apple-bg/95 px-6 py-1.5 shrink-0">
+          <div class="max-w-3xl mx-auto flex items-center gap-2 min-w-0">
+            <span id="tx-voices-text" class="tx-hint-t"></span>
+            <button id="tx-voices-match" class="chapter-all" data-click="spOpenVoiceMatch" data-i18n="txVoicesMatch">Сопоставить</button>
+          </div>
+        </div>
+
         <!-- Chapters (from the "Chapters" analysis): a clickable table of contents above the text -->
         <div id="chapters-bar" class="hidden border-b apple-border bg-apple-bg/95 px-6 py-1.5 shrink-0">
           <div class="max-w-3xl mx-auto flex items-center gap-2 min-w-0">
@@ -882,7 +893,7 @@
                   <span id="an-sub" class="an-sub"></span>
                   <span class="flex-1"></span>
                   <button id="an-cfg-btn" data-click="openAnalysisMenu" data-click-args='["cfg", {"$": "el"}]' class="an-btn hidden"
-                    data-i18n-title="anCfgTip" title="Что показывать в обзоре">
+                    data-i18n-title="anCfgTip" title="Что показывать в итогах">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
                     <span data-i18n="anCfg">Настроить</span>
                   </button>
@@ -930,7 +941,7 @@
               <h2 class="sp-h2" data-i18n="spWhoSpoke">Говорящие</h2>
               <span class="sp-note" data-i18n="spWhoSpokeNote">Имя меняется во всех репликах сразу</span>
               <span class="flex-1"></span>
-              <button data-click="openResplitDialog" class="an-btn" data-i18n-title="spResplitTip" title="Разделить реплики по голосам заново, не распознавая текст">
+              <button id="sp-resplit-btn" data-click="openResplitDialog" class="an-btn" data-i18n-title="spResplitTip" title="Разделить реплики по голосам заново, не распознавая текст">
                 <svg class="tb-ai" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2l1.9 5.6 5.6 1.9-5.6 1.9L10 17l-1.9-5.6-5.6-1.9 5.6-1.9z"/><path d="M18.5 13l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg>
                 <span data-i18n="spResplit">Разделить заново</span>
               </button>
@@ -940,6 +951,8 @@
               </button>
             </div>
             <datalist id="sp-names"></datalist>
+            <!-- «Кто был на встрече» while it is recognized, «Сопоставить голоса» after (people.js: spRenderAttendees) -->
+            <div id="sp-attendees" class="hidden"></div>
             <div id="speakers-list" class="sp-list"></div>
             <div id="sp-mentions"></div>
           </section>
@@ -1073,6 +1086,11 @@
                 </button>
                 <div id="rp-pop-more" class="rp-pop rp-menu hidden" role="menu"></div>
               </div>
+              <!-- Delete the recording right from the player (asked by the user), the key Delete does the same -->
+              <button id="rp-delete-btn" class="rp-icon-btn rp-danger" data-click="deleteActiveRecording"
+                data-i18n-title="rdPlyrDeleteRec" title="Удалить запись (Delete)" data-i18n-aria="rdPlyrDeleteRec" aria-label="Удалить запись (Delete)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>
+              </button>
               <!-- Minimize the player to one line and back (rpToggleMini; the title and the label are set by rpApplyMini,
                    again on a change of the language) -->
               <button id="rp-min-btn" class="rp-icon-btn" data-click="rpToggleMini" aria-expanded="true" title="Свернуть проигрыватель" aria-label="Свернуть проигрыватель">
@@ -1096,5 +1114,21 @@
 
     </div>
     </div>
+
+    <!-- The player docked under the other sections (static/js/player.js playerDockSync): while a recording plays
+         (or is paused after playing) and its view is not shown, #player-footer itself is moved into the slot, and
+         back to its place when the recording's view is shown again. The title leads back to it, ✕ stops it -->
+    <section id="player-dock" class="player-dock hidden" data-i18n-aria="dockAria" aria-label="Проигрыватель записи">
+      <div class="pd-head">
+        <button id="player-dock-title" class="pd-title" type="button" data-click="playerDockOpen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span></span>
+        </button>
+        <button class="pd-x" type="button" data-click="playerDockClose" data-i18n-title="dockClose" data-i18n-aria="dockClose"
+          title="Остановить и закрыть проигрыватель" aria-label="Остановить и закрыть проигрыватель">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>
+        </button>
+      </div>
+      <div id="player-dock-slot"></div>
+    </section>
   </main>
 

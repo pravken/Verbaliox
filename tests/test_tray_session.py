@@ -195,3 +195,32 @@ class WebView2Test(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QuietModeNoticesTest(unittest.TestCase):
+    """«Тихий режим» silenced only the tray's own notifications; the server's (meeting reminders, the workday,
+    recordings not transcribed, updates) came through. Now all are silent but an automatic recording's start
+    and end: a recording is never silent."""
+
+    def _shown(self, quiet: bool):
+        import run
+        from app import app_status
+
+        app_status.take_notices()
+        app_status.add_notice("В 10:00 — «Планёрка»", "Через 5 минут", "meeting:1")
+        app_status.add_notice("Рабочий день: 8 ч", "")
+        app_status.auto_recording_notice(True, "call", "Teams")
+        app_status.auto_recording_notice(False, "call", "Teams")
+        app = run.TrayController.__new__(run.TrayController)
+        app.tray = mock.Mock()
+        with mock.patch.object(run.TrayController, "_quiet", return_value=quiet):
+            app._show_notices(app_status.take_notices())
+        return [c.args[0] for c in app.tray.notify.call_args_list]
+
+    def test_quiet_mode_keeps_only_the_automatic_recording(self):
+        shown = self._shown(quiet=True)
+        self.assertEqual(len(shown), 2)
+        self.assertTrue(all("Запис" in t or "Recording" in t or "запис" in t for t in shown), shown)
+
+    def test_without_quiet_mode_all_are_shown(self):
+        self.assertEqual(len(self._shown(quiet=False)), 4)

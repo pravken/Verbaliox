@@ -999,13 +999,14 @@ async function createAnalysisSection(key, ev) {
     if (key === 'commitments') {
       res = await fetch(`/api/meetings/${m.id}/commitments`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: chosenModel }) });
     } else if (key === 'since_last') {
-      res = await fetch(`/api/meetings/${m.id}/since-last`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: chosenModel, lang: state.uiLang }) });
+      res = await fetch(`/api/meetings/${m.id}/since-last`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: chosenModel, lang: anLangAsked(m) }) });
     } else {
-      res = await fetch(`/api/meetings/${m.id}/summary`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ template: key, model: chosenModel, lang: state.uiLang }) });
+      res = await fetch(`/api/meetings/${m.id}/summary`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ template: key, model: chosenModel, lang: anLangAsked(m) }) });
     }
     const data = await readJson(res);
     if (!res.ok) throw new Error(data.detail || t('errorGeneric'));
     if (data.summaries) m.summaries = data.summaries;
+    anLangTake(m, data);
     if (key === 'commitments') {
       state.anCommit = { id: m.id, n: Array.isArray(data) ? data.length : (data.items || []).length || 0 };
       // a task found now was added to the overview's «Следующие шаги» (app/analysis_chain.sync_next_steps)
@@ -1435,6 +1436,19 @@ function linkifyTimestamps(root, maxSec, onSeek) {
   }
 }
 
+// The language of an analysis asked for: the recording's own choice (the «Язык» chip of «Анализ»), none — the server
+// decides (app/analysis_lang.py: the setting, the transcript's language). Not the interface's: an English
+// recording got its overview in Russian when made again from the page (found by the user)
+function anLangAsked(m) {
+  return (m && m.analysis_lang) || undefined;
+}
+
+// What the server answered about the languages (the overview's, the next analysis'): the chip shows it
+function anLangTake(m, data) {
+  if (!m || !data) return;
+  for (const k of ['analysis_lang', 'analysis_lang_next', 'summary_lang']) if (typeof data[k] === 'string') m[k] = data[k];
+}
+
 // The model for this request: an Ollama tag
 function summaryModelChoice() {
   const value = document.getElementById('summary-llm-select')?.value || '';
@@ -1470,11 +1484,12 @@ async function runCustomQuestion() {
   try {
     const res = await fetch(`/api/meetings/${m.id}/summary`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ template: 'custom', custom_prompt: prompt, model: chosenModel, lang: state.uiLang }),
+      body: JSON.stringify({ template: 'custom', custom_prompt: prompt, model: chosenModel, lang: anLangAsked(m) }),
     });
     const data = await readJson(res);
     if (!res.ok) throw new Error(data.detail || t('errorGeneric'));
     m.summaries = data.summaries;
+    anLangTake(m, data);
   } catch (e) {
     showError(serverText(e.message));
   } finally {
@@ -1513,6 +1528,9 @@ async function exportMeetingById(id, fmt, opts) {
     if (!xo.times) params.set('times', 'false');
     if (!xo.names) params.set('names', 'false');
     if (xo.nofill) params.set('nofill', 'true');
+    // what the document holds (the choice of «Текст встречи»); a translation is saved whole
+    const content = opts && opts.menu && !opts.lang ? exportContent() : 'all';
+    if (content !== 'all') params.set('content', content);
     const qs = params.toString() ? `?${params}` : '';
     const res = await fetch(`/api/meetings/${id}/export/${fmt}${qs}`);
     if (!res.ok) {
@@ -1594,25 +1612,6 @@ async function revealPath(path) {
   } catch (e) {}
 }
 
-async function refreshExportDirLabel() {
-  const el = document.getElementById('set-export-dir');
-  if (!el) return;
-  try {
-    const res = await fetch('/api/export-dir');
-    const data = await readJson(res);
-    el.textContent = data.folder || '';
-    el.title = data.folder || '';
-  } catch (e) {}
-}
-
-async function pickExportDir() {
-  try {
-    const res = await fetch('/api/export-dir/pick', { method: 'POST' });
-    const data = await readJson(res);
-    if (data && data.ok) refreshExportDirLabel();
-  } catch (e) {}
-}
-
 // --- Folder for recordings made in the app ---
 async function refreshRecordingsDirLabel() {
   try {
@@ -1651,14 +1650,18 @@ function openRecordingsDir() {
 }
 
 // --- Obsidian settings ---
-const OBSIDIAN_TOGGLES = ['auto', 'generate', 'summary', 'tasks', 'chapters', 'transcript', 'feature_folders', 'more', 'stats'];
+// The parts of the note (app/obsidian.PARTS), each on unless turned off; Settings → «Экспорт» → «Содержимое заметки»
+const OBSIDIAN_PARTS = ['props', 'participants_line', 'contents', 'summary', 'decisions', 'tasks', 'tasks_checklist', 'promises',
+  'chapters', 'since_last', 'followup', 'synopsis', 'templates', 'answers', 'stats', 'notes', 'transcript', 'transcript_times',
+  'transcript_speakers'];
+const OBSIDIAN_TOGGLES = ['auto', 'generate', 'feature_folders', ...OBSIDIAN_PARTS];
 
 function fillObsidianSettings(s) {
   for (const k of OBSIDIAN_TOGGLES) {
     document.getElementById(`set-obsidian-${k}`).checked = (s[`obsidian_${k}`] || (k === 'auto' ? 'false' : 'true')) === 'true';
   }
-  document.getElementById('set-obsidian-subfolder').value = s.obsidian_subfolder ?? 'Verbaliox';
-  document.getElementById('set-obsidian-filename').value = s.obsidian_filename || '{date} {title}';
+  // empty: the name of the recordings' files («Как у файлов записей», app/obsidian.note_template)
+  document.getElementById('set-obsidian-filename').value = s.obsidian_filename || '';
   document.getElementById('set-file-name-template').value = s.file_name_template || '{date} {title}';
   state.fileNameTemplate = s.file_name_template || '{date} {title}';
   if (libPrefs().names === 'file' && state.meetings) renderMeetingsSidebar();
@@ -1669,12 +1672,61 @@ function fillObsidianSettings(s) {
   vault.title = s.obsidian_vault || '';
   vault.dataset.path = s.obsidian_vault || '';
   updateObsidianPreview();
+  updateObsidianMdPreview();
+}
+
+// A sketch of the note as the boxes of «Содержимое заметки» make it (app/obsidian.build_note): its properties and
+// headings, for the open recording (its title, participants, the user's templates) or an example meeting.
+// A part the recording does not have is left out of the note itself; here every part switched on is shown
+function updateObsidianMdPreview() {
+  const box = document.getElementById('obs-md-preview');
+  if (!box) return;
+  const on = k => !!document.getElementById(`set-obsidian-${k}`)?.checked;
+  for (const [dep, parent] of [['tasks_checklist', 'tasks'], ['transcript_times', 'transcript'], ['transcript_speakers', 'transcript']]) {
+    const el = document.getElementById(`set-obsidian-${dep}`);
+    if (el) el.disabled = !on(parent);
+  }
+  const m = state.activeMeeting && state.activeMeeting.id ? state.activeMeeting : null;
+  const people = m ? Object.entries(m.speakers || {}).map(([k, v]) => (v && v.name) || k) : [];
+  const names = people.length ? people : t('obsMdDemoPeople').split(', ');
+  const title = (m && m.title) || t('obsExampleTitle');
+  const dt = meetingDate(m);
+  const p2 = n => String(n).padStart(2, '0');
+  const tpls = (state.summaryTemplates || []).map(x => x.name).filter(Boolean);
+  const out = [];  // [text, kind]: 'h' a heading, 'y' a property, '' the rest
+  const heads = [];
+  const sec = (head, ...body) => { heads.push(head); out.push([`## ${head}`, 'h'], ...body.map(x => [x, '']), ['', '']); };
+  if (on('props')) {
+    out.push(['---', 'y'], [`title: "${title}"`, 'y'], [`date: ${dt.getFullYear()}-${p2(dt.getMonth() + 1)}-${p2(dt.getDate())}`, 'y'],
+      ['duration: …', 'y'], ['participants: …', 'y'], ['tags: [verbaliox, meeting]', 'y'], ['sections: …', 'y'], ['---', 'y']);
+  }
+  out.push([`# ${title}`, 'h'], ['', '']);
+  if (on('participants_line') && names.length) out.push([`**${t('obsMdPeople')}:** ${names.join(', ')}`, ''], ['', '']);
+  const at = out.length;  // the contents go here, once the headings are known
+  if (on('notes')) sec(t('obsIncNotes'), '…');
+  if (on('summary')) { sec(t('obsMdSummary'), '…'); sec(t('obsMdOverview'), '…'); }
+  if (on('promises')) sec(t('obsIncPromises'), '…');
+  if (on('tasks')) sec(t('obsIncTasks'), on('tasks_checklist') ? '- [ ] …' : '- …');
+  if (on('chapters')) sec(t('obsIncChapters'), '…');
+  if (on('stats')) sec(t('obsMdPeople'), '| … |');
+  if (on('decisions')) sec(t('obsIncDecisions'), '…');
+  if (on('followup')) sec(t('obsIncFollowup'), '…');
+  if (on('synopsis')) sec(t('obsIncSynopsis'), '…');
+  if (on('since_last')) sec(t('obsIncSinceLast'), '…');
+  if (on('answers')) sec(t('obsMdAnswer'), '…');
+  if (on('templates')) for (const name of (tpls.length ? tpls : [t('obsMdDemoTpl')])) sec(name, '…');
+  if (on('transcript')) {
+    const line = (who, sec_) => (on('transcript_speakers') ? `**${who}** ` : '') + (on('transcript_times') ? `\`${sec_}\` ` : '') + '…';
+    sec(t('obsIncTranscript'), line(names[0], '00:00'), '', line(names[1] || names[0], '00:12'));
+  }
+  if (on('contents') && heads.length > 1) out.splice(at, 0, [`**${t('obsIncContents')}:** ` + heads.map(h => `[[#${h}]]`).join(' · '), ''], ['', '']);
+  out.push([`## ${t('obsMdMine')}`, 'h']);
+  box.innerHTML = out.map(([text, kind]) => kind ? `<span class="mdc-${kind}">${escapeHtml(text)}</span>` : escapeHtml(text)).join('\n');
 }
 
 function obsidianSettingsPayload() {
   const out = {
-    obsidian_subfolder: document.getElementById('set-obsidian-subfolder').value.trim(),
-    obsidian_filename: document.getElementById('set-obsidian-filename').value.trim() || '{date} {title}',
+    obsidian_filename: document.getElementById('set-obsidian-filename').value.trim(),
     file_name_template: document.getElementById('set-file-name-template').value.trim() || '{date} {title}',
     date_folders: document.getElementById('set-date-folders').value || 'off',
   };
@@ -1722,13 +1774,14 @@ function updateFileNamePreview() {
   const ymd = `${dt.getFullYear()}-${p2(dt.getMonth() + 1)}-${p2(dt.getDate())}`;
   const mode = document.getElementById('set-date-folders').value;
   const folder = { off: '', day: ymd, month: ymd.slice(0, 7), year_month: `${ymd.slice(0, 4)}\\${ymd.slice(0, 7)}` }[mode] || '';
-  document.getElementById('file-name-preview').textContent = `${t('fileNameExample')}: ${folder ? folder + '\\' : ''}${name}.md`;
+  document.getElementById('file-name-preview').textContent = `${t('fileNameExample')}: ${folder ? folder + '\\' : ''}${name}`;
+  updateObsidianPreview();  // a note named as the recordings follows the template
 }
 
 function updateObsidianPreview() {
   const vault = document.getElementById('set-obsidian-vault').dataset.path || '';
-  const sub = document.getElementById('set-obsidian-subfolder').value.trim();
-  const tpl = document.getElementById('set-obsidian-filename').value.trim() || '{date} {title}';
+  const tpl = document.getElementById('set-obsidian-filename').value.trim()
+    || document.getElementById('set-file-name-template')?.value.trim() || '{date} {title}';
   const m = state.activeMeeting;
   const d = new Date();
   const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1741,7 +1794,7 @@ function updateObsidianPreview() {
   const byFeature = document.getElementById('set-obsidian-feature_folders')?.checked;
   const sep = vault.includes('/') && !vault.includes('\\') ? '/' : '\\';
   document.getElementById('obs-preview').textContent = vault
-    ? `${t('obsPreview')}: ${[vault, sub, byFeature ? feature : '', name + '.md'].filter(Boolean).join(sep)}`
+    ? `${t('obsPreview')}: ${[vault, byFeature ? feature : '', name + '.md'].filter(Boolean).join(sep)}`
     : t('obsPreviewNoVault');
 }
 
@@ -1808,7 +1861,6 @@ async function pickObsidianVault() {
   vault.dataset.path = data.folder;
   updateObsidianPreview();
   refreshObsidianStatus();
-  if (!data.is_vault) showWarning(t('tipObsNotVault'));
 }
 
 async function openObsidianFolder() {
@@ -1847,9 +1899,12 @@ async function unloadAllModelsNow(stop = false) {
   if (again && await askConfirm(t('unloadStopAsk'), true, t('unloadStopOk'))) unloadAllModelsNow(true);
 }
 
-function openExportDir() {
-  const el = document.getElementById('set-export-dir');
-  if (el && el.textContent) revealPath(el.textContent);
+// The folder the last «Сохранить как» chose, where an export saved by itself after its job goes
+async function openExportDir() {
+  try {
+    const data = await readJson(await fetch('/api/export-dir'));
+    if (data && data.folder) revealPath(data.folder);
+  } catch (e) {}
 }
 
 // The language model the first-run wizard picks, downloaded from its card
@@ -1897,6 +1952,13 @@ async function loadMeetingInfo() {
     if (!state.activeMeeting || state.activeMeeting.id !== id) return;
     box.innerHTML = `<div class="py-6 text-xs text-apple-red">${escapeHtml(e.message)}</div>`;
   }
+}
+
+// «Источник даты» of «Сведения»: where «Дата записи» came from (ltRecFrom: the file's metadata, its date, the start)
+function infoRecordedFrom(info) {
+  const from = typeof ltRecFrom === 'function' ? ltRecFrom(info) : '';
+  const text = from ? t(`ltRecFrom_${from}`) : '';
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function formatDateTime(s) {
@@ -1972,6 +2034,7 @@ function renderMeetingInfo(info) {
   const storage = card('storage', 'folder', t('infoStorageCard'),
     row(t('infoFolder'), folderPath || t('infoNoFolder'))
     + row(t('infoRecordedAt'), formatDateTime(info.recorded_at))
+    + row(t('infoRecordedFrom'), infoRecordedFrom(info))
     + row(t('infoAddedAt'), formatDateTime(info.created_at))
     + row(t('infoFileModified'), media.modified ? formatDateTime(media.modified) : '')
     + dubs.map(d => row(t('infoDubFile'), `${d.path}${d.size != null ? ' · ' + formatBytes(d.size) : ''}`, { mono: true })).join('')

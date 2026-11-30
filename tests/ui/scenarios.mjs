@@ -13,6 +13,9 @@ if (shots) mkdirSync(shots, { recursive: true });
 
 const browser = await pw.chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 const page = await browser.newPage({ viewport: { width: 1300, height: 860 } });
+// the steps after an update open by themselves after each reload of the page, in the middle of an unrelated step
+// (CI: «#upd-after intercepts pointer events» in «own days off»); the step «window after an update» opens them itself
+await page.addInitScript(() => { window._setupStepsShown = true; });
 page.setDefaultTimeout(8000);
 // FAKE_NOW=2026-11-22T21:30:00Z: the page lives at that moment (a weekend evening, the last day of a month…)
 if (process.env.FAKE_NOW) await page.clock.install({ time: new Date(process.env.FAKE_NOW) });
@@ -40,10 +43,11 @@ const step = async (name, fn) => {
     errors.push(`${name}: ${e.message.split('\n')[0]}${why.length ? ` [${why.join(' | ')}]` : ''}`);
   }
   if (shots) await page.screenshot({ path: `${shots}/${String(++n).padStart(2, '0')}-${name.replace(/\W+/g, '-')}.png` });
-  // a question window a step left open (a confirmation, a dialog drawn by a script) would stand over the next steps:
+  // a question window a step left open (a confirmation, a dialog drawn by a script such as the templates editor, whose
+  // question can come a moment after its step) would stand over the next steps:
   // it is closed, and its title is printed with the step's name so the step can be fixed
   await closeUpdAfter(name, 'after');
-  const left = await page.evaluate(() => [...document.querySelectorAll('div.modal-backdrop[role="dialog"]:not([id])')]
+  const left = await page.evaluate(() => [...document.querySelectorAll('div.modal-backdrop[role="dialog"]:not([id]), #templates-editor')]
     .filter(d => !d.classList.contains('hidden')).map(d => { const h = (d.querySelector('h2, h3, .font-semibold') || d).textContent.trim().slice(0, 60); d.remove(); return h; }))
     .catch(() => []);
   if (left.length) console.log(`note: «${name}» left a window open: ${left.join(' | ')}`);
@@ -702,13 +706,225 @@ await step('settings search finds renamed options', async () => {
   const found = await page.evaluate(() => Object.fromEntries([['эхо', 'set-echo-cancel'], ['шум', 'set-voice-filter'],
     ['MCP', 'set-mcp-local-only'], ['Obsidian', 'set-obsidian-auto'], ['CFG', 'set-dub-cfg'], ['vault', 'set-obsidian-auto'],
     ['потоки', 'set-cpu-threads'], ['Резерв памяти', 'set-mem-reserve-ram'], ['Подготовка звука', 'set-proc-denoise'],
-    ['Эксперименты', 'set-dub-workers']].map(([q, id]) => {
+    ['Эксперименты', 'set-dub-workers'], ['Шумоподавление микрофона', 'set-voice-filter'], ['Очистка голоса', 'set-voice-filter'],
+    ['Шумоподавление перед распознаванием', 'set-proc-denoise'], ['Шумоподавление фона дубляжа', 'set-dub-denoise'],
+    ['Удалять звук после расшифровки', 'set-media-retention'], ['До расшифровки', 'set-media-retention'],
+    ['Участники', 'set-diarization'], ['Разделение по говорящим', 'set-diarization'],
+    ['Точность (Whisper)', 'set-compute-type'], ['Проверять обновления', 'set-update-check'],
+    ['Эксперименты', 'set-dub-workers'], ['Не мешать на встречах', 'set-analysis-after-meetings'],
+    ['Откладывать расшифровку', 'set-analysis-after-meetings'], ['Только запись', 'set-economy-for'],
+    ['Создавать обзор', 'set-auto-summary'], ['Делать итоги', 'set-auto-summary'], ['Главы', 'set-auto-chapters'],
+    ['Качество анализа', 'set-analysis-chain'], ['Проверять обзор', 'set-summary-grounding']].map(([q, id]) => {
     settingsSearch(q);
     const card = document.getElementById(id).closest('.settings-card');
     return [q, !card.classList.contains('hidden') && !card.closest('[data-stab]').classList.contains('hidden')];
   })));
   await page.evaluate(() => { clearSettingsSearch(); closeModal('settings'); });
   expect(Object.values(found).every(Boolean), `settings search: ${JSON.stringify(found)}`);
+  // the three settings of when the background work runs share one card on «Общие», in order: «Только запись» holds
+  // everything, then the meetings, then «Обрабатывать очередь»
+  const bg = await page.evaluate(() => {
+    const ids = ['set-economy-for', 'set-analysis-after-meetings', 'set-queue-when'];
+    const cards = ids.map(id => document.getElementById(id).closest('.settings-card'));
+    const rows = ids.map(id => document.getElementById(id).closest('.sx-row'));
+    return { one: cards.every(c => c === cards[0]), tab: settingsTabOf(cards[0].closest('[data-stab]').dataset.stab),
+      order: rows.every((r, i) => !i || !!(rows[i - 1].compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING)) };
+  });
+  expect(bg.one && bg.tab === 'general' && bg.order, `the background card: ${JSON.stringify(bg)}`);
+});
+
+// «Находить задачи автоматически» and «Главы» are made with the summary after a transcription: under «Делать итоги
+// после расшифровки», locked while it is off; «Согласованный анализ» and «Проверять итоги» apply to any analysis,
+// in a card of their own
+await step('settings rows that follow the summary', async () => {
+  await page.evaluate(() => { openModal('settings', 'general'); selectSettingsTab('analysis'); });
+  await sleep(500);
+  const deps = () => page.evaluate(() => ['set-auto-commitments', 'set-auto-chapters'].map(id => {
+    const el = document.getElementById(id);
+    return { off: el.disabled, dep: el.closest('.sx-row').classList.contains('sx-dep') };
+  }));
+  const saved = () => page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings.auto_summary));
+  try {
+    let d = await deps();
+    expect(d.every(x => x.dep && !x.off), `with the summary on: ${JSON.stringify(d)}`);
+    await page.click('#set-auto-summary');
+    d = await deps();
+    expect(d.every(x => x.off), `with the summary off: ${JSON.stringify(d)}`);
+    let v = '';
+    for (let i = 0; i < 40 && v !== 'false'; i++) { await sleep(150); v = await saved(); }
+    expect(v === 'false', `auto_summary not saved: ${v}`);
+    const split = await page.evaluate(() => {
+      const c = id => document.getElementById(id).closest('.settings-card');
+      return c('set-analysis-chain') === c('set-summary-grounding') && c('set-analysis-chain') !== c('set-auto-summary');
+    });
+    expect(split, 'the quality switches are not in a card of their own');
+  } finally {
+    if (await page.evaluate(() => !document.getElementById('set-auto-summary').checked)) await page.click('#set-auto-summary');
+    let v = '';
+    for (let i = 0; i < 40 && v !== 'true'; i++) { await sleep(150); v = await saved(); }
+    await page.evaluate(() => closeModal('settings'));
+  }
+  const back = await page.evaluate(() => document.getElementById('set-auto-commitments').disabled);
+  expect(!back, 'the tasks switch stayed locked with the summary on again');
+});
+
+// An option that does nothing without the one above is locked while that one is off (the worked time: the
+// reminder and the programs; the updates: the automatic installation), and opens again with it
+await step('dependent settings rows lock with their parent', async () => {
+  const state = () => page.evaluate(() => Object.fromEntries(['set-work-remind', 'set-apps-track', 'set-update-auto']
+    .map(id => [id, document.getElementById(id).disabled])));
+  const saved = () => page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
+  await page.evaluate(() => { openModal('settings', 'general'); selectSettingsTab('calendar'); });
+  await sleep(400);
+  let s = await state();
+  expect(!s['set-work-remind'] && !s['set-apps-track'] && !s['set-update-auto'], `locked with the parents on: ${JSON.stringify(s)}`);
+  await page.click('#set-worktime-track');
+  await page.evaluate(() => selectSettingsTab('updates'));
+  await sleep(300);
+  await page.click('#set-update-check');
+  await sleep(1200);
+  s = await state();
+  const v = await saved();
+  expect(s['set-work-remind'] && s['set-apps-track'] && s['set-update-auto'], `not locked with the parents off: ${JSON.stringify(s)}`);
+  expect(v.worktime_track === 'false' && v.update_check === 'false', `parents not saved: ${v.worktime_track}, ${v.update_check}`);
+  const dim = await page.evaluate(() => getComputedStyle(document.querySelector('#update-auto-row .sx-row-text')).opacity);
+  expect(Number(dim) < 1, `the locked row is not dimmed: ${dim}`);
+  await page.click('#set-update-check');
+  await page.evaluate(() => selectSettingsTab('calendar'));
+  await sleep(300);
+  await page.click('#set-worktime-track');
+  await sleep(1200);
+  s = await state();
+  expect(!s['set-work-remind'] && !s['set-apps-track'] && !s['set-update-auto'], `still locked: ${JSON.stringify(s)}`);
+  await page.evaluate(() => closeModal('settings'));
+});
+
+// «Хранить звук записей» is one list for the two settings of before: «До расшифровки» deletes the sound once a
+// recording is transcribed (delete_media_after), the periods after their days (media_retention_days)
+await step('audio storage writes both settings', async () => {
+  const saved = () => page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
+  const pick = v => page.evaluate(v => {
+    const sel = document.getElementById('set-media-retention');
+    sel.value = v;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }, v);
+  await page.evaluate(() => { openModal('settings', 'general'); selectSettingsTab('privacy'); });
+  await sleep(400);
+  const got = {};
+  for (const v of ['transcribed', '30', '0']) {
+    await pick(v);
+    await sleep(1200);
+    const s = await saved();
+    got[v] = `${s.delete_media_after}/${s.media_retention_days}`;
+  }
+  expect(got.transcribed === 'true/0' && got['30'] === 'false/30' && got['0'] === 'false/0', `audio storage: ${JSON.stringify(got)}`);
+  // an older page saving the switch alone: the list shows «До расшифровки»
+  await page.evaluate(() => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ settings: { delete_media_after: 'true' } }) }));
+  await page.evaluate(() => loadSystemInfo());
+  const shown = await page.evaluate(() => document.getElementById('set-media-retention').value);
+  await pick('0');
+  await sleep(1200);
+  expect(shown === 'transcribed', `the list shows ${shown} for the sound deleted once transcribed`);
+  await page.evaluate(() => closeModal('settings'));
+});
+
+// The settings moved to «Запись» (asked by the user: the presets, the automatic recording, the translators of the
+// captions, the import and the file names were spread over other tabs) are found there by their new words and
+// by their old ones
+await step('settings search finds moved options', async () => {
+  await page.evaluate(() => openModal('settings', 'general'));
+  const found = await page.evaluate(() => Object.fromEntries([
+    ['Записывать', 'set-record-preset'], ['Набор записи по умолчанию', 'set-record-preset'], ['Готовые настройки', 'set-record-preset'],
+    ['Настройки для звонков', 'set-call-preset'], ['Набор записи для звонков', 'set-call-preset'],
+    ['Автоматическая запись', 'set-meetings-autorecord'], ['все встречи из календаря', 'set-meetings-autorecord'],
+    ['очными встречами', 'set-meetings-ask-inperson'], ['Новая встреча Teams', 'set-meeting-follow'],
+    ['Субтитры: «Качество»', 'set-live-tr-quality'], ['Субтитры: «Быстро»', 'set-live-tr-fast'], ['Перевод субтитров', 'set-live-tr-quality'],
+    ['Спрашивать параметры при импорте', 'set-ask-import'], ['Папка автоимпорта', 'watch-folder-path'], ['автоимпорт', 'watch-folder-path'],
+    ['Копировать импортированные', 'set-import-copy'], ['Имена файлов', 'set-file-name-template'], ['Папки по дате', 'set-date-folders'],
+  ].map(([q, id]) => {
+    settingsSearch(q);
+    const card = document.getElementById(id).closest('.settings-card');
+    const sec = card.closest('[data-stab]');
+    return [q, !card.classList.contains('hidden') && !sec.classList.contains('hidden') && sec.dataset.stab === 'record'];
+  })));
+  await page.evaluate(() => { clearSettingsSearch(); closeModal('settings'); });
+  expect(Object.values(found).every(Boolean), `moved settings: ${JSON.stringify(found)}`);
+});
+
+// «Набор записи по умолчанию» (the former «Записывать» decided nothing: a recording took the source of the studio's ★
+// preset): the list writes the studio's ★, the studio opens with that preset, its source is shown under its name
+await step('default recording preset', async () => {
+  await page.evaluate(() => openModal('settings', 'record'));
+  await sleep(500);
+  await page.selectOption('#set-record-preset', 'note');
+  await sleep(900);
+  const r = await page.evaluate(async () => {
+    const s = await fetch('/api/system').then(x => x.json()).then(d => d.settings);
+    const cap = document.getElementById('record-preset-src').textContent;
+    closeModal('settings');
+    await openRecordModal();
+    return { saved: s.record_default_preset, cap, src: document.getElementById('record-source-select').value,
+      studio: document.getElementById('record-preset-select').value,
+      star: document.getElementById('rec-preset-default-btn').classList.contains('is-on') };
+  });
+  await page.evaluate(async () => { await saveRecordPresetSettings(recordPresets().filter(p => !p.builtin), 'call'); applyRecordPreset('call'); });
+  expect(r.saved === 'note' && r.src === 'mic' && r.studio === 'note' && r.star && /микрофон/.test(r.cap) && !/компьютер/.test(r.cap),
+    `the default preset: ${JSON.stringify(r)}`);
+});
+
+// «Автоматическая запись» (asked by the user: the recordings that start by themselves were on three tabs and in the
+// studio): one card of «Запись», reached by the link left on «Календарь»; «Перед очными встречами спрашивать» is off
+// while the recording of all meetings is; the studio's switches say the same words
+await step('automatic recording in one card', async () => {
+  await page.evaluate(() => openModal('settings', 'calendar'));
+  await sleep(500);
+  await page.click('#modal-settings [data-stab="calendar"] [data-click="showSettingsCard"]');
+  await sleep(600);
+  const r = await page.evaluate(() => {
+    const card = document.getElementById('auto-record-card');
+    const box = card.getBoundingClientRect(), main = document.getElementById('settings-main').getBoundingClientRect();
+    const words = k => document.querySelector(`#st-fly-after [data-i18n="${k}"]`).textContent === card.querySelector(`[data-i18n="${k}"]`).textContent;
+    return { tab: document.getElementById('modal-settings').dataset.tab, seen: box.top >= main.top - 2 && box.top < main.bottom,
+      rows: ['set-call-record', 'set-meeting-follow', 'set-meetings-autorecord', 'set-meetings-ask-inperson'].every(id => card.contains(document.getElementById(id))),
+      same: words('rdSasAutoCall') && words('rdSasMeetingFollow'),
+      off: !document.getElementById('set-meetings-autorecord').checked && document.getElementById('set-meetings-ask-inperson').disabled };
+  });
+  await page.click('#set-meetings-autorecord');
+  await sleep(900);
+  const on = await page.evaluate(async () => ({ enabled: !document.getElementById('set-meetings-ask-inperson').disabled,
+    saved: (await fetch('/api/system').then(x => x.json())).settings.meet_auto_all }));
+  await page.click('#set-meetings-autorecord');
+  await sleep(900);
+  const off = await page.evaluate(() => document.getElementById('set-meetings-ask-inperson').disabled);
+  await page.evaluate(() => closeModal('settings'));
+  expect(r.tab === 'record' && r.seen && r.rows && r.same && r.off && on.enabled && on.saved === 'true' && off,
+    `automatic recording: ${JSON.stringify({ ...r, on, off })}`);
+});
+
+// «Содержимое заметки» (asked by the user: what the Markdown note holds): a box taken off leaves its heading out of the
+// example at once and is saved; the boxes of each group line up in two columns
+await step('note content boxes', async () => {
+  await page.evaluate(() => { openModal('settings', 'general'); selectSettingsTab('export'); });
+  await sleep(500);
+  const has = h => page.evaluate(h => document.getElementById('obs-md-preview').textContent.includes(h), h);
+  expect(await has('## Решения') && await has('## Расшифровка'), 'the example lacks the parts switched on');
+  await page.click('#set-obsidian-decisions');
+  await page.click('#set-obsidian-transcript');
+  await sleep(1200);
+  expect(!(await has('## Решения')) && !(await has('## Расшифровка')), 'the example kept the parts switched off');
+  const dep = await page.evaluate(() => document.getElementById('set-obsidian-transcript_times').disabled);
+  expect(dep, 'the timestamps box is on without the transcript');
+  const v = await page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
+  expect(v.obsidian_decisions === 'false' && v.obsidian_transcript === 'false', `not saved: ${v.obsidian_decisions}, ${v.obsidian_transcript}`);
+  const cols = await page.evaluate(() => [...document.querySelectorAll('.mdc-list')].map(l =>
+    new Set([...l.querySelectorAll('.mdc-item:not(.mdc-dep)')].map(x => Math.round(x.getBoundingClientRect().left))).size));
+  expect(cols.every(n => n <= 2), `the boxes are not in two columns: ${cols}`);
+  await page.click('#set-obsidian-decisions');
+  await page.click('#set-obsidian-transcript');
+  await sleep(1200);
+  expect(await has('## Решения'), 'the example did not come back');
+  await page.evaluate(() => closeModal('settings'));
 });
 
 // A press in a dialog's field released over the backdrop keeps the dialog (1.1)
@@ -852,7 +1068,7 @@ await step('first run wizard', async () => {
   expect(first.speech_model_ru === 'gigaam-v3', `Russian model not set: ${JSON.stringify(first)}`);
   expect(['parakeet-v3', 'large-v3-turbo'].includes(first.whisper_model), `main model not set: ${JSON.stringify(first)}`);
   expect(first.language === 'auto', `language not left to detection: ${JSON.stringify(first)}`);
-  expect(first.record_source_mode === 'mic', `the sound source not saved: ${JSON.stringify(first)}`);
+  expect(first.record_default_preset === 'note', `the sound source not saved as the default preset: ${JSON.stringify(first)}`);
   expect(first.start_with_windows === 'true' && first.close_to_tray === 'true', `the start with Windows not saved: ${JSON.stringify(first)}`);
   expect(first.holiday_country === 'DE' && first.holiday_subdiv === 'BY', `the country of the holidays not saved: ${JSON.stringify(first)}`);
   expect(JSON.parse(first.setup_done || '[]').includes('holidays'), `the steps after an update would ask again: ${JSON.stringify(first)}`);
@@ -1069,11 +1285,14 @@ await step('today open a day', async () => {
   await until(k => { const el = document.querySelector(`#td-cal .cal-col[data-daykey="${k}"]`);
     return !!el && getComputedStyle(el).cursor === 'pointer'; }, 'no hand over the day', 5000, key);
   // the week may be drawn once more meanwhile: the column of that drawing is measured
-  let box = null;
-  for (let i = 0; i < 30 && !box; i++) { box = await col.boundingBox().catch(() => null); if (!box) await sleep(100); }
-  expect(!!box, 'the column of the day is gone');
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 12);
-  await sleep(900);
+  // (a click on a drawing replaced right under it is lost: measured and clicked again, at most three times)
+  for (let attempt = 0; attempt < 3 && !(await page.isVisible('#td-day')); attempt++) {
+    let box = null;
+    for (let i = 0; i < 30 && !box; i++) { box = await col.boundingBox().catch(() => null); if (!box) await sleep(100); }
+    expect(!!box, 'the column of the day is gone');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 12);
+    await sleep(900);
+  }
   expect(await page.isVisible('#td-day') && !(await page.isVisible('#td-cal')), 'the click on a day did not open «День»');
   const shown = await page.evaluate(() => ({ title: document.getElementById('td-title').textContent, card: document.getElementById('hm-mt-title').textContent,
     view: hmViewDate() && calKey(hmViewDate()), meetings: [...document.querySelectorAll('#hm-timeline .hm-mt')].map(x => x.textContent),
@@ -1206,6 +1425,44 @@ await step('records section', async () => {
   await page.click('#lt-body .lt-row .lt-c-name');
   await sleep(600);
   expect(await page.evaluate(() => state.appView) === 'library', 'a click did not open the recording');
+});
+
+// «Записи»: «Дата записи» (the file's metadata, its date or the start of a recording, said on hover) and «Добавлено»
+// side by side by default, their names in the one bar at the height of the others; «Добавлено» sorts by the date added;
+// «Сведения» say where the date came from. The demo's last recording was recorded the day before it was added (seed.py)
+await step('records: recording date and date added', async () => {
+  await page.evaluate(() => { switchAppView('libtable'); ltSave({ sort: 'date', dir: 'desc', group: 'day', view: 'table' }); renderLibTable(); });
+  await until(() => !!document.querySelector('#lt-body .lt-hc[data-col="added"]'), '«Добавлено» is not shown by default');
+  const r = await page.evaluate(() => {
+    const hs = [...document.querySelectorAll('#lt-body .lt-hc[data-col]')].map(h => h.getBoundingClientRect());
+    const m = state.meetings.find(x => x.recorded_from === 'meta');
+    const row = document.querySelector(`#lt-body .lt-row[data-mid="${m.id}"]`);
+    const date = row.querySelector('.lt-c-date span');
+    return { names: ['date', 'added'].map(c => document.querySelector(`#lt-body .lt-hc[data-col="${c}"] .lt-th`).textContent),
+      heights: hs.map(b => Math.round(b.height)), tops: hs.map(b => Math.round(b.top)), date: date.textContent, tip: date.title,
+      added: row.querySelector('.lt-c-added').textContent, want: ltDate(m.created_at), byDate: ltOrderIds() };
+  });
+  expect(r.names[0].startsWith('Дата записи') && r.names[1] === 'Добавлено', `the names: ${r.names}`);
+  expect(new Set(r.heights).size === 1 && new Set(r.tops).size === 1, `the names are not in one line: ${JSON.stringify(r)}`);
+  expect(r.date === '16:30' && r.tip.includes('из метаданных файла') && r.added === r.want, `the dates of the row: ${JSON.stringify(r)}`);
+  await page.click('#lt-body .lt-hc[data-col="added"]');
+  await sleep(200);
+  const byAdded = await page.evaluate(() => ({ sort: ltPrefs().sort, ids: ltOrderIds(),
+    want: state.meetings.slice().sort((a, b) => (b.created_at > a.created_at) - (b.created_at < a.created_at) || a.id - b.id).map(m => m.id) }));
+  expect(byAdded.sort === 'added' && JSON.stringify(byAdded.ids) === JSON.stringify(byAdded.want), `sorted by the date added: ${JSON.stringify(byAdded)}`);
+  expect(JSON.stringify(byAdded.ids) !== JSON.stringify(r.byDate), `«Добавлено» sorts as «Дата записи»: ${JSON.stringify([byAdded.ids, r.byDate])}`);
+  await page.evaluate(() => { ltSave({ sort: 'date', dir: 'desc' }); renderLibTable(); });
+  // «Сведения» of that recording
+  const info = await page.evaluate(async () => {
+    const m = state.meetings.find(x => x.recorded_from === 'meta');
+    await selectMeeting(m.id);
+    await rpOpenInfo();
+    const text = document.getElementById('recinfo-body').innerText;
+    closeModal('recinfo');
+    return text;
+  });
+  expect(/Источник даты\s+Из метаданных файла/.test(info) && /Добавлено в программу/.test(info), `«Сведения»: ${info.slice(0, 300)}`);
+  await page.evaluate(() => switchAppView('libtable'));
 });
 
 // «Обработать всё» in the head of «Записи», the status's «Распознать» / «Анализ» and the feature cell's «Выбрать
@@ -1399,7 +1656,8 @@ await step('records row buttons', async () => {
     const where = await page.evaluate(() => [document.activeElement?.tagName, document.activeElement?.id, !!document.activeElement?.closest('#lt-scroll')]);
     expect(where[2], `the focus fell out of the table after «Распознать»: ${where}`);
     const cur0 = await page.evaluate(() => LT.cur);
-    await page.keyboard.press('ArrowDown');
+    // ↑ on the last row (the demo's newest recording was recorded the day before: last by «Дата записи»)
+    await page.keyboard.press(await page.evaluate(() => (LT.ids.indexOf(LT.cur) === LT.ids.length - 1 ? 'ArrowUp' : 'ArrowDown')));
     expect(await page.evaluate(() => LT.cur) !== cur0, '↓ after «Распознать» did not move the row');
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -2470,8 +2728,9 @@ await step('recording capsule leads to the studio', async () => {
   const boxes = await page.evaluate(() => ['tb-rec', 'tb-rec-studio', 'tb-rec-stop', 'tb-rec-wrap'].map(id => {
     const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right, r.top + r.height / 2];
   }));
-  expect(boxes[1][0] >= boxes[0][1] && boxes[2][0] >= boxes[1][1] && boxes[2][1] <= boxes[3][1] && Math.abs(boxes[1][2] - boxes[2][2]) < 1,
-    `the chip is not between the time and «Стоп»: ${JSON.stringify(boxes)}`);
+  // «Студия» is a button of its own left of the capsule (asked by the user), at the height of its middle
+  expect(boxes[1][1] <= boxes[3][0] && boxes[2][0] >= boxes[0][1] && boxes[2][1] <= boxes[3][1] && Math.abs(boxes[1][2] - boxes[3][2]) < 2,
+    `«Студия» is not beside the capsule, or «Стоп» not after the time: ${JSON.stringify(boxes)}`);
   expect(await page.evaluate(() => document.getElementById('tb-rec-studio').classList.contains('is-call')), 'captions off: the chip has no green outline');
   await page.evaluate(() => { document.getElementById('live-captions-toggle').checked = true; updateRecordButtonState(); });
   expect(await page.evaluate(() => { const c = document.getElementById('tb-rec-studio').classList; return c.contains('is-on') && !c.contains('is-call'); }),
@@ -2549,6 +2808,54 @@ await step('studio entry without a recording', async () => {
     document.getElementById('tb-rec-wrap').getBoundingClientRect().width]);
   expect(!r[0] && r[1] === 'page' && Math.abs(r[2] - w0) < 1, `in the studio: recording, not current or the width moved: ${r} / ${w0}`);
   await page.evaluate(() => switchAppView('home'));
+});
+
+// The recording open: the red button of the player and the key Delete ask to delete it (asked by the user); not while typing
+await step('delete from the open recording', async () => {
+  await page.evaluate(async () => { switchAppView('library'); await openMeeting(1); });
+  await until(() => !!state.activeMeeting && !document.getElementById('workspace-content').classList.contains('hidden'), 'the recording did not open');
+  const ask = async (how) => {
+    await how();
+    await until(() => !!document.getElementById('del-dlg-title'), 'no question to delete');
+    const r = await page.evaluate(() => document.getElementById('del-dlg-title').closest('[role=dialog]').textContent);
+    await page.click('[role=dialog] button[data-a="no"]');
+    await until(() => !document.getElementById('del-dlg-title'), 'the question did not close');
+    return r;
+  };
+  const viaButton = await ask(() => page.click('#rp-delete-btn'));
+  expect(viaButton.includes(await page.evaluate(() => state.activeMeeting.title)), `the button asked about another recording: ${viaButton}`);
+  await page.evaluate(() => document.activeElement?.blur());
+  await ask(() => page.keyboard.press('Delete'));
+  // typing in the search of the text: Delete is the field's
+  await page.focus('#transcript-search, input[type=search]').catch(() => {});
+  const typing = await page.evaluate(() => /INPUT|TEXTAREA/.test(document.activeElement?.tagName || ''));
+  if (typing) {
+    await page.keyboard.press('Delete');
+    await sleep(300);
+    expect(!(await page.evaluate(() => !!document.getElementById('del-dlg-title'))), 'Delete in a text field asked to delete the recording');
+  }
+  expect(await page.evaluate(() => state.meetings.some(m => m.id === 1)), 'the recording was deleted by a cancel');
+});
+
+// «Сегодня» counts the time in meetings so far (asked by the user): the calendar's meetings and the day's recordings,
+// overlaps once, only the time gone by
+await step('today counts the time in meetings', async () => {
+  const r = await page.evaluate(() => {
+    const p2 = n => String(n).padStart(2, '0'), at = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:00`;
+    const keep = state.meetings, now = Date.now();
+    // 30 min from 50 min ago, and 30 min from 40 min ago (overlapping: 40 min together), and one still running (10 min gone)
+    state.meetings = [{ id: 9921, duration: 1800, recorded_at: at(new Date(now - 50 * 60e3)) }, { id: 9922, duration: 1800, recorded_at: at(new Date(now - 40 * 60e3)) },
+      { id: 9923, duration: 3600, recorded_at: at(new Date(now - 10 * 60e3)) }];
+    const keepEv = home.events; home.events = [];
+    const min = Math.round(tdMeetingMinutesToday());
+    state.meetings = keep; home.events = keepEv;
+    // today's day view, whatever an earlier step left (another day, the week)
+    TD.cal.anchor = null; dbSave({ span: 'day' });
+    switchAppView('home'); renderHomeNow();
+    return [min];
+  });
+  expect(Math.abs(r[0] - 50) <= 1, `the minutes in meetings: ${r[0]} (50 expected: 40 overlapping, 10 of the running one)`);
+  await until(() => [...document.querySelectorAll('.td-pill')].some(x => /на встречах/.test(x.textContent)), 'no «на встречах» in the head of «Сегодня»');
 });
 
 // «Очередь» as the island of the top strip and the load of the status bar: each opens its window next to it, Escape
@@ -3086,6 +3393,65 @@ await step('name chip in the analysis', async () => {
   expect(/готовит Мария/.test(text), 'the analysis does not show the other person');
   const back = await page.evaluate(async () => { await updateSpeaker('SPEAKER_01', 'Олег', null); return document.querySelector('#summary-content').textContent; });
   expect(/готовит Олег/.test(back), 'the name did not come back');
+});
+
+// The language of the analysis (found by the user: an English recording got its summary in English after the
+// transcription and in Russian when made again from the page): the «Язык» chip of «Анализ» shows the summary's
+// language. Choosing another one keeps it for the recording and lights «Пересоздать на английском» without making
+// anything (asked by the user); that button makes the summary in it (the request names it; app/analysis_lang.py)
+await step('analysis language chip', async () => {
+  await page.evaluate(() => { switchAppView('library'); openMeeting(1); });
+  await until(() => state.activeMeeting && state.activeMeeting.id === 1 && (state.activeMeeting.segments || []).length > 0, 'the recording did not open', 8000);
+  await page.evaluate(() => { switchWorkspaceTab('summary'); selectSummaryTab('protocol'); });
+  await until(() => !!document.getElementById('an-lang-chip'), 'no language chip');
+  const shown = await page.textContent('#an-lang-chip');
+  expect(/Русский/.test(shown), `the chip: ${shown}`);
+  const en = await page.evaluate(() => langName('en'));  // the name in the interface's language
+  const sums = await page.evaluate(() => state.activeMeeting.summaries);
+  const sent = [];
+  const route = '**/api/meetings/1/summary';
+  await page.route(route, r => {
+    const b = r.request().postDataJSON();
+    sent.push(b);
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ key: 'protocol', summary: sums.protocol, summaries: sums,
+      lang: b.lang, analysis_lang: b.lang, analysis_lang_next: b.lang, summary_lang: b.lang }) });
+  });
+  await page.evaluate(() => { window.__aiAvailable = aiAvailable; window.aiAvailable = () => true; });  // no Ollama here
+  try {
+    await page.click('#an-lang-chip');
+    await until(() => !!document.querySelector('#text-menu'), 'the list of languages did not open');
+    const items = await page.$$eval('#text-menu button', els => els.map(e => e.textContent.trim()));
+    expect(items[0] === 'По умолчанию · Русский' && items.includes(en) && items.includes('Русский'), `the list: ${items.join(' | ')}`);
+    await page.locator('#text-menu button', { hasText: new RegExp(`^${en}$`) }).click();
+    await until(x => (document.getElementById('an-lang-chip')?.textContent || '').includes(x), 'the chip does not show English', 5000, en);
+    await sleep(800);
+    expect(!sent.length, `the choice made the summary by itself: ${JSON.stringify(sent)}`);
+    const kept = await page.evaluate(() => fetch('/api/meetings/1').then(r => r.json()).then(m => m.analysis_lang));
+    expect(kept === 'en', `the recording's choice: ${kept}`);
+    const btn = () => page.evaluate(() => { const b = document.getElementById('an-regen-btn'); return { text: b.textContent.trim(), lit: b.classList.contains('an-btn-primary') }; });
+    let b = await btn();
+    expect(b.lit && b.text.endsWith('Пересоздать на английском'), `the button after the choice: ${JSON.stringify(b)}`);
+    // the list again: the choice lit, the summary's language marked
+    await page.click('#an-lang-chip');
+    await until(() => !!document.querySelector('#text-menu'), 'the list did not open again');
+    const marked = await page.$$eval('#text-menu button.tm-on', els => els.map(e => e.textContent.trim()));
+    expect(marked.length === 1 && marked[0] === en, `the list after the choice: ${marked.join(' | ')}`);
+    await page.evaluate(() => closeTextMenu());
+    // the button makes it, in the language chosen
+    await page.click('#an-regen-btn');
+    for (let i = 0; i < 50 && !sent.length; i++) await sleep(100);
+    expect(sent.length === 1 && sent[0].lang === 'en' && sent[0].template === 'protocol', `the request: ${JSON.stringify(sent)}`);
+    await until(() => /Пересоздать анализ$/.test((document.getElementById('an-regen-btn')?.textContent || '').trim()), 'the button did not come back after the summary was made', 8000);
+    b = await btn();
+    expect(!b.lit, `the button after the summary: ${JSON.stringify(b)}`);
+  } finally {
+    await page.unroute(route);
+    await page.evaluate(async () => {
+      window.aiAvailable = window.__aiAvailable;
+      await fetch('/api/meetings/1/analysis-lang', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang: '' }) });
+      Object.assign(state.activeMeeting, { analysis_lang: '', summary_lang: 'ru' });
+    });
+  }
 });
 
 // The names in a brief: the speakers of the recordings it cites are buttons; «Это другой человек…» renames the
@@ -3631,6 +3997,251 @@ await step('one place for the search', async () => {
     expect(!bad.length, `the search is not in one place at ${w}px: ${JSON.stringify(Object.fromEntries(list))}`);
   }
   await page.setViewportSize({ width: 1300, height: 860 });
+});
+
+// «Экспорт» of a recording: sections named by what they save; «Текст встречи» chooses what the document holds
+// (the request carries it), the formats of every section are one row of buttons of one size on one grid, the
+// bilingual translation turns off the formats that have no such version; the menu ends above the window's edge
+// and is worked from the keyboard
+await step('export menu', async () => {
+  await page.evaluate(() => { switchAppView('library'); return openMeeting(1); });
+  await until(() => state.activeMeeting && state.activeMeeting.id === 1 && !!document.querySelector('[data-click="toggleExportMenu"]')?.offsetParent, 'the recording did not open');
+  const open = async () => {
+    if (!(await page.isVisible('#export-menu'))) await page.click('[data-click="toggleExportMenu"]');
+    await until(() => !document.getElementById('export-menu').classList.contains('hidden'), 'the export menu did not open');
+  };
+  await open();
+  const heads = await page.evaluate(() => [...document.querySelectorAll('#export-menu .xm-head > span')].map(s => s.textContent));
+  const want = await page.evaluate(() => [t('exportGroupMeeting'), t('exportGroupSubs'), t('exportGroupTr'), t('exportGroupVoice'), t('exportGroupSound'), t('obsTitle')]);
+  expect(JSON.stringify(heads) === JSON.stringify(want), `the sections: ${JSON.stringify(heads)}`);
+  // one grid: the buttons of every row of formats of one size, in the same columns
+  const grid = await page.evaluate(() => [...document.querySelectorAll('#export-menu .xm-fmts')].map(r => [...r.children].map(b => {
+    const q = b.getBoundingClientRect(); return [Math.round(q.left), Math.round(q.width), Math.round(q.height)]; })));
+  const flat = grid.flat();
+  expect(grid.length === 4 && flat.every(b => Math.abs(b[1] - flat[0][1]) <= 1 && Math.abs(b[2] - flat[0][2]) <= 1)
+    && grid.every(row => row.every((b, i) => Math.abs(b[0] - grid[2][i][0]) <= 1)), `the rows of formats: ${JSON.stringify(grid)}`);
+
+  // «Только итоги»: the options of the transcript keep their place, hidden; MD asks for the summary only
+  const optsBefore = await page.evaluate(() => document.querySelector('#export-menu .xm-opts').getBoundingClientRect().height);
+  await page.click('#export-menu [data-xm-key="content:summary"]');
+  const st = await page.evaluate(() => ({ on: document.querySelector('#export-menu [data-xm-key="content:summary"]').getAttribute('aria-checked'),
+    vis: getComputedStyle(document.querySelector('#export-menu .xm-opts')).visibility, h: document.querySelector('#export-menu .xm-opts').getBoundingClientRect().height }));
+  expect(st.on === 'true' && st.vis === 'hidden' && Math.abs(st.h - optsBefore) < 1, `«Только итоги»: ${JSON.stringify(st)} (${optsBefore})`);
+  const asked = [];
+  const seen = r => { if (/\/export\/md\b/.test(r.url())) asked.push(r.url()); };
+  page.on('request', seen);
+  await page.evaluate(() => { window._xmPicker = window.showSaveFilePicker; window.showSaveFilePicker = async () => { throw new DOMException('cancel', 'AbortError'); }; });
+  await page.click('#export-menu .xm-fmt[data-xm-key="doc:md::"]');
+  await until(() => document.getElementById('export-menu').classList.contains('hidden'), 'the menu stayed open after MD');
+  const end = Date.now() + 5000;
+  while (!asked.length && Date.now() < end) await sleep(100);
+  page.off('request', seen);
+  expect(asked.length === 1 && new URL(asked[0]).searchParams.get('content') === 'summary', `the MD export asked: ${JSON.stringify(asked)}`);
+  const md = await page.evaluate(u => fetch(u).then(r => r.text()), asked[0]);
+  expect(md.includes('План согласован') && !md.includes('Расшифровка'), `the summary only: ${md.slice(0, 300)}`);
+  await page.evaluate(() => { window.showSaveFilePicker = window._xmPicker; setExportContent('all'); });
+
+  // «Двуязычный»: MD and TXT of the translation keep their place, turned off, with the reason in the tooltip
+  await open();
+  await page.click('#export-bilingual');
+  const bi = await page.evaluate(() => [...document.querySelectorAll('#export-menu .xm-fmt[data-xm-key^="doc:"][data-xm-key*=":tr:"]')]
+    .map(b => [b.textContent, b.getAttribute('aria-disabled') === 'true', b.hasAttribute('data-click'), b.title === t('exportBilingualOnly')]));
+  expect(JSON.stringify(bi) === JSON.stringify([['DOCX', false, true, false], ['MD', true, false, true], ['TXT', true, false, true], ['SRT', false, true, false], ['VTT', false, true, false]]),
+    `the bilingual translation: ${JSON.stringify(bi)}`);
+  await page.click('#export-bilingual');
+  expect(await page.evaluate(() => [...document.querySelectorAll('#export-menu .xm-fmt[data-xm-key^="doc:"][data-xm-key*=":tr:"]')].every(b => !b.hasAttribute('aria-disabled'))), 'the formats stayed off');
+  await page.keyboard.press('Escape');
+  await until(() => document.getElementById('export-menu').classList.contains('hidden'), 'Esc did not close the menu');
+
+  // the keyboard: Enter opens it on its first control, ↓ ↓ → go to the options, DOCX, MD; Esc gives the focus back
+  await page.focus('[data-click="toggleExportMenu"]');
+  await page.keyboard.press('Enter');
+  await until(() => document.activeElement?.dataset?.xmKey === 'content:all', 'the keyboard did not land in the menu');
+  for (const k of ['ArrowDown', 'ArrowDown', 'ArrowRight']) await page.keyboard.press(k);
+  const at = await page.evaluate(() => [document.activeElement.dataset.xmKey, getComputedStyle(document.activeElement).outlineStyle]);
+  expect(at[0] === 'doc:md::' && at[1] !== 'none', `↓ ↓ → came to ${JSON.stringify(at)}`);
+  await page.keyboard.press('Escape');
+  await until(() => document.getElementById('export-menu').classList.contains('hidden') && document.activeElement?.dataset?.click === 'toggleExportMenu', 'Esc did not give the focus back');
+
+  // a 1100×700 window: the menu ends above the window's edge, nothing covers it, it scrolls inside
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await sleep(300);
+  await open();
+  const fit = await page.evaluate(() => {
+    const m = document.getElementById('export-menu'), r = m.getBoundingClientRect();
+    const under = document.elementFromPoint(r.left + r.width / 2, r.bottom - 6);
+    return { bottom: r.bottom, h: innerHeight, right: r.right, w: innerWidth, top: m.contains(under), scrolls: m.scrollHeight > m.clientHeight };
+  });
+  expect(fit.bottom <= fit.h - 8 && fit.right <= fit.w && fit.top, `the menu at 1100×700: ${JSON.stringify(fit)}`);
+  await page.evaluate(() => hideExportMenu());
+  await page.setViewportSize({ width: 1300, height: 860 });
+});
+
+// The player docked under the other sections (reported by the user: a recording played on after another section was
+// opened, and nothing showed what was playing or where; then asked for the player itself, not a small copy). The same
+// #player-footer element moves into #player-dock with its sizes kept, the section above gets shorter, play / pause
+// works there, the title leads back (the bar back in its place), ✕ stops it; another recording opened takes the media
+// and the dock goes; the playing recording deleted from the docked player stops and the dock goes
+await step('player docked away from the recording', async () => {
+  const docked = () => page.evaluate(() => { const d = document.getElementById('player-dock'); return !d.classList.contains('hidden') && d.contains(document.getElementById('player-footer')); });
+  const paused = () => page.evaluate(() => document.getElementById('media-player').paused);
+  const sizes = () => page.evaluate(() => ['play-pause-btn', 'speed-cycle-btn', 'rp-delete-btn', 'rp-min-btn', 'player-current-time'].map(id => {
+    const r = document.getElementById(id).getBoundingClientRect(); return `${id}:${Math.round(r.width)}x${Math.round(r.height)}`; }).join(' '));
+  await page.evaluate(() => switchAppView('library'));
+  await page.evaluate(() => openMeeting(1));
+  await until(() => state.activeMeeting && state.activeMeeting.id === 1 && document.getElementById('media-player').readyState >= 1, 'the recording did not load', 8000);
+  await page.evaluate(() => switchWorkspaceTab('transcript'));
+  const before = await sizes();
+  // nothing played yet: no dock
+  await page.evaluate(() => switchAppView('tasks'));
+  await sleep(200);
+  expect(!(await docked()), 'the player is docked before anything played');
+  await page.evaluate(() => switchAppView('library'));
+  await page.click('#play-pause-btn');
+  await until(() => !document.getElementById('media-player').paused, 'the recording does not play');
+  expect(!(await docked()), 'the player is docked in the recording\'s own view');
+  await page.evaluate(() => { window.__footer = document.getElementById('player-footer'); });
+  await page.evaluate(() => switchAppView('tasks'));
+  await until(() => { const d = document.getElementById('player-dock'); return !d.classList.contains('hidden') && d.contains(window.__footer) && document.getElementById('player-footer') === window.__footer; }, 'the same player is not docked in «Задачи»');
+  expect(await sizes() === before, `the controls changed their size in the dock: ${await sizes()} / ${before}`);
+  const title = await page.evaluate(() => state.activeMeeting.title);
+  expect((await page.textContent('#player-dock-title')).trim() === title, `the dock's title is not the recording's: ${await page.textContent('#player-dock-title')}`);
+  const box = await page.evaluate(() => { const v = document.getElementById('tasks-view').getBoundingClientRect(), d = document.getElementById('player-dock').getBoundingClientRect(),
+    s = document.getElementById('app-statusbar').getBoundingClientRect(), main = document.getElementById('player-dock').parentElement.getBoundingClientRect();
+    return { over: v.bottom > d.top + 0.5, gap: Math.round(s.top - d.bottom), width: Math.round(main.width - d.width) }; });
+  expect(!box.over && box.gap === 0 && box.width === 0, `the dock covers the section or is not above the status bar across the main area: ${JSON.stringify(box)}`);
+  await page.click('#player-dock #play-pause-btn');
+  await until(() => document.getElementById('media-player').paused, 'play / pause in the dock did not pause');
+  expect(await docked(), 'the dock went away on a pause');
+  await page.click('#player-dock #play-pause-btn');
+  await until(() => !document.getElementById('media-player').paused, 'play / pause in the dock did not play again');
+  const at = await page.evaluate(() => document.getElementById('media-player').currentTime);
+  await page.click('#player-dock-title');
+  await until(() => state.appView === 'library' && document.getElementById('player-dock').classList.contains('hidden')
+    && document.getElementById('workspace-content').contains(window.__footer), 'the title did not lead back with the player in its place');
+  expect(await page.evaluate(() => document.getElementById('media-player').currentTime) >= at && !(await paused()), 'the playback was lost on the way back');
+  expect(await sizes() === before, `the controls changed their size back in place: ${await sizes()} / ${before}`);
+  // the studio shows it docked too; the theatre is not entered by any of it
+  await page.evaluate(() => switchAppView('studio'));
+  await until(() => !document.getElementById('player-dock').classList.contains('hidden'), 'no docked player in the studio');
+  expect(await page.evaluate(() => !document.getElementById('studio-view').classList.contains('hidden') && !state.theatre), 'the studio is not shown, or the theatre opened');
+  await page.click('#player-dock .pd-x');
+  await until(() => document.getElementById('media-player').paused && document.getElementById('player-dock').classList.contains('hidden')
+    && document.getElementById('workspace-content').contains(window.__footer), '✕ did not stop and put the player back');
+  await page.evaluate(() => switchAppView('tasks'));
+  await sleep(200);
+  expect(!(await docked()), 'the dock came back after ✕');
+  // another recording opened while one plays: the media is the new one's, the dock does not stay with the old one
+  await page.evaluate(() => switchAppView('library'));
+  await page.click('#play-pause-btn');
+  await until(() => !document.getElementById('media-player').paused, 'the recording does not play again');
+  await page.evaluate(() => switchAppView('tasks'));
+  await until(() => !document.getElementById('player-dock').classList.contains('hidden'), 'no dock the second time');
+  await page.evaluate(() => openMeeting(2));
+  await until(() => state.activeMeeting && state.activeMeeting.id === 2 && document.getElementById('media-player').readyState >= 1, 'the second recording did not load', 8000);
+  await page.evaluate(() => switchAppView('tasks'));
+  await sleep(200);
+  expect(!(await docked()), 'the dock stayed with the recording that is no longer loaded');
+  // the playing recording deleted from the docked player: the sound stops and the dock goes
+  await page.evaluate(() => switchAppView('library'));
+  await page.click('#play-pause-btn');
+  await until(() => !document.getElementById('media-player').paused, 'the second recording does not play');
+  await page.evaluate(() => switchAppView('home'));
+  await until(() => !document.getElementById('player-dock').classList.contains('hidden'), 'no dock in «Сегодня»');
+  await page.evaluate(() => { window.__ask = window.confirmDeleteDialog; window.confirmDeleteDialog = async () => ({}); });
+  try {
+    await page.click('#player-dock #rp-delete-btn');
+    await until(() => !state.meetings.some(m => m.id === 2), 'the recording was not deleted', 8000);
+    await until(() => document.getElementById('player-dock').classList.contains('hidden') && document.getElementById('media-player').paused
+      && document.getElementById('workspace-content').contains(window.__footer), 'the deleted recording plays on or stays docked');
+  } finally { await page.evaluate(() => { window.confirmDeleteDialog = window.__ask; }); }
+  await page.evaluate(() => switchAppView('library'));
+});
+
+// «Кто был на встрече» (asked by the user: the speakers could not be renamed while the recording was recognized):
+// while it is recognized the speakers' tab keeps a list of names (a rename tried in the text leads there), saved
+// on the server; after it the voices left unnamed get a name of the list with one click each («Сопоставить голоса»)
+await step('names listed while recognized, voices matched after', async () => {
+  const id = 1;
+  const put = names => page.evaluate(([mid, list]) => fetch(`/api/meetings/${mid}/attendees`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names: list }) }).then(r => r.json()), [id, names]);
+  await put([]);
+  const real = await page.evaluate(mid => fetch(`/api/meetings/${mid}`).then(r => r.json()), id);
+  const keys = ['SPEAKER_00', 'SPEAKER_01', 'SPEAKER_02'];
+  let busy = true;
+  const named = {};
+  const patched = [];
+  const fake = () => busy
+    ? { ...real, status: 'transcribing', progress: 40, transcribing: true, speakers: { SPEAKER_00: { ...real.speakers.SPEAKER_00, name: 'Участник 1' } },
+        segments: real.segments.map(s => ({ ...s, speaker: 'SPEAKER_00' })) }
+    : { ...real, status: 'completed', transcribing: false,
+        speakers: Object.fromEntries(keys.map((k, i) => [k, { ...real.speakers[k], name: named[k] || `Участник ${i + 1}` }])) };
+  const handler = r => {
+    if (r.request().method() === 'PATCH') {
+      const body = r.request().postDataJSON();
+      patched.push([body.speaker_id, body.name]);
+      named[body.speaker_id] = body.name;
+    }
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fake()) });
+  };
+  const url = new RegExp(`/api/meetings/${id}(/speakers)?$`);
+  await page.route(url, handler);
+  try {
+    await page.evaluate(mid => { switchAppView('library'); openRecordTab('transcript'); return selectMeeting(mid); }, id);
+    await until(() => state.activeMeeting && state.activeMeeting.transcribing === true, 'the recording did not read as recognized');
+    // a rename tried in the text: no request, the list of names instead
+    await page.evaluate(() => renameSpeakerPrompt('SPEAKER_00'));
+    await until(() => state.activeWorkspaceTab === 'speakers' && document.activeElement && document.activeElement.id === 'sp-att-input',
+      'a rename while recognized did not lead to the list of names');
+    expect(!patched.length, `a rename was sent while recognized: ${JSON.stringify(patched)}`);
+    expect(await page.evaluate(() => document.getElementById('speakers-list').classList.contains('hidden')), 'the cards of «Участник 1» are shown while recognized');
+    await page.fill('#sp-att-input', 'Вера Лосева');
+    await page.press('#sp-att-input', 'Enter');
+    await page.fill('#sp-att-input', 'Глеб Орлов, Дана Ким');
+    await page.click('#sp-attendees .sp-att-add .an-btn');
+    await until(() => document.querySelectorAll('#sp-att-chips .sp-att-chip').length === 3, 'the names did not appear as chips');
+    // a refresh of the recording (its progress) keeps what is being typed
+    await page.fill('#sp-att-input', 'Ник');
+    await page.evaluate(() => renderSpeakersPanel());
+    expect(await page.inputValue('#sp-att-input') === 'Ник', 'a refresh took what was typed');
+    await page.fill('#sp-att-input', '');
+    await until(mid => fetch(`/api/meetings/${mid}/people`).then(r => r.json()).then(d => d.attendees.join() === 'Вера Лосева,Глеб Орлов,Дана Ким'),
+      'the list was not saved on the server', 5000, id);
+    // the recognition ends: three voices without a name, the names of the list one click away
+    busy = false;
+    await page.evaluate(mid => selectMeeting(mid, false), id);
+    await until(() => document.querySelectorAll('#sp-attendees .sp-match-row').length === 3, 'no «Сопоставить голоса» for three voices');
+    // «Расшифровка» says so in one line; «Сопоставить» leads to the matching
+    await page.evaluate(() => openRecordTab('transcript'));
+    await until(() => !document.getElementById('tx-voices-hint').classList.contains('hidden'), 'no line about the voices on «Расшифровка»');
+    const line = (await page.textContent('#tx-voices-text')).trim();
+    expect(line === '3 голоса без имени', `the line: ${line}`);
+    await page.click('#tx-voices-match');
+    await until(() => state.activeWorkspaceTab === 'speakers' && document.querySelectorAll('#sp-attendees .sp-match-row').length === 3
+      && document.getElementById('sp-attendees').getBoundingClientRect().top < innerHeight, '«Сопоставить» did not open «Сопоставить голоса»');
+    const boxes = await page.evaluate(() => [...document.querySelectorAll('#sp-attendees .sp-match-row')].map(row => {
+      const x = sel => Math.round(row.querySelector(sel).getBoundingClientRect().left);
+      return { play: x('.sp-match-play'), chips: x('.sp-guests'), names: row.querySelectorAll('.sp-guests .sp-chip:not(.sp-chip-other)').length };
+    }));
+    expect(boxes.every(b => b.play === boxes[0].play && b.chips === boxes[0].chips && b.names === 3), `the rows are not aligned: ${JSON.stringify(boxes)}`);
+    for (const [k, name] of [['SPEAKER_00', 'Вера Лосева'], ['SPEAKER_01', 'Глеб Орлов']]) {
+      await page.click(`#sp-attendees .sp-match-row[data-spk="${k}"] .sp-chip:text-is("${name}")`);
+      await until(([key, n]) => !document.querySelector(`#sp-attendees .sp-match-row[data-spk="${key}"]`)
+        && ![...document.querySelectorAll('#sp-attendees .sp-chip')].some(c => c.textContent === n), `${name} is still offered`, 5000, [k, name]);
+    }
+    // two names for two voices are not guessed: the last one is still asked
+    expect(await page.evaluate(() => document.querySelectorAll('#sp-attendees .sp-match-row').length === 1), 'the last voice was not asked');
+    await page.click('#sp-attendees .sp-match-row[data-spk="SPEAKER_02"] .sp-chip:text-is("Дана Ким")');
+    await until(() => document.getElementById('sp-attendees').classList.contains('hidden'), '«Сопоставить голоса» stayed with every voice named');
+    expect(await page.evaluate(() => document.getElementById('tx-voices-hint').classList.contains('hidden')), 'the line about the voices stayed with every voice named');
+    expect(JSON.stringify(patched) === JSON.stringify([['SPEAKER_00', 'Вера Лосева'], ['SPEAKER_01', 'Глеб Орлов'], ['SPEAKER_02', 'Дана Ким']]),
+      `the renames sent: ${JSON.stringify(patched)}`);
+  } finally {
+    await page.unroute(url, handler);
+    await put([]);
+    await page.evaluate(mid => { document.querySelectorAll('#toast > *').forEach(x => x.remove()); return selectMeeting(mid, false); }, id).catch(() => {});
+    await page.evaluate(() => openRecordTab('transcript')).catch(() => {});
+  }
 });
 
 await browser.close();

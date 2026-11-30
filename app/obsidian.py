@@ -25,10 +25,10 @@ _lock = threading.Lock()
 _gen_lock = threading.Lock()  # the overview and tasks of a note made by the model, one recording at a time
 
 _LABELS = {
-    "ru": {"summary": "Резюме", "overview": "Обзор", "tasks": "Задачи", "chapters": "Главы", "transcript": "Расшифровка",
+    "ru": {"summary": "Кратко", "overview": "Итоги", "tasks": "Задачи", "chapters": "Главы", "transcript": "Расшифровка",
            "participants": "Участники", "untitled": "Запись", "notes": "Заметки со встречи", "promises": "Задачи по людям",
            "contents": "Содержание", "people": "Участники"},
-    "en": {"summary": "Summary", "overview": "Overview", "tasks": "Tasks", "chapters": "Chapters", "transcript": "Transcript",
+    "en": {"summary": "In short", "overview": "Summary", "tasks": "Tasks", "chapters": "Chapters", "transcript": "Transcript",
            "participants": "Participants", "untitled": "Recording", "notes": "Notes from the meeting", "promises": "Tasks by person",
            "contents": "Contents", "people": "Participants"},
 }
@@ -42,6 +42,29 @@ _MORE = {
            "custom": "Answer", "mfu": "What matters"},
 }
 _SHOWN_ELSEWHERE = {"tldr", "protocol", "tasks", "chapters", "error"}
+
+# What the note holds (asked by the user: «настроить, что будет выгружаться в md»): one switch per part, each on
+# by default; Settings → «Экспорт» → «Содержимое заметки». The same for the automatic note and «Экспорт → MD
+# (Obsidian)»
+PARTS = (
+    "obsidian_props", "obsidian_participants_line", "obsidian_contents",  # «Свойства»
+    "obsidian_summary", "obsidian_decisions", "obsidian_tasks", "obsidian_tasks_checklist", "obsidian_promises",
+    "obsidian_chapters", "obsidian_since_last", "obsidian_followup", "obsidian_synopsis", "obsidian_templates",
+    "obsidian_answers", "obsidian_stats",  # «Итоги»
+    "obsidian_notes", "obsidian_transcript", "obsidian_transcript_times", "obsidian_transcript_speakers",  # «Текст»
+)
+# The parts the former single switch «Остальной анализ» (obsidian_more) held; app/database.py turns them off once
+# where it was off
+FORMER_MORE = ("obsidian_decisions", "obsidian_since_last", "obsidian_followup", "obsidian_synopsis",
+               "obsidian_templates", "obsidian_answers")
+
+
+def _part_of(key: str) -> str:
+    """The switch of a section of the analysis besides the overview, tasks and chapters."""
+    if key.startswith("tpl:"):
+        return "obsidian_templates"
+    return {"decisions": "obsidian_decisions", "since_last": "obsidian_since_last", "followup": "obsidian_followup",
+            "notes": "obsidian_synopsis"}.get(key, "obsidian_answers")  # the answers, and anything else there is
 
 # The name of each section's marks (asked by the user: «read only the tasks», an agent finds them by this name,
 # listed in the note's properties); the same in every language, never translated
@@ -172,6 +195,12 @@ def feature_names(m: Dict[str, Any]) -> List[str]:
     return [by_id[i] for i in ids if by_id.get(i)]
 
 
+def note_template(settings: Dict[str, Any]) -> str:
+    """The name of a note: its own template, or empty — «Как у файлов записей», the template of the recordings'
+    files and exports (file_name_template, app/naming.py)."""
+    return (settings.get("obsidian_filename") or "").strip() or (settings.get("file_name_template") or "").strip()
+
+
 def note_filename(m: Dict[str, Any], template: str = "") -> str:
     dt = meeting_datetime(m)
     template = (template or "{date} {title}").strip() or "{date} {title}"
@@ -232,6 +261,7 @@ def build_note(m: Dict[str, Any], settings: Optional[Dict[str, str]] = None) -> 
     names = [s.get("name") or k for k, s in speakers.items()]
     features = feature_names(m)
 
+    with_props = _on(settings, "obsidian_props")
     props = [
         "---",
         f"title: {_yaml_str(m.get('title') or L['untitled'])}",
@@ -250,10 +280,9 @@ def build_note(m: Dict[str, Any], settings: Optional[Dict[str, str]] = None) -> 
         f"verbaliox_id: {int(m.get('id') or 0)}",
         "---",
         "",
-        f"# {m.get('title') or L['untitled']}",
-        "",
-    ]
-    if names:
+    ] if with_props else [f"<!-- verbaliox_id: {int(m.get('id') or 0)} -->", ""]  # without properties: still its note
+    props += [f"# {m.get('title') or L['untitled']}", ""]
+    if names and _on(settings, "obsidian_participants_line"):
         props += [f"**{L['participants']}:** " + ", ".join(names), ""]
     body: List[str] = []
     headings: List[str] = []
@@ -305,7 +334,7 @@ def build_note(m: Dict[str, Any], settings: Optional[Dict[str, str]] = None) -> 
             out.append(line)
         return "\n".join(out)
 
-    if (m.get("user_notes") or "").strip():
+    if (m.get("user_notes") or "").strip() and _on(settings, "obsidian_notes"):
         add(body, "meeting_notes", L["notes"], m["user_notes"].strip(), "")
     if _on(settings, "obsidian_summary"):
         if summaries.get("tldr"):
@@ -318,10 +347,11 @@ def build_note(m: Dict[str, Any], settings: Optional[Dict[str, str]] = None) -> 
         promised = commitments.for_meetings([int(m["id"])]) if m.get("id") else []
     except Exception:
         promised = []
-    if promised:
+    if promised and _on(settings, "obsidian_promises"):
         add(body, "tasks_by_person", L["promises"], commitments.export_text(promised, "md").strip(), "")
     if _on(settings, "obsidian_tasks") and summaries.get("tasks"):
-        add(body, "tasks", L["tasks"], _tasks_as_checklist(_demote(summaries["tasks"])), "")
+        tasks = _demote(summaries["tasks"])
+        add(body, "tasks", L["tasks"], _tasks_as_checklist(tasks) if _on(settings, "obsidian_tasks_checklist") else tasks, "")
     if _on(settings, "obsidian_chapters") and summaries.get("chapters"):
         add(body, "chapters", L["chapters"], moments(_demote(summaries["chapters"]), bare=True), "")
     if _on(settings, "obsidian_stats") and segments:
@@ -331,19 +361,21 @@ def build_note(m: Dict[str, Any], settings: Optional[Dict[str, str]] = None) -> 
         stats = _talk_stats(m, lang, at)
         if stats:
             add(body, "participants", L["people"], *stats)
-    if _on(settings, "obsidian_more"):  # the decisions, the letter, the notes, the user's templates, the answers
-        for key, heading, md in _more_sections(summaries, lang):
+    for key, heading, md in _more_sections(summaries, lang):  # the decisions, the letter, the templates, the answers
+        if _on(settings, _part_of(key)):
             add(body, section_id(key), heading, moments(_demote(md)), "")
     if body:
         body = [ANALYSIS_START, "", *body, ANALYSIS_END, ""]
     if with_text:
         lines: List[str] = []
+        with_names, with_times = _on(settings, "obsidian_transcript_speakers"), _on(settings, "obsidian_transcript_times")
         for i, seg in enumerate(segments):
             spk = speakers.get(seg.get("speaker") or "", {}).get("name") or seg.get("speaker") or ""
             mark = f" ^{anchors[i]}" if i in anchors else ""  # a block id: a chapter's link lands on this line
-            lines += [f"**{spk}** `{format_timestamp(seg.get('start') or 0.0)}` {(seg.get('text') or '').strip()}{mark}", ""]
+            head = (f"**{spk}** " if with_names and spk else "") + (f"`{format_timestamp(seg.get('start') or 0.0)}` " if with_times else "")
+            lines += [f"{head}{(seg.get('text') or '').strip()}{mark}", ""]
         add(body, "transcript", L["transcript"], *lines)
-    if sections:
+    if sections and with_props:
         # the list of the marks for a program or an agent (asked by the user: «read only the tasks»): each
         # section is between <!-- verbaliox:<id>:start --> and <!-- verbaliox:<id>:end -->; the comments
         # themselves are not written here, so splitting the note on a mark finds it once
@@ -354,7 +386,7 @@ def build_note(m: Dict[str, Any], settings: Optional[Dict[str, str]] = None) -> 
             "sections:",
             *[f"  - {_yaml_str(f'{sid}: {title}')}" for sid, title in sections],
         ]
-    if len(headings) > 1:  # the note's contents: a click goes to the section (the transcript included)
+    if len(headings) > 1 and _on(settings, "obsidian_contents"):  # the note's contents: a click goes to the section (the transcript included)
         props += [f"**{L['contents']}:** " + " · ".join(f"[[#{h}]]" for h in headings), ""]
     return "\n".join(props + body).rstrip() + "\n"
 
@@ -510,7 +542,7 @@ def follow_now(meeting_id: int) -> Optional[Path]:
         old = Path(m.get("obsidian_path") or "")
         if not old.name or not old.is_file():
             return None
-        target = note_folder(m, settings, root) / note_filename(m, settings.get("obsidian_filename") or "")
+        target = note_folder(m, settings, root) / note_filename(m, note_template(settings))
         if old.resolve() != target.resolve():
             if target.exists() and not _is_ours(target, meeting_id):
                 target = _unique(target)
@@ -554,6 +586,7 @@ def _prepare(meeting_id: int, generate: bool, settings: Dict[str, str]) -> Dict[
         if summaries.get(key):
             continue
         try:
+            from app.analysis_lang import resolve as analysis_lang
             from app.grounding import maybe_ground
             from app.features import note_for as features_note_for
             from app.people import meeting_roster
@@ -561,7 +594,7 @@ def _prepare(meeting_id: int, generate: bool, settings: Dict[str, str]) -> Dict[
 
             summaries[key] = maybe_ground(generate_meeting_summary(
                 segments=m["segments"], speakers=m.get("speakers") or {}, template_key=key,
-                answer_lang=m.get("language") or "ru",
+                answer_lang=analysis_lang(m, settings),
                 user_notes=m.get("user_notes") or "", mfu=m.get("mfu") or "", features_note=features_note_for(m),
                 context_note=meeting_context_note({**m, "summaries": summaries}, key),
                 participants=meeting_roster(m),
@@ -601,7 +634,7 @@ def export_meeting(meeting_id: int, generate: bool = False, in_job: bool = False
             raise ValueError("Запись ещё не расшифрована")
         folder = note_folder(m, settings, folder)
         folder.mkdir(parents=True, exist_ok=True)
-        target = folder / note_filename(m, settings.get("obsidian_filename") or "")
+        target = folder / note_filename(m, note_template(settings))
         old = Path(m.get("obsidian_path") or "")
         moving = bool(old.name) and old.is_file() and old.resolve() != target.resolve()
         if target.exists() and not (old.name and old.resolve() == target.resolve()) and not _is_ours(target, meeting_id):
@@ -706,7 +739,9 @@ def _is_ours(path: Path, meeting_id: int) -> bool:
     except OSError:
         return False
     # verbascribe_id: a note written while the program had its former name
-    return re.search(rf"^verba(?:liox|scribe)_id:\s*{int(meeting_id)}\s*$", head, re.MULTILINE) is not None
+    # <!-- verbaliox_id: … -->: a note written without its properties
+    return re.search(rf"^(?:verba(?:liox|scribe)_id:\s*{int(meeting_id)}|<!-- verbaliox_id: {int(meeting_id)} -->)\s*$",
+                     head, re.MULTILINE) is not None
 
 
 def _unique(path: Path) -> Path:

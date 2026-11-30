@@ -1180,7 +1180,7 @@ def _complete_runner(meeting_id: int) -> str:
     """«Реэкспорт» with «Дополнить» (asked by the user): what the note shows and the analysis lacks is made
     (the overview with the tasks and the chapters, or the chapters alone, the tasks section), then the note
     is written. Waits for the end of a meeting as the automatic analysis does."""
-    from app import cancel_scope, meeting_guard, obsidian
+    from app import analysis_lang, cancel_scope, meeting_guard, obsidian
     from app.database import get_all_settings
 
     if meeting_guard.busy():
@@ -1200,7 +1200,7 @@ def _complete_runner(meeting_id: int) -> str:
             try:
                 update_meeting_progress(meeting_id, stage_text="Темы разговора для таймлайна...")
                 chapters = generate_meeting_summary(segments=segments, speakers=speakers, template_key="chapters",
-                                                    answer_lang=lang)
+                                                    answer_lang=analysis_lang.resolve(m, settings))
                 merge_summaries(meeting_id, {"chapters": chapters})
             except Exception as e:
                 if not meeting_guard.interrupted(meeting_id) and not _cancel_wanted(meeting_id):
@@ -1715,6 +1715,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
     summaries: Dict[str, Any] = {}
     from app import llm
 
+    from app.analysis_lang import for_meeting as analysis_lang_for
     from app.features import note_for as features_note_for
     from app.meeting_context import note_for_summary as meeting_context_note
 
@@ -1724,7 +1725,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
             meeting_id,
             status="summarizing",
             progress=90,
-            stage_text="Формирование обзора записи (Ollama)...",
+            stage_text="Подготовка итогов записи (Ollama)...",
         )
         try:
             where = "Ollama"
@@ -1745,7 +1746,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
                 # those lists word for word)
                 try:
                     summary_md = analysis_chain.run(
-                        meeting_id, None, detected_lang, find_tasks=auto_tasks,
+                        meeting_id, None, analysis_lang_for(meeting_id, detected_lang, settings), find_tasks=auto_tasks,
                         stage=lambda text: update_meeting_progress(meeting_id, stage_text=text),
                         part_notes=part_notes,
                     )
@@ -1767,10 +1768,10 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
                         commitments.extract(meeting_id)
                     except Exception as c_err:
                         print(f"[commitments] meeting {meeting_id}: {c_err}", flush=True)
-                    update_meeting_progress(meeting_id, stage_text=f"Формирование обзора записи ({where})...")
+                    update_meeting_progress(meeting_id, stage_text=f"Подготовка итогов записи ({where})...")
                 summary_md = generate_meeting_summary(
                     progress=lambda done, total: update_meeting_progress(
-                        meeting_id, stage_text=f"Формирование обзора записи ({where}): часть {done} из {total}..."),
+                        meeting_id, stage_text=f"Подготовка итогов записи ({where}): часть {done} из {total}..."),
                     segments=merged_segments,
                     speakers=speakers_meta,
                     template_key="protocol",
@@ -1778,7 +1779,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
                     mfu=(get_meeting(meeting_id) or {}).get("mfu") or "",
                     features_note=features_note_for(get_meeting(meeting_id) or {}),
                     context_note=meeting_context_note(get_meeting(meeting_id) or {}, "protocol"),
-                    answer_lang=detected_lang,
+                    answer_lang=analysis_lang_for(meeting_id, detected_lang, settings),
                     part_notes=part_notes,
                     participants=roster,
                 )
@@ -1799,7 +1800,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
                     update_meeting_progress(meeting_id, stage_text="Темы разговора для таймлайна...")
                     chapters_md = generate_meeting_summary(
                         segments=merged_segments, speakers=speakers_meta, template_key="chapters",
-                        answer_lang=detected_lang, part_notes=part_notes,
+                        answer_lang=analysis_lang_for(meeting_id, detected_lang, settings), part_notes=part_notes,
                         participants=roster)
                     summaries["chapters"] = chapters_md
                     merge_summaries(meeting_id, {"chapters": chapters_md})
@@ -1826,6 +1827,7 @@ def _after_transcription(
     first=False: run again after the analysis that waited, the steps without the model already done."""
     from app import obsidian
     from app.database import update_meeting_fields
+    from app.analysis_lang import for_meeting as analysis_lang_for
     from app.ollama_client import generate_meeting_title, is_generic_title
 
     notes: List[str] = []
@@ -1842,7 +1844,7 @@ def _after_transcription(
         if llm.available(settings):
             update_meeting_progress(meeting_id, progress=94, stage_text="Название записи по содержанию...")
             try:
-                title = generate_meeting_title(segments, speakers, answer_lang=lang)
+                title = generate_meeting_title(segments, speakers, answer_lang=analysis_lang_for(meeting_id, lang, settings))
                 if title:
                     update_meeting_fields(meeting_id, title=title, title_is_default=0)
                     from app.naming import rename_recording_file
@@ -2629,7 +2631,7 @@ def _process_meeting_job(meeting_id: int) -> None:
                 deferred = bool(settings.get("auto_title", "true").lower() == "true" or obsidian_generates(settings))
                 if deferred:
                     meeting_guard.defer(meeting_id)
-        notes = ["обзор и название пропущены (отмена)"] if skipped else \
+        notes = ["итоги и название пропущены (отмена)"] if skipped else \
             _after_transcription(meeting_id, merged_segments, speakers_meta, detected_lang, settings, with_llm=not deferred)
         if deferred:
             notes = ["анализ — после окончания встречи", *notes]

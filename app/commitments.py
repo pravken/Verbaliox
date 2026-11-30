@@ -496,10 +496,13 @@ def extract(meeting_id: int, model_name: Optional[str] = None, hints: Optional[s
     if not m or not m.get("segments"):
         raise ValueError("Нет текста записи")
     llm = target(model_name)
+    from app.analysis_lang import resolve as analysis_lang
     from app.ollama_client import speakers_in_language
 
+    # the tasks are written in the language of the recording's analysis: the protocol lists them word for word
+    answer_lang = analysis_lang(m)
     # «Speaker 2» in an English meeting, as its overview calls them (tasks said «Участник 2»: an audit)
-    lines = build_transcript_lines(m["segments"], speakers_in_language(m.get("speakers") or {}, m.get("language")))
+    lines = build_transcript_lines(m["segments"], speakers_in_language(m.get("speakers") or {}, answer_lang))
     found: List[Dict[str, Any]] = []
     # Part by part, so the end of a long meeting is read too (it was cut to what fits the model before);
     # the parts overlap by a few lines, so a promise on a border is seen whole
@@ -533,7 +536,7 @@ def extract(meeting_id: int, model_name: Optional[str] = None, hints: Optional[s
         # added the protocol's points that are not tasks — precision 0.70 against 0.81, the same recall
         # (bench-report/analysis-chain.md, «Перемер задач»). The protocol takes the tasks instead.
         head += (hints + "\n\n") if hints else ""
-        head += language_note(m.get("language"))
+        head += language_note(answer_lang)
     except Exception as e:
         print(f"[commitments] no glossary: {e}", flush=True)
     system = _SYSTEM + _dismissed_examples()

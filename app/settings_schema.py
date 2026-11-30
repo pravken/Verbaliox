@@ -21,7 +21,10 @@ BOOLS = {
     "keep_model_loaded", "onnx_gpu", "onnx_gpu_vad", "voice_profiles", "update_check", "quiet_mode",
     "call_auto_record", "semantic_search", "auto_title", "obsidian_auto", "summary_grounding", "analysis_chain", "auto_commitments", "auto_chapters", "dictionary_fuzzy", "asr_ensemble", "rec_echo_cancel", "teams_captions", "rec_sounds", "meeting_follow", "import_copy", "rec_voice_filter",
     "delete_media_after", "update_auto", "update_beta", "obsidian_summary", "obsidian_tasks", "obsidian_chapters",
-    "obsidian_transcript", "obsidian_generate", "obsidian_feature_folders", "obsidian_more", "obsidian_stats", "watch_folder_recursive",
+    "obsidian_transcript", "obsidian_generate", "obsidian_feature_folders", "obsidian_stats",
+    "obsidian_props", "obsidian_participants_line", "obsidian_contents", "obsidian_decisions", "obsidian_tasks_checklist",
+    "obsidian_promises", "obsidian_since_last", "obsidian_followup", "obsidian_synopsis", "obsidian_templates",
+    "obsidian_answers", "obsidian_notes", "obsidian_transcript_times", "obsidian_transcript_speakers", "watch_folder_recursive",
     "dub_keep_original_track", "dub_denoise", "dub_room_tone", "dub_keep_workdir", "dictation_save",
     "start_with_windows", "close_to_tray", "ask_import_params", "proc_denoise", "proc_loudnorm", "proc_leveling",
     "meet_auto_all", "meet_ask_inperson", "meet_notify", "worktime_track", "apps_track", "work_day_fit", "device_auto",
@@ -32,7 +35,7 @@ INTS = {"num_speakers": (0, 20), "idle_unload_minutes": (0, 24 * 60), "media_ret
         "queue_cpu_max": (5, 95), "queue_gpu_max": (5, 95)}
 FLOATS = {"dub_voice_cfg": (1.0, 3.0), "work_remind_hours": (0.0, 16.0)}  # VoxCPM2 guidance (cfg_value)
 CHOICES = {"date_folders": {"off", "day", "month", "year_month"},
-           "record_source_mode": {"mic", "system", "both"}, "ui_scale": {"75", "90", "100", "115", "130", "150"},
+           "ui_scale": {"75", "90", "100", "115", "130", "150"},
            # the accent colour (static/js/core.js THEME_ACCENTS)
            "ui_accent": {"steel", "lavender", "slate", "turquoise", "emerald", "sage", "ochre", "cherry"},
            # the memory left to the system (app/mem_reserve.py)
@@ -163,6 +166,12 @@ def clean(key: str, value: Any) -> str:
         from app.translation import TEXT_LANGUAGES
 
         if text_s and text_s != "auto" and text_s not in TEXT_LANGUAGES:
+            raise ValueError(f"{key}: недопустимое значение")
+        return text_s
+    if key == "analysis_lang":  # «Как в записи» or a language the prompts name (app/analysis_lang.py)
+        from app.analysis_lang import AUTO, supported
+
+        if text_s != AUTO and text_s not in supported():
             raise ValueError(f"{key}: недопустимое значение")
         return text_s
     if key == "dictation_translate_to":
@@ -297,6 +306,41 @@ def check_together(values: Dict[str, str], stored: Dict[str, str]) -> None:
         end = values.get("queue_to", stored.get("queue_to") or "08:00")
         if start == end:
             raise ValueError("Начало и конец расписания совпадают: укажите разное время")
+
+
+# «Хранить звук записей» (Settings → Библиотека): one choice held in two settings — delete_media_after (the
+# sound deleted once transcribed, app/transcriber.py) and media_retention_days (deleted after N days,
+# app/main._retention_loop). The first made the second do nothing, while both stayed switchable.
+AUDIO_KEEP = ("0", "transcribed", "7", "30", "90", "365")
+
+
+def audio_keep_choice(settings: Dict[str, str]) -> str:
+    """The choice the settings hold: "transcribed" (until transcribed), else the days ("0": always). Days not
+    in the list are taken up to the next one (the sound is never deleted sooner than before); more than a year: always."""
+    if (settings.get("delete_media_after") or "false").lower() == "true":
+        return "transcribed"
+    days = as_int(settings.get("media_retention_days"), 0)
+    if days <= 0:
+        return "0"
+    return next((c for c in AUDIO_KEEP[2:] if int(c) >= days), "0")
+
+
+def audio_keep_settings(choice: str) -> Dict[str, str]:
+    """The two settings of a choice of «Хранить звук записей»."""
+    if choice == "transcribed":
+        return {"delete_media_after": "true", "media_retention_days": "0"}
+    if choice not in AUDIO_KEEP:
+        raise ValueError("Неверный срок хранения звука")
+    return {"delete_media_after": "false", "media_retention_days": choice}
+
+
+def one_audio_decision(values: Dict[str, str]) -> None:
+    """A save that sets one of the two settings sets the other to match (an older page sends them apart):
+    deleting once transcribed keeps no days; days chosen turn off deleting once transcribed."""
+    if values.get("delete_media_after") == "true":
+        values["media_retention_days"] = "0"
+    elif as_int(values.get("media_retention_days"), 0) > 0:
+        values["delete_media_after"] = "false"
 
 
 def is_speech_model(name: str) -> bool:

@@ -102,6 +102,22 @@ function tdMeetings(events, recordings) {
   return ms;
 }
 
+// The minutes spent in meetings today so far, as «Обзор» counts them (asked by the user: a counter right on «Сегодня»):
+// the calendar's meetings and the day's recordings (calls not in the calendar too), overlaps once, only the time gone by
+function tdMeetingMinutesToday() {
+  const now = Date.now(), today = calKey(new Date(now)), spans = [];
+  for (const e of home.events || []) {
+    if (e.all_day || hmIsIgnored(e)) continue;
+    const a = new Date(e.s || e.start).getTime(), b = new Date(e.e || e.end || e.start).getTime();
+    if (b > a && b - a < DB_BLOCK_MS && calKey(new Date(a)) === today) spans.push([a, b]);
+  }
+  for (const m of state.meetings || []) {
+    const a = new Date(String(m.recorded_at || m.created_at || '').replace(' ', 'T')).getTime();
+    if (!isNaN(a) && calKey(new Date(a)) === today && m.duration > 0) spans.push([a, a + m.duration * 1000]);
+  }
+  return dbMerge(spans).reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, now) - a), 0) / 60e3;
+}
+
 // A pill: its text, and when given how much of it has passed (it fills) with what the fill means
 function tdPill(text, part, tip) {
   const fill = part == null ? '' : ` td-pill-fill" style="--p:${Math.round(Math.max(0, Math.min(1, part)) * 100)}%`;
@@ -136,6 +152,7 @@ function tdPillsHtml(span) {
     worked = other.worked || 0;
   } else if (span === 'day') {
     dayPills();
+    pills.push(tdPill(t('tdPillInMeetings').replace('{t}', () => dbHm(tdMeetingMinutesToday() * 60))));
     const w = DB.work;
     worked = w && w.enabled && w.days[w.today] ? w.days[w.today].worked : 0;
   } else {
@@ -203,7 +220,9 @@ function tdWorkedHtml() {
   const gone = performance.now() - TD.shownAt, grow = gone < TD_GROW_MS && scrollMotion() !== 'auto';
   // the animations go on from where they are: the fill (once) and the light (from 1.2 s on, again and again)
   const delays = grow ? `animation-delay:${Math.round(-gone)}ms, ${Math.round(TD_GROW_MS - gone)}ms;` : '';
-  const sub = day.start ? [t('dbWorkedSince').replace('{t}', () => day.start), day.breaks >= 15 ? t('dbWorkedBreaks').replace('{t}', () => dbHm(day.breaks * 60)) : ''].filter(Boolean).join(' · ') : t('dbWorkedNone');
+  const inMeetings = tdMeetingMinutesToday();
+  const sub = day.start ? [t('dbWorkedSince').replace('{t}', () => day.start), inMeetings >= 1 ? t('tdWorkedInMeetings').replace('{t}', () => dbHm(inMeetings * 60)) : '',
+    day.breaks >= 15 ? t('dbWorkedBreaks').replace('{t}', () => dbHm(day.breaks * 60)) : ''].filter(Boolean).join(' · ') : t('dbWorkedNone');
   let remind = '';
   if (w.norm > 0 && !over && day.worked > 0) {
     const at = new Date(Date.now() + (norm - day.worked) * 60e3);

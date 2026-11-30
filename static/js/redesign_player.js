@@ -1044,7 +1044,9 @@ function rpHiddenWords(seg) {
 function rpExportOptions() {
   const o = state.exportOpts || {};
   // «Без запинок» is off until ticked: an export keeps every word unless asked (and JSON always does)
-  return { times: o.times !== false, names: o.names !== false, nofill: !!o.nofill };
+  // content: what a document of the meeting holds (all | summary | transcript), the choice of «Текст встречи»
+  return { times: o.times !== false, names: o.names !== false, nofill: !!o.nofill,
+    content: ['summary', 'transcript'].includes(o.content) ? o.content : 'all' };
 }
 
 function rpExportOptionsHtml() {
@@ -1110,6 +1112,7 @@ function rpRenderInfo() {
     media.exists ? btn(t('showInFolder'), 'revealPath', [media.path]) + btn(t('copyPath'), 'copyText', [media.path]) : '');
   const datesCard = card(t('infoDates'),
     row(t('infoRecordedAt'), formatDateTime(info.recorded_at))
+    + row(t('infoRecordedFrom'), infoRecordedFrom(info))
     + row(t('infoAddedAt'), formatDateTime(info.created_at))
     + row(t('infoFileModified'), media.modified ? formatDateTime(media.modified) : '')
     + row(t('infoProcessedAt'), info.completed_at ? formatDateTime(info.completed_at) : ''));

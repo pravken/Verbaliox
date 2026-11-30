@@ -201,7 +201,6 @@ def init_db() -> None:
             "clean_fillers": "true",
             "ui_accent": "steel",  # the accent colour (static/js/core.js THEME_ACCENTS); the background stays one
             "ui_scale": "100",  # the interface scale of the page, % (static/js/core.js applyUiScale)
-            "record_source_mode": "both",
             "record_mic_device": "",
             "batched_inference": "true",  # faster-whisper BatchedInferencePipeline on GPU
             "keep_model_loaded": "true",  # reuse Whisper between queued recordings if VRAM allows
@@ -237,8 +236,8 @@ def init_db() -> None:
             "auto_title": "true",  # name recordings by their content (LLM) when the title is generic
             "obsidian_auto": "false",  # save a note to the Obsidian vault after processing
             "obsidian_vault": "",
-            "obsidian_subfolder": "Verbaliox",
-            "obsidian_filename": "{date} {title}",
+            "obsidian_subfolder": "",  # former: a folder inside the vault; one folder for the notes now (obsidian_vault)
+            "obsidian_filename": "",  # the note's own file name; "" = as the recordings' files (file_name_template)
             "obsidian_feature_folders": "true",  # a note of a recording with a feature goes into the feature's folder
             "file_name_template": "{date} {title}",  # recordings and exports (app/naming.py)
             "date_folders": "off",  # off | day | month | year_month: folders by date (app/naming.py)
@@ -253,6 +252,7 @@ def init_db() -> None:
             "asr_ensemble": "false",  # the precise mode for new recordings (several models + merging)
             "asr_ensemble_models": "",  # its models, comma separated; "" = the most accurate installed ones
             "auto_chapters": "true",  # the topics above the timeline, after the automatic summary (> 10 min)
+            "analysis_lang": "auto",  # the language of the analysis: "auto" as in the recording, or one (app/analysis_lang.py)
             "delete_media_after": "false",  # the sound deleted once a recording is transcribed (privacy)
             "media_retention_days": "0",  # the sound of older recordings deleted; 0: kept
             "update_auto": "true",  # download updates by themselves, install on exit (app/updater.py)
@@ -263,7 +263,12 @@ def init_db() -> None:
             "obsidian_chapters": "true",
             "obsidian_transcript": "true",
             "obsidian_stats": "true",  # «Участники»: who spoke how long, turns, pace, monologues, interruptions
-            "obsidian_more": "true",  # every other section of the analysis (decisions, letter, notes, templates, answers)
+            # the other parts of the note, each its own switch (app/obsidian.PARTS)
+            "obsidian_props": "true", "obsidian_participants_line": "true", "obsidian_contents": "true",
+            "obsidian_decisions": "true", "obsidian_tasks_checklist": "true", "obsidian_promises": "true",
+            "obsidian_since_last": "true", "obsidian_followup": "true", "obsidian_synopsis": "true",
+            "obsidian_templates": "true", "obsidian_answers": "true", "obsidian_notes": "true",
+            "obsidian_transcript_times": "true", "obsidian_transcript_speakers": "true",
             "obsidian_generate": "true",  # make the overview and tasks for the note if they are missing
             "ask_import_params": "true",  # the import window asks the processing of new files (static/js/importdlg.js)
             "work_day_start": "9",  # the working day of the home page, hours; an end before the start runs past midnight
@@ -289,16 +294,43 @@ def init_db() -> None:
         for k, v in default_settings.items():
             cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, str(v)))
 
-        # One-time switch of the recording default from "microphone only" to "microphone + system"
-        if not cur.execute("SELECT 1 FROM settings WHERE key = 'record_default_v2'").fetchone():
-            cur.execute("UPDATE settings SET value = 'both' WHERE key = 'record_source_mode' AND value = 'mic'")
-            cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('record_default_v2', '1')")
+        # «Записывать» (record_source_mode) decided nothing: a recording takes its source from its preset (the
+        # studio's ★, record_default_preset; static/js/studio.js applyRecordPreset). Its stored value is dropped
+        cur.execute("DELETE FROM settings WHERE key IN ('record_source_mode', 'record_default_v2')")
 
         # One-time switch of the interface scale default from 75 % (0.6.0-beta.1) to 100 %
         if not cur.execute("SELECT 1 FROM settings WHERE key = 'ui_scale_default_v2'").fetchone():
             cur.execute("UPDATE settings SET value = '100' WHERE key = 'ui_scale' AND value = '75'")
             cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('ui_scale_default_v2', '1')")
 
+        # One-time: the single switch «Остальной анализ» (obsidian_more) became a switch per part; turned off,
+        # it turns off each part it held (app/obsidian.FORMER_MORE)
+        if not cur.execute("SELECT 1 FROM settings WHERE key = 'obsidian_parts_v1'").fetchone():
+            if cur.execute("SELECT 1 FROM settings WHERE key = 'obsidian_more' AND value = 'false'").fetchone():
+                for k in ("obsidian_decisions", "obsidian_since_last", "obsidian_followup", "obsidian_synopsis",
+                          "obsidian_templates", "obsidian_answers"):
+                    cur.execute("UPDATE settings SET value = 'false' WHERE key = ?", (k,))
+            cur.execute("DELETE FROM settings WHERE key = 'obsidian_more'")
+            cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('obsidian_parts_v1', '1')")
+
+        # One-time: «Удалять звук после расшифровки» and «Хранить звук записей» became one choice
+        # (app/settings_schema.audio_keep_choice); the two settings are set to what that choice holds
+        if not cur.execute("SELECT 1 FROM settings WHERE key = 'audio_keep_v1'").fetchone():
+            from app.settings_schema import audio_keep_choice, audio_keep_settings
+
+            stored = dict(cur.execute("SELECT key, value FROM settings WHERE key IN "
+                                      "('delete_media_after', 'media_retention_days')").fetchall())
+            for k, v in audio_keep_settings(audio_keep_choice(stored)).items():
+                cur.execute("UPDATE settings SET value = ? WHERE key = ?", (v, k))
+            cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('audio_keep_v1', '1')")
+        # One-time: the note's file name had a template of its own, the same as the recordings' by default; left
+        # as it came, it follows the recordings' template now ("" = «Как у файлов записей», app/obsidian.note_template)
+        if not cur.execute("SELECT 1 FROM settings WHERE key = 'obsidian_filename_v2'").fetchone():
+            cur.execute("UPDATE settings SET value = '' WHERE key = 'obsidian_filename' AND value = '{date} {title}' "
+                        "AND (SELECT value FROM settings WHERE key = 'file_name_template') = '{date} {title}'")
+            cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('obsidian_filename_v2', '1')")
+
+        _one_notes_folder(cur)
         drop_cloud_leftovers(cur)
 
         # Search by meaning (app/semantic.py): transcript chunks with their embedding vectors, and
@@ -466,6 +498,9 @@ _MEETING_EXTRA_COLUMNS = {
     "source": "TEXT DEFAULT 'import'",  # 'recording' (made in the app), 'import' (copied in), 'local' (used in place)
     "owns_media": "INTEGER DEFAULT 0",  # 1: the media file was created by the app and is deleted with the recording
     "recorded_at": "TEXT DEFAULT ''",  # when the meeting took place (file date for imports)
+    # where recorded_at came from: 'meta' (the file's metadata), 'file' (its modification date), 'recording'
+    # (made in the program), 'link' (the site's date), 'added' (none: the date added); '' — not known yet (app/media_date.py)
+    "recorded_from": "TEXT DEFAULT ''",
     "title_is_default": "INTEGER DEFAULT 0",  # 1: the title came from a file name and may be replaced
     "obsidian_path": "TEXT DEFAULT ''",
     "obsidian_hash": "TEXT DEFAULT ''",  # sha256 of the part of the note Verbaliox wrote last
@@ -504,6 +539,14 @@ _MEETING_EXTRA_COLUMNS = {
     "return_status": "TEXT DEFAULT ''",
     # When a backup's restore put the sound back (app/backup.py): the retention counts its days from then too
     "media_restored_at": "TEXT DEFAULT ''",
+    # «Кто был на встрече»: the names the user listed for the recording, typed while it is recognized too (its
+    # voices are split only at the end): the voices left unnamed are matched to them after. '' — never set
+    # (the calendar's invitees stand for it, app/people.meeting_attendees), '[]' — emptied by the user
+    "attendees_json": "TEXT DEFAULT ''",
+    # The language of the analysis chosen for this recording ('' — the setting decides, app/analysis_lang.py),
+    # and the one its overview was made in ('' — none made since this was kept)
+    "analysis_lang": "TEXT DEFAULT ''",
+    "summary_lang": "TEXT DEFAULT ''",
 }
 
 _HAS_TRANSCRIPT = "(COALESCE({row}.segments_json, '') NOT IN ('', '[]'))"  # recordings stored before the segments table
@@ -750,6 +793,26 @@ def forget_settings() -> None:
         _settings_cache = None
 
 
+def _one_notes_folder(cur) -> None:
+    """One folder for the notes (asked by the user: «почему дважды выбирается папка?»): the vault and the folder
+    inside it become the folder they made (app/obsidian.vault_dir), so the notes stay where they are; without a
+    vault the folder inside it is dropped. Runs at every start: after it nothing is left to join."""
+    row = cur.execute("SELECT value FROM settings WHERE key = 'obsidian_subfolder'").fetchone()
+    sub = (row[0] if row else "") or ""
+    if not sub.strip():
+        return
+    row = cur.execute("SELECT value FROM settings WHERE key = 'obsidian_vault'").fetchone()
+    vault = ((row[0] if row else "") or "").strip()
+    if vault:
+        try:
+            from app.obsidian import vault_dir
+        except Exception:  # the app's packages are not there (the release CI): the two settings keep working
+            return
+        folder = vault_dir({"obsidian_vault": vault, "obsidian_subfolder": sub})
+        cur.execute("UPDATE settings SET value = ? WHERE key = 'obsidian_vault'", (str(folder),))
+    cur.execute("UPDATE settings SET value = '' WHERE key = 'obsidian_subfolder'")
+
+
 def get_all_settings() -> Dict[str, str]:
     global _settings_cache
     cached = _settings_cache
@@ -906,8 +969,11 @@ def create_meeting(
     recorded_at: str = "",
     title_is_default: bool = False,
     has_video: Optional[bool] = None,
+    recorded_from: str = "",
 ) -> Dict[str, Any]:
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    if not recorded_from:  # made in the program: its start; otherwise without a date: the day it is added
+        recorded_from = "recording" if source in ("recording", "dictation") else ("" if recorded_at else "added")
     with _db_lock:
         conn = get_connection()
         cur = conn.cursor()
@@ -921,12 +987,12 @@ def create_meeting(
             INSERT INTO meetings (
                 title, filename, media_path, status, progress, stage_text,
                 language, model_name, num_speakers_hint, created_at,
-                folder_id, source, owns_media, recorded_at, title_is_default, has_video, media_size
-            ) VALUES (?, ?, ?, 'queued', 0, 'В очереди на обработку...', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                folder_id, source, owns_media, recorded_at, title_is_default, has_video, media_size, recorded_from
+            ) VALUES (?, ?, ?, 'queued', 0, 'В очереди на обработку...', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (title, filename, media_path, language, model_name, num_speakers_hint, now,
              folder_id, source, 1 if owns_media else 0, recorded_at or now, 1 if title_is_default else 0,
-             None if has_video is None else int(bool(has_video)), _file_size(media_path)),
+             None if has_video is None else int(bool(has_video)), _file_size(media_path), recorded_from),
         )
         meeting_id = cur.lastrowid
         conn.commit()
@@ -1374,12 +1440,23 @@ def save_summary_templates(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return clean
 
 
-def merge_summaries(meeting_id: int, updates: Dict[str, Any], remove: tuple = ()) -> Dict[str, Any]:
+def merge_summaries(meeting_id: int, updates: Dict[str, Any], remove: tuple = (),
+                    lang: Optional[str] = None) -> Dict[str, Any]:
     """Sets some summaries of a recording, keeping the others: two analyses running at once (each
     takes minutes) must not overwrite each other's result. The names of the speakers in the new texts are
-    kept as references to them (app/speaker_refs). Returns all summaries, with the speakers' names."""
+    kept as references to them (app/speaker_refs). Returns all summaries, with the speakers' names.
+    A new overview keeps the language it was made in (lang; by default the one app/analysis_lang.py gives
+    the recording now, as its makers asked for it): the «Язык» chip of «Анализ» shows it."""
     from app.speaker_refs import mark_summaries, resolve
 
+    made_in = None
+    if updates.get("protocol"):
+        try:
+            from app import analysis_lang
+
+            made_in = lang or analysis_lang.for_meeting(meeting_id)
+        except Exception:
+            traceback.print_exc()
     with _db_lock:
         conn = get_connection()
         row = conn.execute("SELECT summaries_json, speakers_json FROM meetings WHERE id = ?", (meeting_id,)).fetchone()
@@ -1393,6 +1470,8 @@ def merge_summaries(meeting_id: int, updates: Dict[str, Any], remove: tuple = ()
             current.pop(k, None)
         conn.execute("UPDATE meetings SET summaries_json = ? WHERE id = ?",
                      (json.dumps(current, ensure_ascii=False), meeting_id))
+        if made_in:
+            conn.execute("UPDATE meetings SET summary_lang = ? WHERE id = ?", (made_in, meeting_id))
         conn.commit()
         conn.close()
     return resolve(current, speakers)
@@ -1509,7 +1588,7 @@ def restore_segments_backup(meeting_id: int) -> bool:
 def update_meeting_fields(meeting_id: int, **fields: Any) -> None:
     allowed = {"title", "model_name", "language", "language_choice", "num_speakers_hint", "folder_id", "title_is_default", "obsidian_path", "obsidian_hash", "user_notes", "mfu",
                "transcript_verified", "audio_path", "transcript_made_with",
-               "series_id", "calendar_json"}
+               "series_id", "calendar_json", "attendees_json", "analysis_lang"}
     items = [(k, v) for k, v in fields.items() if k in allowed]
     if not items:
         return
@@ -1824,6 +1903,19 @@ def speaker_seconds(meeting_ids: Iterable[int]) -> Dict[int, Dict[str, float]]:
     return {**out, **cached}
 
 
+def meeting_langs(meeting_id: int) -> Dict[str, Any]:
+    """The languages of a recording without its transcript: the one heard, the analysis' choice, the summary's,
+    and how it was recognized (several languages: app/analysis_lang.resolve)."""
+    with _db_lock:
+        conn = get_connection()
+        try:
+            row = conn.execute("SELECT language, analysis_lang, summary_lang, transcript_made_with FROM meetings WHERE id = ?",
+                               (meeting_id,)).fetchone()
+        finally:
+            conn.close()
+    return dict(row) if row else {}
+
+
 def get_meeting(meeting_id: int) -> Optional[Dict[str, Any]]:
     with _db_lock:
         conn = get_connection()
@@ -1845,7 +1937,7 @@ def get_meeting(meeting_id: int) -> Optional[Dict[str, Any]]:
 
 _LIST_COLUMNS = """id, title, filename, media_path, duration, status, progress, stage_text,
     error_message, language, model_name, num_speakers_hint,
-    speakers_json, created_at, completed_at, folder_id, source, recorded_at, has_video, media_size, series_id,
+    speakers_json, created_at, completed_at, folder_id, source, recorded_at, recorded_from, has_video, media_size, series_id,
     transcript_verified, transcript_model,
     obsidian_path, exports_json,
     has_transcript, has_summary,
@@ -2368,6 +2460,8 @@ def _deserialize_meeting(d: Dict[str, Any], conn: sqlite3.Connection) -> Dict[st
     d["processing"] = effective_processing(_loads_dict(d.pop("processing_json", None)))
     d["merged_models"] = _loads_list(d.pop("merged_models_json", None)) if d.get("transcript_model") == "merged" else []
     d["speaker_marks"] = _loads_list(d.pop("speaker_marks_json", None))
+    raw_attendees = d.pop("attendees_json", "")
+    d["attendees"] = [a for a in _loads_list(raw_attendees) if isinstance(a, str)] if raw_attendees else None
     from app import app_status
 
     d["asr_now"] = app_status.asr_model(d["id"])  # the model recognizing it right now, if any

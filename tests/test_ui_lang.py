@@ -144,7 +144,7 @@ class TrayTest(unittest.TestCase):
         set_lang("en")
         labels = [label for label, _cmd, _f in self.tc.menu_items() if label]
         self.assertEqual(labels, ["Open Verbaliox", "● Start recording\tCtrl+Alt+R", "Record with preset",
-                                  "Dictation\tCtrl+Alt+D", "Do not disturb in meetings", "Recording only", "Exit"])
+                                  "Dictation\tCtrl+Alt+D", "Postpone transcription and analysis during meetings", "Recording only", "Exit"])
         presets = next(cmd for label, cmd, _f in self.tc.menu_items() if label == "Record with preset")
         self.assertIn(("Call  ★", "record:call", 0), presets)
         set_lang("ru")

@@ -108,10 +108,10 @@ class EconomyTest(unittest.TestCase):
         tc._mf_default, tc._mf_grayed = 0x1000, 0x1
         tc._hotkey_spec, tc._dictation_spec = "Ctrl+Alt+R", "Ctrl+Alt+D"
         labels = [label for label, _cmd, _f in tc.menu_items() if label]
-        self.assertEqual(labels, ["Открыть Verbaliox", "● Начать запись\tCtrl+Alt+R", "Запись с настройкой",
-                                  "Диктовка\tCtrl+Alt+D", "Не мешать на встречах", "Только запись", "Выход"])
-        presets = next(cmd for label, cmd, _f in tc.menu_items() if label == "Запись с настройкой")
-        self.assertIn(("Звонок  ★", "record:call", 0), presets)  # a submenu
+        self.assertEqual(labels, ["Открыть Verbaliox", "● Начать запись\tCtrl+Alt+R", "Запись с набором",
+                                  "Диктовка\tCtrl+Alt+D", "Откладывать расшифровку и анализ во время встреч", "Только запись", "Выход"])
+        presets = next(cmd for label, cmd, _f in tc.menu_items() if label == "Запись с набором")
+        self.assertIn(("Созвон  ★", "record:call", 0), presets)  # a submenu
         tc._status = {"state": "busy", "text": "Распознавание 45%", "recording": False}
         self.assertIn("Распознавание 45%", [label for label, _c, _f in tc.menu_items()])  # what goes on, when it does
 

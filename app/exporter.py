@@ -19,19 +19,19 @@ def _hex_to_rgb(hex_color: str) -> Tuple[int, int, int]:
 _LABELS: Dict[str, Dict[str, str]] = {
     "ru": {
         "untitled": "Запись", "date": "Дата", "processed": "Дата обработки", "duration": "Длительность",
-        "model": "Модель", "participants": "Участники", "unknown": "не определены", "overview": "Обзор",
+        "model": "Модель", "participants": "Участники", "unknown": "не определены", "overview": "Итоги",
         "transcript": "Расшифровка", "translation": "Перевод",
         "mt_note": "Машинный перевод ({lang}), модель {model}", "mt_stale": "устарело: {stale}, без перевода: {missing}",
     },
     "en": {
         "untitled": "Recording", "date": "Date", "processed": "Processed", "duration": "Duration",
-        "model": "Model", "participants": "Participants", "unknown": "not identified", "overview": "Overview",
+        "model": "Model", "participants": "Participants", "unknown": "not identified", "overview": "Summary",
         "transcript": "Transcript", "translation": "Translation",
         "mt_note": "Machine translation ({lang}), model {model}", "mt_stale": "outdated: {stale}, untranslated: {missing}",
     },
     "de": {
         "untitled": "Aufnahme", "date": "Datum", "processed": "Verarbeitet", "duration": "Dauer",
-        "model": "Modell", "participants": "Teilnehmer", "unknown": "nicht erkannt", "overview": "Überblick",
+        "model": "Modell", "participants": "Teilnehmer", "unknown": "nicht erkannt", "overview": "Zusammenfassung",
         "transcript": "Transkript", "translation": "Übersetzung",
         "mt_note": "Maschinelle Übersetzung ({lang}), Modell {model}", "mt_stale": "veraltet: {stale}, nicht übersetzt: {missing}",
     },
@@ -71,6 +71,22 @@ def _shown(meeting: Dict[str, Any]) -> tuple:
     return opts.get("times", True), opts.get("names", True)
 
 
+# What a document of the meeting holds («Текст встречи» of the export menu): the summary and the transcript
+# (as before), the summary only, or the transcript only
+EXPORT_CONTENTS = ("all", "summary", "transcript")
+
+
+def _content(meeting: Dict[str, Any]) -> Tuple[bool, bool]:
+    """(with the summary, with the transcript)."""
+    c = (meeting.get("_export") or {}).get("content", "all")
+    return c != "transcript", c != "summary"
+
+
+def _summary_text(summaries: Dict[str, Any]) -> str:
+    """The summary a document takes: the protocol of the analysis, or its short summary when there is no protocol."""
+    return summaries.get("protocol") or summaries.get("tldr") or ""
+
+
 def export_markdown(meeting: Dict[str, Any]) -> str:
     times, names = _shown(meeting)
     L = _labels(meeting)
@@ -95,24 +111,12 @@ def export_markdown(meeting: Dict[str, Any]) -> str:
         lines.append(f"- **{L['translation']}:** {note}")
     lines.append("")
 
-    if summaries.get("protocol"):
-        lines.extend(
-            [
-                "---",
-                "",
-                summaries["protocol"],
-                "",
-            ]
-        )
-    elif summaries.get("tldr"):
-        lines.extend(
-            [
-                "---",
-                "",
-                summaries["tldr"],
-                "",
-            ]
-        )
+    with_summary, with_transcript = _content(meeting)
+    summary = _summary_text(summaries) if with_summary else ""
+    if summary:
+        lines.extend(["---", "", summary, ""])
+    if not with_transcript:
+        return "\n".join(lines)
 
     lines.extend(
         [
@@ -158,17 +162,14 @@ def export_txt(meeting: Dict[str, Any]) -> str:
         lines.append(f"{L['translation']}: {note}")
     lines += ["=" * 60, ""]
 
-    if summaries.get("protocol"):
-        lines.extend(
-            [
-                f"{L['overview'].upper()}:",
-                "-" * 40,
-                summaries["protocol"],
-                "",
-                "=" * 60,
-                "",
-            ]
-        )
+    with_summary, with_transcript = _content(meeting)
+    summary = _summary_text(summaries) if with_summary else ""
+    if summary:
+        lines.extend([f"{L['overview'].upper()}:", "-" * 40, summary, ""])
+        if with_transcript:
+            lines.extend(["=" * 60, ""])
+    if not with_transcript:
+        return "\n".join(lines)
 
     lines.append(f"{L['transcript'].upper()}:")
     lines.append("-" * 40)
@@ -186,6 +187,7 @@ def export_txt(meeting: Dict[str, Any]) -> str:
 
 
 def export_json(meeting: Dict[str, Any]) -> str:
+    with_summary, with_transcript = _content(meeting)
     payload = {
         "id": meeting.get("id"),
         "title": meeting.get("title"),
@@ -198,6 +200,10 @@ def export_json(meeting: Dict[str, Any]) -> str:
         "summaries": meeting.get("summaries", {}),
         "segments": meeting.get("segments", []),
     }
+    if not with_summary:
+        payload.pop("summaries")
+    if not with_transcript:
+        payload.pop("segments")
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
@@ -244,9 +250,11 @@ def export_docx(meeting: Dict[str, Any]) -> bytes:
     if note:
         meta_p.add_run(f"\n{L['translation']}: {note}").italic = True
 
-    if summaries.get("protocol"):
+    with_summary, with_transcript = _content(meeting)
+    summary = _summary_text(summaries) if with_summary else ""
+    if summary:
         doc.add_heading(L["overview"], level=1)
-        for line in summaries["protocol"].splitlines():
+        for line in summary.splitlines():
             clean = line.strip()
             if not clean:
                 continue
@@ -257,9 +265,10 @@ def export_docx(meeting: Dict[str, Any]) -> bytes:
             else:
                 doc.add_paragraph(clean)
 
-    doc.add_heading(L["transcript"], level=1)
+    if with_transcript:
+        doc.add_heading(L["transcript"], level=1)
 
-    for seg in segments:
+    for seg in segments if with_transcript else []:
         spk_id = seg.get("speaker", "SPEAKER_00")
         spk_info = speakers.get(spk_id, {})
         spk_name = spk_info.get("name", spk_id)

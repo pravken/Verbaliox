@@ -9,7 +9,7 @@ import struct
 import sys
 import tempfile
 import wave
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,6 +60,17 @@ for title in ("Планёрка отдела", "Созвон по проекту
     conn.commit()
     conn.close()
     ids.append(m["id"])
+
+# Added seconds apart, the last one last; it was recorded the day before: its date came from the file's
+# metadata (app/media_date.py), so «Дата записи» and «Добавлено» of «Записи» differ and sort apart
+conn = db.get_connection()
+for k, mid in enumerate(ids):
+    added = (datetime.now() - timedelta(seconds=20 * (len(ids) - 1 - k))).strftime("%Y-%m-%d %H:%M:%S")
+    conn.execute("UPDATE meetings SET created_at = ?, recorded_at = ? WHERE id = ?", (added, added, mid))
+conn.execute("UPDATE meetings SET recorded_at = ?, recorded_from = 'meta' WHERE id = ?",
+             (f"{(date.today() - timedelta(days=1)).isoformat()} 16:30:00", ids[-1]))
+conn.commit()
+conn.close()
 
 from app import commitments  # noqa: E402
 

@@ -67,6 +67,7 @@ function switchAppView(view) {
   updateRecordButtonState();
   renderTopbar();
   navRecord();
+  if (typeof playerDockSync === 'function') playerDockSync();  // the player of what plays is docked away from its recording
   if (document.getElementById('toast')?.children.length) liftToasts();  // a notice shown stays clear of the new view
 }
 
@@ -480,7 +481,9 @@ function recStudioHintSync(may) {
   // to the capsule's right end
   const chip = document.getElementById('tb-rec-studio');
   const wrap = document.getElementById('tb-rec-wrap');
-  const r = `${Math.round(wrap.clientWidth - chip.offsetLeft - chip.offsetWidth / 2)}px`;
+  // «Студия» stands left of the capsule: the arrow is measured from the capsule's right edge to the button's middle
+  const cr = chip.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+  const r = `${Math.round((wr.right - (cr.left + cr.width / 2)) / (typeof uiZoom === 'function' ? uiZoom() : 1))}px`;
   if (hint.style.getPropertyValue('--arrow-r') !== r) hint.style.setProperty('--arrow-r', r);
 }
 

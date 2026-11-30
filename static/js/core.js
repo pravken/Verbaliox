@@ -477,6 +477,7 @@ function setUILanguage(lang) {
   if (typeof refreshTasksCount === 'function') refreshTasksCount(true);
   if (typeof scheduleFitTopbar === 'function') scheduleFitTopbar();
   if (typeof rpApplyMini === 'function') rpApplyMini();  // the minimize button's title and label
+  if (typeof playerDockSync === 'function') playerDockSync();  // the title's tooltip of the docked player
   if (state.system) {
     const p = state.system.paths;
     const dirEl = document.getElementById('settings-data-dir');
@@ -720,7 +721,7 @@ const TOAST_ICONS = {
 };
 // The notices stand above what lies at the bottom right of the page: the player's controls and the assistant's
 // question (the notice of an update covered «Отправить» and the player's volume for its seconds: audit)
-const TOAST_CLEAR_OF = '.rp-body, .as-compose';
+const TOAST_CLEAR_OF = '.rp-body, .as-compose, #player-dock';  // the docked player: its title line too (player.js)
 function liftToasts() {
   const stack = document.getElementById('toast');
   if (!stack) return;
@@ -954,7 +955,6 @@ function openModal(name, tab) {
     loadVoiceProfiles();
     loadDubInfo();
     populateAudioInputDevices();
-    refreshExportDirLabel();
     refreshRecordingsDirLabel();
     refreshObsidianStatus();
     nextFrame(() => drawIdleSoundCloudBars('settings-waveform-canvas'));
@@ -1098,12 +1098,39 @@ function toggleExportMenu(e) {
   hideContextMenu();
   hideTranslateMenu();
   const menu = document.getElementById('export-menu');
-  if (menu.classList.contains('hidden')) renderExportMenu();
-  menu.classList.toggle('hidden');
+  if (!menu.classList.contains('hidden')) { hideExportMenu(); return; }
+  renderExportMenu();
+  menu.classList.remove('hidden');
+  fitExportMenu(menu);
+  // opened from the keyboard: the focus on its first control, so Tab and the arrows work at once
+  if (e && (e.detail === 0 || e.type === 'keydown')) {
+    exportMenuOpener = (e.target instanceof Element && e.target.closest('button')) || document.activeElement;
+    exportMenuControls(menu)[0]?.focus({ preventScroll: true });
+  } else exportMenuOpener = null;
 }
 
+// The menu stands in the recording area, which cuts off what goes past its lower edge: it ends above that edge and scrolls
+// inside (a 1100×700 window)
+function fitExportMenu(menu) {
+  menu.style.maxHeight = '';
+  const top = menu.getBoundingClientRect().top;
+  let bottom = window.innerHeight;
+  for (let el = menu.parentElement; el && el !== document.body; el = el.parentElement) {
+    const cs = getComputedStyle(el);
+    if (cs.overflowY !== 'visible' || cs.overflowX !== 'visible') bottom = Math.min(bottom, el.getBoundingClientRect().bottom);
+  }
+  menu.style.maxHeight = `${Math.max(160, Math.floor((bottom - top - 8) / uiZoom()))}px`;
+}
+
+let exportMenuOpener = null;
 function hideExportMenu() {
-  document.getElementById('export-menu')?.classList.add('hidden');
+  const menu = document.getElementById('export-menu');
+  if (!menu) return;
+  const inside = menu.contains(document.activeElement);
+  menu.classList.add('hidden');
+  const back = exportMenuOpener;
+  exportMenuOpener = null;
+  if (inside && back && back.isConnected) back.focus({ preventScroll: true });
 }
 
 // Esc closes the dialogs made on the fly that have no keyboard handling of their own (found in the audit:

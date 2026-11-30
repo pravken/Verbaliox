@@ -463,6 +463,9 @@ select option, select optgroup {
 .chapter-chip-active { max-width: min(440px, 45vw); font-weight: 600; color: #fff; background: rgb(var(--accent-rgb) / 0.22); border-color: rgb(var(--accent-rgb) / 0.6); box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.12); }
 .chapter-chip-active:hover { background: rgb(var(--accent-rgb) / 0.3); }
 .chapters-scroll { mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); flex: 1; }
+/* A line above the text: the voices left without a name (people.js spRenderVoicesHint) */
+.tx-hint-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-label); line-height: 1.35; color: var(--hc-dim, #8E8E93); }
+#tx-voices-hint .chapter-all { margin-left: 0; }
 /* After the row of chips: the whole list, since the row scrolls and shows only some of them */
 .chapter-all {
   flex-shrink: 0; margin-left: auto; font-size: var(--fs-label); line-height: 1.35; padding: 3px 9px; border-radius: 7px; white-space: nowrap;
@@ -1049,6 +1052,22 @@ label:has(> .vs-switch.vs-sm) { min-height: 24px; }
 .sb-queue { align-self: stretch; color: var(--hc-dim, #8E8E93); overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
 .sb-queue-busy { color: var(--accent-text); }
 .sb-queue:hover { color: #F5F5F7; }
+/* The player docked under the other sections (player.js playerDockSync): the recording's own #player-footer moved
+   in, under a slim line with the recording's title and ✕. In the flow of the main column: the section above it gets
+   shorter, nothing is covered. The video stays with the recording (the sound plays on) */
+.player-dock { flex: none; display: flex; flex-direction: column; background: var(--bg); border-top: 1px solid var(--hc-line, rgba(255, 255, 255, 0.07)); }
+.player-dock.hidden { display: none; }
+.player-dock .rp-footer { border-top: 0; }
+.player-dock #video-drawer { display: none; }
+.pd-head { display: flex; align-items: center; gap: 8px; height: 30px; padding: 6px 16px 0 18px; }
+.pd-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 60%; height: 24px; padding: 0 6px; border-radius: 6px;
+  font-size: var(--fs-caption); font-weight: 600; color: #E6E7EA; }
+.pd-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-title svg { flex: none; width: 12px; height: 12px; fill: none; stroke: var(--accent-text); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.pd-title:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+.pd-x { margin-left: auto; flex: none; width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--hc-dim, #AEAEB2); }
+.pd-x:hover { color: #F5F5F7; background: rgba(255, 255, 255, 0.08); }
+.pd-x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 
 /* The settings window, moved into the main area as a page (mountSettingsPage) */
 .settings-page { display: flex; flex: 1; min-height: 0; padding: 20px 24px; }
@@ -1186,6 +1205,31 @@ input[type="range"].rp-volume::-webkit-slider-thumb { -webkit-appearance: none; 
 .rp-xo-row { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 2px 10px 6px; }
 .rp-xo { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-label); line-height: 1.35; color: #C7C7CC; cursor: pointer; }
 .rp-xo input { margin: 0; accent-color: var(--accent); }
+/* The export menu (renderExportMenu in static/js/menus.js): a section's name in the type of the recording menu's
+   title; «Текст встречи» chooses what the document holds; the formats of every section are one row of buttons of
+   one size on one five-column grid, so the columns line up from section to section */
+#export-menu { width: 392px; overscroll-behavior: contain; }
+/* its menus (this one, «Перевод») open over the player below: the head stands above it (both were z-20, and the player,
+   later in the page, covered the lower part of the menu) */
+#workspace-header { z-index: 30; }
+.xm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; padding: 6px 10px 4px;
+  font-size: var(--fs-label); font-weight: 600; line-height: 1.3; }
+.xm-seg { display: flex; gap: 2px; margin: 2px 10px 6px; padding: 2px; border-radius: 8px; background: rgba(118, 118, 128, 0.24); }
+.xm-seg-btn { flex: 1 1 auto; height: 24px; padding: 0 5px; border-radius: 6px; font-size: var(--fs-label); font-weight: 500; line-height: 1;
+  white-space: nowrap; color: var(--hc-dim, #AEAEB2); transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease; }
+.xm-seg-btn:not(.is-on):not([aria-disabled="true"]):hover { color: #F5F5F7; }
+.xm-seg-btn.is-on { background: #636366; color: #FFFFFF; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+.xm-seg-btn[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.xm-opts.is-off { visibility: hidden; }
+.xm-fmts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 2px 10px 6px; }
+.xm-fmt { height: 28px; min-width: 0; border-radius: 7px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04);
+  font-size: var(--fs-label); font-weight: 600; letter-spacing: 0.02em; color: #E5E5EA;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease; }
+.xm-fmt:not([aria-disabled="true"]):hover { background: var(--fill-bg); border-color: var(--fill-bg); color: var(--fill-fg); }
+.xm-fmt:not([aria-disabled="true"]):active { background: var(--fill-bg-hover); }
+.xm-fmt[aria-disabled="true"] { opacity: 0.35; cursor: default; }
+.xm-note { padding: 0 10px 4px; font-size: 11px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .xm-seg-btn, .xm-fmt { transition: none; } }
 .ri-title { flex: 1; margin: 0; font-size: var(--fs-title); letter-spacing: -0.015em; line-height: 1.3; font-weight: 700; color: #fff; }
 .ri-scroll { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 .ri-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -1689,6 +1733,24 @@ input[type="range"].rp-volume::-webkit-slider-thumb { -webkit-appearance: none; 
 .sp-chip-other { background: transparent; border-style: dashed; color: var(--accent-text); }
 .sp-chip-used { color: #C7C7CC; }
 .sp-chip-note { font-size: 11px; color: #8E8E93; }
+/* «Кто был на встрече» (while recognized) and «Сопоставить голоса» (after): the rows of the voices share
+   one grid, so the number, the name, ▶ and the names stand on the same place in every row */
+.sp-att { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 12px; background: rgb(var(--accent-rgb) / 0.06);
+  border: 1px solid rgb(var(--accent-rgb) / 0.22); }
+.sp-att-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.sp-att-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 26px; }
+.sp-att-chip { display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 4px 0 10px; border-radius: 13px;
+  border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.12)); background: rgba(255, 255, 255, 0.06); color: #E5E5EA; font-size: var(--fs-caption); line-height: 1.35; }
+.sp-att-x { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 10px; color: var(--hc-dim, #8E8E93); font-size: 14px; line-height: 1; }
+.sp-att-x:hover { background: rgba(255, 255, 255, 0.1); color: #F5F5F7; }
+.sp-att-add { display: flex; align-items: center; gap: 8px; }
+.sp-att-input { flex: 1; max-width: 320px; height: 30px; padding: 0 10px; border-radius: 8px; resize: none; font-size: var(--fs-ui); }
+.sp-match-row { display: grid; grid-template-columns: 28px 120px 28px minmax(0, 1fr); align-items: center; gap: 10px; }
+.sp-match-av { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 14px; font-weight: 700; font-size: var(--fs-caption); }
+.sp-match-name { font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-match-play { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 14px;
+  border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.14)); color: var(--accent-text); }
+.sp-match-play:hover { background: rgba(255, 255, 255, 0.08); }
 .sp-mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
 .sp-mrow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.06)); text-align: left; color: #E5E5EA; }
@@ -3392,6 +3454,24 @@ body.db-dragging-now, body.db-dragging-now * { cursor: grabbing !important; }
 .tk-back:hover { text-decoration: underline; }
 
 /* «Реэкспорт всех расшифровок» (static/js/app.js obsidianExportAll): what to write, and to complete */
+/* Settings → «Экспорт» → «Содержимое заметки»: the parts of the note by group, two columns each, and a sketch of
+   the note beside them (app/obsidian.PARTS). Every box one height, so the rows of the two columns line up */
+.mdc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px); gap: 20px; align-items: start; }
+@media (max-width: 900px) { .mdc { grid-template-columns: minmax(0, 1fr); } }
+.mdc-groups { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.mdc-group { min-width: 0; }
+.mdc-cap { font-size: var(--fs-label); font-weight: 600; color: var(--hc-dim, #8E8E93); margin-bottom: 2px; }
+.mdc-list { columns: 2; column-gap: 16px; }
+.mdc-cell { break-inside: avoid; }
+.mdc-item { display: flex; align-items: center; gap: 8px; height: 28px; cursor: pointer; font-size: var(--fs-caption); color: #F5F5F7; }
+.mdc-item input { margin: 0; accent-color: var(--accent); flex: none; width: 14px; height: 14px; }
+.mdc-item.mdc-dep { padding-left: 22px; }
+.mdc-item:has(input:disabled) { opacity: 0.45; cursor: default; }
+.mdc-preview { min-width: 0; }
+.mdc-pre { margin: 0; padding: 10px 12px; max-height: 420px; overflow: auto; border-radius: 8px; border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.08));
+  background: var(--bg); font-family: var(--font-mono); font-size: 11px; line-height: 1.5; color: var(--hc-dim, #8E8E93); white-space: pre-wrap; word-break: break-word; }
+.mdc-pre .mdc-h { color: #F5F5F7; font-weight: 600; }
+.mdc-pre .mdc-y { color: rgb(var(--accent-rgb) / 0.85); }
 .obs-rx-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: var(--fs-ui); color: #F5F5F7; }
 .obs-rx-row:hover { background: rgba(255, 255, 255, 0.06); }
 .obs-rx-row input { margin: 2px 0 0; accent-color: var(--accent); flex: none; }
@@ -5664,8 +5744,10 @@ label.sx-row:has(.vs-switch:disabled) { cursor: default; }
 .sx-row-ctl { flex-shrink: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .sx-row-ctl.sx-col { flex-direction: column; align-items: flex-end; gap: 6px; }
 .sx-row-ctl .ui-btn { height: 30px; padding: 0 12px; font-size: var(--fs-label); }
-/* an option that only matters while the one above is on: indented under it */
+/* an option that only matters while the one above is on: indented under it, dimmed while that one is off */
 .sx-row.sx-dep { padding-left: 24px; }
+.sx-row.sx-dep.is-off .sx-row-text { opacity: 0.45; }
+label.sx-row.sx-dep:has(.vs-switch:disabled) .sx-row-text { opacity: 0.5; }
 /* a block: a row whose content is wider than a control (a list, a code, a field across the card) */
 .sx-block { padding: 10px 0; display: flex; flex-direction: column; gap: 8px; }
 /* one size of list in every row, so the right edges line up from section to section */
@@ -5691,6 +5773,10 @@ label.sx-row:has(.vs-switch:disabled) { cursor: default; }
 .sx-row.hidden, .sx-row-cap.hidden, .sx-block.hidden, .sx-field.hidden { display: none; }
 .sx-input.sx-ctl-w { width: 260px; }
 .sx-row-ctl.sx-range { width: 260px; }
+/* a range with its ends named under it (the likeness of the dub's voice) */
+.sx-row-ctl.sx-range-ends { flex-direction: column; align-items: stretch; gap: 2px; }
+.sx-range-line { display: flex; align-items: center; gap: 8px; }
+.sx-range-names { display: flex; justify-content: space-between; padding-right: 38px; font-size: var(--fs-label); color: var(--hc-dim, #8E8E93); }
 .settings-card > :is(.sx-row, .sx-block):has(+ .hidden:last-child) { padding-bottom: 0; }
 
 /* Targets of 24px at least (found in the audit: the moment of a task 18×18, the looks of a chart 24×20, the period
@@ -5721,3 +5807,26 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 /* The quick translation of the transcript: the icon of translation before the language («文A EN») */
 .quick-lang-tr { display: inline-flex; align-items: center; gap: 5px; }
 .quick-lang-ic { width: 14px; height: 14px; flex: none; }
+
+/* the player's «Удалить запись»: red, as the menu's own item */
+.rp-icon-btn.rp-danger { color: #FF6B61; }
+.rp-icon-btn.rp-danger:hover { background: rgba(255, 69, 58, 0.16); color: #FF453A; }
+
+/* «Студия» as a button of its own beside «Запись» (asked by the user): the height, radius and hairline of «Импорт»;
+   while recording, the accent when the captions are on and the green outline of .is-call when they are off (.st-pill) */
+.st-pill.tb-studio { height: 32px; box-sizing: border-box; margin-right: 8px; padding: 0 12px; gap: 7px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--elevated); color: #E6E7EA; font-size: var(--fs-ui); font-weight: 500; cursor: pointer;
+  transition: background-color var(--dur-fast) ease; }
+.st-pill.tb-studio:not(.is-on):hover { background: rgba(255, 255, 255, 0.07); }
+.st-pill.tb-studio:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-pill.tb-studio .st-pill-ic { width: 15px; height: 15px; }
+.st-pill.tb-studio .st-pill-chev { display: none; }
+.st-pill.tb-studio.is-here { cursor: default; color: #FFFFFF; background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.3); }
+.st-pill.tb-studio.hidden { display: none; }
+/* «＋ Импорт ▾» in the accent, as «＋ Задача» (asked by the user: it was hard to find among the grey buttons) */
+.imp-split { background: var(--accent-lo); border-color: transparent; }
+.imp-split-main, .imp-split-more { color: #FFFFFF; font-weight: 600; }
+.imp-split-more { border-left-color: rgba(255, 255, 255, 0.22); }
+.imp-split-main:hover, .imp-split-more:hover, .imp-split-more[aria-expanded="true"] { background: var(--accent-deep); }
+.st-pill.tb-studio.is-call { border-color: rgba(48, 209, 88, 0.8); }
+.st-pill.tb-studio.is-on { border-color: rgb(var(--accent-rgb) / 0.55); background: rgb(var(--accent-rgb) / 0.14); color: var(--accent-text); }

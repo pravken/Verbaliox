@@ -157,7 +157,7 @@ class ObsidianTest(unittest.TestCase):
         self.assertIn(f"verbaliox_id: {m['id']}", text)
         self.assertIn('  - "Анна"', text)
         self.assertIn("**Борис** `01:05` Тестирование до пятницы.", text)
-        self.assertIn("## Резюме", text)
+        self.assertIn("## Кратко", text)
 
         database.update_meeting_fields(m["id"], title="Итоги релиза")
         new_path = obsidian.export_meeting(m["id"])
@@ -253,7 +253,7 @@ class ObsidianTest(unittest.TestCase):
         path = obsidian.export_meeting(m["id"], explicit=False)
         self.assertIn("- [x] позвонить Анне", path.read_text(encoding="utf-8"))
         # An edit above the section: an automatic update leaves the note alone
-        edited = path.read_text(encoding="utf-8").replace("## Резюме", "## Резюме (моё)")
+        edited = path.read_text(encoding="utf-8").replace("## Кратко", "## Кратко (моё)")
         path.write_text(edited, encoding="utf-8")
         obsidian.export_meeting(m["id"], explicit=False)
         self.assertEqual(path.read_text(encoding="utf-8"), edited)
@@ -263,7 +263,7 @@ class ObsidianTest(unittest.TestCase):
         (the edit is kept) before the recording learnt the new place: the next export wrote a second note."""
         m = _done_meeting(title="Планёрка", recorded_at="2024-05-13 10:30:00")
         path = obsidian.export_meeting(m["id"])
-        edited = path.read_text(encoding="utf-8").replace("## Резюме", "## Резюме (моё)")
+        edited = path.read_text(encoding="utf-8").replace("## Кратко", "## Кратко (моё)")
         path.write_text(edited, encoding="utf-8")
         database.update_meeting_fields(m["id"], title="Планёрка отдела")
         moved = obsidian.export_meeting(m["id"], explicit=False)

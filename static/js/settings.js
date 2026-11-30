@@ -36,6 +36,38 @@ async function installFfmpeg() {
   }
 }
 
+// --- An option that only matters while the one above is on (sx-dep): dimmed and locked while that one is off ---
+function syncDepRows(parentId, rowIds) {
+  const on = document.getElementById(parentId)?.checked !== false;
+  for (const id of rowIds) {
+    const row = document.getElementById(id);
+    if (!row) continue;
+    row.classList.toggle('is-off', !on);
+    row.querySelectorAll('input, select').forEach(el => { el.disabled = !on; });  // «Удалить историю» stays
+  }
+}
+
+// the reminder and the programs count nothing while the worked time is not counted (app/worktime.check)
+function syncWorktimeRows() { syncDepRows('set-worktime-track', ['work-remind-row', 'apps-track-row']); }
+// an update is installed only once a check found it
+function syncUpdateRows() { syncDepRows('set-update-check', ['update-auto-row']); }
+
+// --- «Хранить звук записей»: one choice held in two settings, as app/settings_schema.audio_keep_choice reads them:
+// «До расшифровки» deletes the sound once transcribed (delete_media_after), the days delete it after them ---
+const AUDIO_KEEP_DAYS = ['7', '30', '90', '365'];
+
+function audioKeepChoice(s) {
+  if (s.delete_media_after === 'true') return 'transcribed';
+  const days = parseInt(s.media_retention_days, 10) || 0;
+  if (days <= 0) return '0';
+  return AUDIO_KEEP_DAYS.find(d => Number(d) >= days) || '0';  // never sooner than before
+}
+
+function audioKeepSettings(choice) {
+  return choice === 'transcribed' ? { delete_media_after: 'true', media_retention_days: '0' }
+    : { delete_media_after: 'false', media_retention_days: AUDIO_KEEP_DAYS.includes(choice) ? choice : '0' };
+}
+
 // --- The voice filter (app/voice_filter.py, DeepFilterNet): downloaded on request, its state under the switch ---
 function renderVoiceFilterStatus(st) {
   const text = document.getElementById('voice-filter-status');
@@ -199,9 +231,9 @@ ${t('modelsFolder')}: ${data.paths.models}`;
     document.getElementById('set-voice-profiles').checked = s.voice_profiles !== 'false';
     syncVoiceProfilesToggle();
     document.getElementById('set-update-check').checked = s.update_check !== 'false';
-    document.getElementById('set-delete-media-after').checked = s.delete_media_after === 'true';
-    document.getElementById('set-media-retention').value = s.media_retention_days || '0';
+    document.getElementById('set-media-retention').value = audioKeepChoice(s);
     document.getElementById('set-update-auto').checked = s.update_auto !== 'false';
+    syncUpdateRows();
     document.getElementById('set-update-beta').checked = s.update_beta === 'true';
     document.getElementById('set-start-with-windows').checked = s.start_with_windows === 'true';
     document.getElementById('set-close-to-tray').checked = s.close_to_tray === 'true';
@@ -224,9 +256,12 @@ ${t('modelsFolder')}: ${data.paths.models}`;
     document.getElementById('set-auto-summary').checked = s.auto_summary !== 'false';
     document.getElementById('set-analysis-after-meetings').checked = s.analysis_after_meetings !== 'false';
     document.getElementById('set-auto-title').checked = s.auto_title !== 'false';
+    fillAnalysisLangSelect(document.getElementById('set-analysis-lang'), s.analysis_lang || 'auto');
     document.getElementById('set-summary-grounding').checked = s.summary_grounding !== 'false';
     document.getElementById('set-analysis-chain').checked = s.analysis_chain !== 'false';
     document.getElementById('set-auto-commitments').checked = s.auto_commitments !== 'false';
+    document.getElementById('set-auto-chapters').checked = s.auto_chapters !== 'false';
+    syncAutoSummaryDeps();
     document.getElementById('set-dict-fuzzy').checked = s.dictionary_fuzzy !== 'false';
     document.getElementById('set-feature-suggest').checked = s.feature_suggest !== 'false';
     document.getElementById('set-quiet-mode').checked = s.quiet_mode === 'true';
@@ -283,14 +318,6 @@ ${t('modelsFolder')}: ${data.paths.models}`;
     // a model list shows «Всегда процессор» while onnx_gpu is off, whatever its own device: against the stored
     // values, the next save writes what the lists show
     for (const f of ['gigaam', 'parakeet']) _settingsBaseline[`onnx_${f}_device`] = s[`onnx_${f}_device`] || 'auto';
-
-    const srcMode = s.record_source_mode || 'both';
-    if (document.getElementById('set-record-source')) {
-      document.getElementById('set-record-source').value = srcMode;
-    }
-    if (document.getElementById('record-source-select')) {
-      document.getElementById('record-source-select').value = srcMode;
-    }
 
     updateOllamaUI(data.ollama);
     if (data.models) {
@@ -856,7 +883,7 @@ function updateWhisperModelsUI(models) {
       } else if (item.installed && isSelected) {
         actionHtml = `
           <div class="flex items-center gap-1.5">
-            <span class="ui-btn ui-btn-state bg-apple-green/20 text-apple-green">${SVG_ICONS.check}<span>${t('uiActive')}</span></span>
+            <span class="ui-btn ui-btn-state bg-apple-green/20 text-apple-green">${SVG_ICONS.check}<span>${t(speechRoutingOn() ? 'mmMainExceptRu' : 'mmMain')}</span></span>
             <button data-id="${escapeHtml(item.id)}" data-click="${item.engine === 'onnx' ? 'deleteOnnxModel' : 'deleteWhisperModel'}" data-click-args='[{"$": "data", "k": "id"}]' title="${escapeHtml(t('tipDeleteModel'))}"
               class="ui-btn ui-btn-subtle ui-btn-sq hover:text-apple-red" aria-label="${escapeHtml(t('tipDeleteModel'))}">${SVG_ICONS.trash}</button>
           </div>
@@ -1305,7 +1332,8 @@ function openFirstRunWizard(data) {
         ...(calSource ? { calendar_ics: calSource, meet_auto_all: String(st.allMeet) } : {}),
         ...(st.startup ? { start_with_windows: 'true', close_to_tray: 'true' } : {}),
         ...(st.teams && env.calls ? { teams_captions: 'true' } : {}),
-        record_source_mode: st.source,
+        // the source is the default recording preset's (the studio's ★): the red button, the hotkey and the tray
+        record_default_preset: { both: 'call', mic: 'note', system: 'system' }[st.source] || 'call',
         ...(st.mic && st.source !== 'system' ? { record_mic_device: st.mic } : {}),
         ...(env.filter && !st.filter ? { rec_voice_filter: 'false' } : {}),
         ...(st.country ? { holiday_country: st.country, holiday_subdiv: st.subdiv } : {}),
@@ -1830,16 +1858,53 @@ async function fillCallSettings(s) {
   // the automatic recording of calls only where it works; the Teams captions of the same card stay
   document.querySelectorAll('#modal-settings [data-call-row]').forEach(el => el.classList.toggle('hidden', !st.supported));
   document.getElementById('set-call-record').checked = s.call_auto_record === 'true';
+  document.getElementById('set-meeting-follow').checked = s.meeting_follow !== 'false';
   document.getElementById('set-import-copy').checked = s.import_copy === 'true';
   document.getElementById('set-voice-filter').checked = s.rec_voice_filter !== 'false';
   refreshVoiceFilterStatus();
   const chosen = new Set((s.call_apps || 'zoom,teams,telegram').split(','));
   document.getElementById('call-apps').innerHTML = Object.entries(CALL_APP_NAMES).map(([id, name]) =>
     `<label class="flex items-center gap-1.5 text-[11.5px] text-apple-label cursor-pointer"><input type="checkbox" data-call-app="${id}" ${chosen.has(id) ? 'checked' : ''} class="rounded bg-apple-sidebar border-white/20 text-apple-blue" />${escapeHtml(name)}</label>`).join('');
-  const sel = document.getElementById('set-call-preset');
-  sel.innerHTML = recordPresets().map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(presetLabel(p))}</option>`).join('');
-  sel.value = [...sel.options].some(o => o.value === s.call_preset) ? s.call_preset : (sel.options[0] || {}).value || '';
+  fillRecordPresetSettings(s);
   renderCallSettings();
+}
+
+// The recording presets of the studio in the lists of Settings: «Набор записи по умолчанию» is the studio's ★
+// (record_default_preset: the red button, the hotkey, the tray), «Набор записи для звонков» the one of calls
+// (`s`: the settings just read, their call preset shown; without it the list keeps its choice)
+function fillRecordPresetSettings(s = null) {
+  const options = recordPresets().map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(presetLabel(p))}</option>`).join('');
+  const def = document.getElementById('set-record-preset');
+  if (def) {
+    def.innerHTML = options;
+    def.value = defaultRecordPresetId();
+    renderRecordPresetSource();
+  }
+  const call = document.getElementById('set-call-preset');
+  if (call) {
+    const keep = s ? s.call_preset : call.value;
+    call.innerHTML = options;
+    call.value = [...call.options].some(o => o.value === keep) ? keep : (call.options[0] || {}).value || '';
+  }
+}
+
+// The source is a part of the preset: shown under its name
+function renderRecordPresetSource() {
+  const p = recordPresets().find(x => x.id === document.getElementById('set-record-preset')?.value);
+  const cap = document.getElementById('record-preset-src');
+  if (cap) cap.textContent = p ? t('presetSourceCap').replace('{src}', () => t(`presetSrc_${p.source}`)) : '';
+}
+
+// Written as the studio's ★ writes it; the studio not recording takes it at once
+async function onSettingsDefaultPresetChange() {
+  const id = document.getElementById('set-record-preset').value;
+  renderRecordPresetSource();
+  await saveRecordPresetSettings(recordPresets().filter(p => !p.builtin), id);
+  if (_studioPrepared && !isRecording()) applyRecordPreset(id);
+  if (_settingsTestCtx) {
+    stopSettingsAudioTest();
+    toggleSettingsAudioTest();
+  }
 }
 
 // What uses the microphone now, refreshed while the settings are open: during a call it shows
@@ -2639,8 +2704,7 @@ function settingsFormValues() {
     diarization_enabled: String(document.getElementById('set-diarization').checked),
     voice_profiles: String(document.getElementById('set-voice-profiles').checked),
     update_check: String(document.getElementById('set-update-check').checked),
-    delete_media_after: String(document.getElementById('set-delete-media-after').checked),
-    media_retention_days: document.getElementById('set-media-retention').value || '0',
+    ...audioKeepSettings(document.getElementById('set-media-retention').value),
     update_auto: String(document.getElementById('set-update-auto').checked),
     update_beta: String(document.getElementById('set-update-beta').checked),
     start_with_windows: String(document.getElementById('set-start-with-windows').checked),
@@ -2670,9 +2734,11 @@ function settingsFormValues() {
     auto_summary: String(document.getElementById('set-auto-summary').checked),
     analysis_after_meetings: String(document.getElementById('set-analysis-after-meetings').checked),
     auto_title: String(document.getElementById('set-auto-title').checked),
+    analysis_lang: document.getElementById('set-analysis-lang').value || 'auto',
     summary_grounding: String(document.getElementById('set-summary-grounding').checked),
     analysis_chain: String(document.getElementById('set-analysis-chain').checked),
     auto_commitments: String(document.getElementById('set-auto-commitments').checked),
+    auto_chapters: String(document.getElementById('set-auto-chapters').checked),
     dictionary_fuzzy: String(document.getElementById('set-dict-fuzzy').checked),
     feature_suggest: String(document.getElementById('set-feature-suggest').checked),
     semantic_search: String(document.getElementById('set-semantic').checked),
@@ -2681,7 +2747,6 @@ function settingsFormValues() {
     mem_reserve_ram: document.getElementById('set-mem-reserve-ram')?.value || 'auto',
     mem_reserve_vram: document.getElementById('set-mem-reserve-vram')?.value || 'auto',
     ...obsidianSettingsPayload(),
-    record_source_mode: document.getElementById('set-record-source')?.value || 'both',
     record_mic_device: document.getElementById('set-record-mic')?.value || '',
     live_whisper_model: document.getElementById('set-live-model')?.value || 'auto',
     record_hotkey: document.getElementById('set-record-hotkey')?.value.trim() || '',
@@ -2697,6 +2762,7 @@ function settingsFormValues() {
     onnx_gigaam_device: document.getElementById('set-onnx-gigaam-device')?.value || 'auto',
     onnx_parakeet_device: document.getElementById('set-onnx-parakeet-device')?.value || 'auto',
     ...callSettingsPayload(),
+    meeting_follow: String(document.getElementById('set-meeting-follow')?.checked !== false),
     ...dubSettingsPayload(),
     ...workdaySettingsPayload(),
   };
@@ -2706,7 +2772,7 @@ function settingsFormValues() {
 // meeting) change: the page shows them as they are now when it opens
 const SETTINGS_SET_ELSEWHERE = ['whisper_model', 'diarization_enabled', 'vad_filter', 'proc_denoise', 'proc_loudnorm',
   'proc_leveling', 'audio_enhance', 'ask_import_params', 'auto_summary', 'work_day_start', 'work_day_end', 'meet_auto_all',
-  'meet_ask_inperson'];
+  'meet_ask_inperson', 'call_auto_record', 'meeting_follow'];
 function syncSettingsFormFromState() {
   const s = (state.system && state.system.settings) || {};
   if (!_settingsBaseline) return;
@@ -2721,6 +2787,10 @@ function syncSettingsFormFromState() {
   check('set-proc-leveling', s.proc_leveling !== 'false');
   check('set-ask-import', s.ask_import_params !== 'false');
   check('set-auto-summary', s.auto_summary !== 'false');
+  check('set-call-record', s.call_auto_record === 'true');  // the studio's «После записи» has the same switches
+  check('set-meeting-follow', s.meeting_follow !== 'false');
+  if (typeof renderCallSettings === 'function') renderCallSettings();
+  syncAutoSummaryDeps();
   fillWorkdaySettings(s);
   const now = settingsFormValues();
   SETTINGS_SET_ELSEWHERE.forEach(k => { if (k in now) _settingsBaseline[k] = now[k]; });
@@ -3126,38 +3196,41 @@ const SETTINGS_RESET = {
   general: [['set-start-with-windows', 'start_with_windows', 'check'], ['set-close-to-tray', 'close_to_tray', 'check'],
     ['set-idle-unload', 'idle_unload_minutes', 'value'], ['set-mem-reserve-ram', 'mem_reserve_ram', 'value'],
     ['set-mem-reserve-vram', 'mem_reserve_vram', 'value'], ['set-quiet-mode', 'quiet_mode', 'check'],
-    ['set-economy-for', 'economy_for', 'value'], ['set-queue-when', 'queue_when', 'value'],
+    ['set-economy-for', 'economy_for', 'value'], ['set-analysis-after-meetings', 'analysis_after_meetings', 'check'],
+    ['set-queue-when', 'queue_when', 'value'],
     ['set-queue-cpu-max', 'queue_cpu_max', 'value'],
     ['set-queue-gpu-max', 'queue_gpu_max', 'value'], ['set-queue-from', 'queue_from', 'value'], ['set-queue-to', 'queue_to', 'value']],
-  record: [['set-record-source', 'record_source_mode', 'value'], ['set-live-model', 'live_whisper_model', 'value'],
-    ['set-call-record', 'call_auto_record', 'check'], ['set-echo-cancel', 'rec_echo_cancel', 'check'], ['set-teams-captions', 'teams_captions', 'check'], ['set-rec-sounds', 'rec_sounds', 'check'],
-    ['set-import-copy', 'import_copy', 'check'], ['set-voice-filter', 'rec_voice_filter', 'check']],
+  record: [['set-live-model', 'live_whisper_model', 'value'], ['set-live-tr-quality', 'live_translate_model_quality', 'value'],
+    ['set-live-tr-fast', 'live_translate_model_fast', 'value'],
+    ['set-call-record', 'call_auto_record', 'check'], ['set-meeting-follow', 'meeting_follow', 'check'],
+    ['set-meetings-autorecord', 'meet_auto_all', 'check'], ['set-meetings-ask-inperson', 'meet_ask_inperson', 'check'], ['set-echo-cancel', 'rec_echo_cancel', 'check'], ['set-teams-captions', 'teams_captions', 'check'], ['set-rec-sounds', 'rec_sounds', 'check'],
+    ['set-import-copy', 'import_copy', 'check'], ['set-ask-import', 'ask_import_params', 'check'], ['set-voice-filter', 'rec_voice_filter', 'check'],
+    ['set-file-name-template', 'file_name_template', 'value'], ['set-date-folders', 'date_folders', 'value']],
   recognition: [['set-diarization', 'diarization_enabled', 'check'], ['set-voice-profiles', 'voice_profiles', 'check'],
     ['set-vad', 'vad_filter', 'check'], ['set-proc-denoise', 'proc_denoise', 'check'], ['set-proc-loudnorm', 'proc_loudnorm', 'check'],
-    ['set-proc-leveling', 'proc_leveling', 'check'], ['set-ask-import', 'ask_import_params', 'check'], ['set-clean-fillers', 'clean_fillers', 'check'],
+    ['set-proc-leveling', 'proc_leveling', 'check'], ['set-clean-fillers', 'clean_fillers', 'check'],
     ['set-onnx-gigaam-device', 'onnx_gigaam_device', 'value'],
     ['set-onnx-parakeet-device', 'onnx_parakeet_device', 'value'], ['set-asr-ensemble', 'asr_ensemble', 'check']],
-  analysis: [['set-auto-summary', 'auto_summary', 'check'], ['set-analysis-after-meetings', 'analysis_after_meetings', 'check'], ['set-auto-title', 'auto_title', 'check'],
+  analysis: [['set-auto-summary', 'auto_summary', 'check'], ['set-auto-title', 'auto_title', 'check'],
+    ['set-analysis-lang', 'analysis_lang', 'value'],
     ['set-summary-grounding', 'summary_grounding', 'check'], ['set-analysis-chain', 'analysis_chain', 'check'], ['set-auto-commitments', 'auto_commitments', 'check'],
-    ['set-semantic', 'semantic_search', 'check'], ['set-live-tr-quality', 'live_translate_model_quality', 'value'],
-    ['set-live-tr-fast', 'live_translate_model_fast', 'value']],
+    ['set-auto-chapters', 'auto_chapters', 'check'],
+    ['set-semantic', 'semantic_search', 'check']],
   calendar: [['set-workday-start', 'work_day_start', 'value'], ['set-workday-end', 'work_day_end', 'value'],
-    ['set-meetings-autorecord', 'meet_auto_all', 'check'], ['set-meetings-ask-inperson', 'meet_ask_inperson', 'check'],
     ['set-meet-notify-before', 'meet_notify_before', 'value'], ['set-worktime-track', 'worktime_track', 'check'], ['set-apps-track', 'apps_track', 'check'], ['set-work-remind', 'work_remind_hours', 'value'], ['set-holiday-country', 'holiday_country', 'value'], ['set-holiday-subdiv', 'holiday_subdiv', 'value']],
   hotkeys: [['set-record-hotkey', 'record_hotkey', 'value'], ['set-dictation-hotkey', 'dictation_hotkey', 'value'],
     ['set-translate-hotkey', 'dictation_translate_hotkey', 'value'], ['set-dictation-language', 'dictation_language', 'value'],
     ['set-dictation-save', 'dictation_save', 'check']],
-  export: [['set-file-name-template', 'file_name_template', 'value'], ['set-date-folders', 'date_folders', 'value']],
-  privacy: [['set-delete-media-after', 'delete_media_after', 'check'], ['set-media-retention', 'media_retention_days', 'value']],
+  privacy: [['set-media-retention', 'media_retention_days', 'value']],
   updates: [['set-update-check', 'update_check', 'check'], ['set-update-auto', 'update_auto', 'check'], ['set-update-beta', 'update_beta', 'check']],
 };
 const SETTINGS_DEFAULTS = {
   start_with_windows: 'false', close_to_tray: 'false', idle_unload_minutes: '10', quiet_mode: 'false', economy_mode: 'false', economy_for: '0', mcp_local_only: 'false', live_captions_auto: 'false', cpu_threads: 'auto',
   mem_reserve_ram: 'auto', mem_reserve_vram: 'auto',
   queue_when: 'always', queue_cpu_max: '30', queue_gpu_max: '30', queue_from: '19:00', queue_to: '08:00',
-  record_source_mode: 'both', live_whisper_model: 'auto', call_auto_record: 'false', rec_echo_cancel: 'true', teams_captions: 'false', rec_sounds: 'true', import_copy: 'false', rec_voice_filter: 'true',
+  live_whisper_model: 'auto', call_auto_record: 'false', meeting_follow: 'true', rec_echo_cancel: 'true', teams_captions: 'false', rec_sounds: 'true', import_copy: 'false', rec_voice_filter: 'true',
   diarization_enabled: 'true', voice_profiles: 'true', vad_filter: 'true', proc_denoise: 'true', proc_loudnorm: 'true', proc_leveling: 'true', ask_import_params: 'true', clean_fillers: 'true', onnx_gpu: 'true', onnx_gigaam_device: 'auto', onnx_parakeet_device: 'auto', asr_ensemble: 'false',
-  auto_summary: 'true', analysis_after_meetings: 'true', auto_title: 'true', summary_grounding: 'true', analysis_chain: 'true', auto_commitments: 'true', semantic_search: 'false', dictionary_fuzzy: 'true', feature_suggest: 'true',
+  auto_summary: 'true', analysis_after_meetings: 'true', auto_title: 'true', analysis_lang: 'auto', summary_grounding: 'true', analysis_chain: 'true', auto_commitments: 'true', auto_chapters: 'true', semantic_search: 'false', dictionary_fuzzy: 'true', feature_suggest: 'true',
   live_translate_model_quality: '', live_translate_model_fast: '',
   work_day_start: '09:00', work_day_end: '18:00', meet_auto_all: 'false', meet_ask_inperson: 'true',  // as the controls show them
   holiday_country: '', holiday_subdiv: '', meet_notify: 'true', meet_notify_before: '300', worktime_track: 'true', apps_track: 'false', work_remind_hours: '8',
@@ -3218,7 +3291,7 @@ document.addEventListener('change', (e) => {
   const el = e.target;
   if (!el?.id || !el.closest?.('#modal-settings')) return;
   if (!el.id.startsWith('set-') && !SETTINGS_AUTOSAVE_EXTRA.has(el.id)) return;
-  if (el.id === 'set-workday-start' || el.id === 'set-workday-end' || el.id === 'set-meetings-autorecord') syncWorkdayHint();
+  if (el.id === 'set-workday-start' || el.id === 'set-workday-end') syncWorkdayHint();
   scheduleSettingsSave();
 });
 
@@ -3284,6 +3357,7 @@ function fillWorkdaySettings(s) {
   if (a) a.checked = s.meet_auto_all === 'true';
   const b = document.getElementById('set-meetings-ask-inperson');
   if (b) b.checked = s.meet_ask_inperson !== 'false';
+  syncAskInPerson();
   // the notifications of meetings: one list, «Выключены» (meet_notify) or how long before (meet_notify_before)
   const nb = document.getElementById('set-meet-notify-before');
   if (nb) nb.value = s.meet_notify === 'false' ? 'off'
@@ -3298,6 +3372,7 @@ function fillWorkdaySettings(s) {
     if (![...wr.options].some(o => o.value === h)) wr.insertAdjacentHTML('beforeend', `<option value="${escapeHtml(h)}">${escapeHtml(h)} ${escapeHtml(t('dbHoursShort'))}</option>`);
     wr.value = h;
   }
+  syncWorktimeRows();
   syncWorkdayHint();
   fillHolidaySettings(s);
   renderDaysOff(s.days_off);
@@ -3687,14 +3762,38 @@ function syncWorkdayHint() {
     note.dataset.i18n = a === b ? 'hmAllDayNote' : 'rdSasWorkdayOvernight';
     note.textContent = t(note.dataset.i18n);
   }
+}
+
+// «Перед очными встречами спрашивать» depends on «Записывать все встречи из календаря»: off with it, as the
+// other dependent rows of the settings (asked by the user: one card «Автоматическая запись»)
+function syncAskInPerson() {
   const ask = document.getElementById('set-meetings-ask-inperson');
   const all = document.getElementById('set-meetings-autorecord');
-  if (ask && all) {
-    // it can be set at any time (it was locked while the recording of all meetings was off, and looked
-    // stuck): only a note says it waits for that switch
-    ask.disabled = false;
-    document.getElementById('ask-inperson-off')?.classList.toggle('hidden', all.checked);
-  }
+  if (!ask || !all) return;
+  ask.disabled = !all.checked;
+  document.getElementById('ask-inperson-row')?.classList.toggle('opacity-50', !all.checked);
+}
+
+// A link to a card of another tab (the settings that moved): the tab opens on the card, the card lights up
+function showSettingsCard(tab, id) {
+  if (state.settingsQuery) clearSettingsSearch(true);
+  selectSettingsTab(tab);
+  const card = document.getElementById(id);
+  if (!card) return;
+  card.scrollIntoView({ block: 'center' });
+  requestAnimationFrame(() => card.scrollIntoView({ block: 'center' }));
+  card.classList.add('sx-hit');
+  setTimeout(() => card.classList.remove('sx-hit'), 1600);
+}
+
+// The tasks and the chapters are made with the summary after a transcription (app/transcriber._auto_analysis):
+// without «Делать итоги после расшифровки» their switches do nothing, so they are locked under it (asked by the user)
+function syncAutoSummaryDeps() {
+  const on = document.getElementById('set-auto-summary')?.checked !== false;
+  ['set-auto-commitments', 'set-auto-chapters'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = !on;
+  });
 }
 
 // --- The search: every card of every section with the words, the sections without them dimmed ---

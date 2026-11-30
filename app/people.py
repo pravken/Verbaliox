@@ -120,6 +120,50 @@ def calendar_attendees(meeting: Dict[str, Any]) -> List[str]:
     return names[:30]
 
 
+MAX_ATTENDEES = 40
+
+
+def clean_attendees(names: Iterable[Any]) -> List[str]:
+    """A list of names as the user typed it: trimmed, without empty entries and repeats (any letter case)."""
+    out: List[str] = []
+    seen = set()
+    for raw in names or []:
+        name = _clean(raw)
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            out.append(name)
+    return out[:MAX_ATTENDEES]
+
+
+def meeting_attendees(meeting: Dict[str, Any]) -> Tuple[List[str], bool]:
+    """«Кто был на встрече» of a recording: the list the user keeps, else the calendar's invitees.
+    The second value: whether the user saved the list (False — taken from the calendar, or none)."""
+    saved = meeting.get("attendees")
+    if isinstance(saved, list):
+        return clean_attendees(saved), True
+    return calendar_attendees(meeting), False
+
+
+def voice_matching(meeting: Dict[str, Any], names: List[str],
+                   rows: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """The voices left to name after the recognition and the names of the list still free for them.
+    A name a speaker has already (given by hand, by a known voice, by «Сейчас говорит») is used, in any
+    spelling the directory merged. Nothing is assigned here: the user picks a name for each voice."""
+    from app.voice_profiles import is_default_name
+
+    speakers = meeting.get("speakers") or {}
+    alias = _alias_map(rows if rows is not None else _rows())
+
+    def key(name: str) -> str:
+        name = _clean(name).lower()
+        return alias.get(name, name).lower()
+
+    used = {key(str(s.get("name") or "")) for s in speakers.values() if not is_default_name(str(s.get("name") or ""))}
+    unnamed = [k for k, s in speakers.items() if is_default_name(str(s.get("name") or ""))]
+    left = [n for n in names if key(n) not in used]
+    return {"unnamed": unnamed, "left": left}
+
+
 def _alias_map(rows: List[Dict[str, Any]]) -> Dict[str, str]:
     """A variant (lower case) → the name it was merged into."""
     out: Dict[str, str] = {}

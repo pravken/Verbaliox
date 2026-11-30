@@ -91,6 +91,7 @@ async function selectMeeting(id, reloadPlayer = true) {
   renderMeetingsSidebar();
   if (state.activeWorkspaceTab === 'info' && (prevId !== m.id || reloadPlayer)) loadMeetingInfo();
   if (state.appView === 'ask') renderAskScope();
+  if (typeof playerDockSync === 'function') playerDockSync();  // the title of what plays (renamed) in the dock
 }
 
 // --- The model of the transcript (the row above the transcript tools). Each model's transcript is
@@ -1864,6 +1865,7 @@ function openSpeakerChipMenu(e, spkId) {
 
 // The speaker's name in every line, the speakers tab and exports (one name per speaker of a recording)
 async function renameSpeakerPrompt(spkId) {
+  if (spOfferNamesList()) return;  // recognized now: the voices are split at its end, the names are listed meanwhile
   const m = state.activeMeeting;
   const s = ((m && m.speakers) || {})[spkId];
   if (!s) return;
@@ -1907,7 +1909,7 @@ async function renameSpeaker(spkId, value) {
 }
 
 async function updateSpeaker(speakerId, newName, newColor) {
-  if (!state.activeMeeting) return;
+  if (!state.activeMeeting || spOfferNamesList()) return;
   const current = state.activeMeeting.speakers[speakerId] || {};
   const nameToSave = newName !== null ? newName.trim() : current.name;
   const colorToSave = newColor !== null ? newColor : current.color;
@@ -1922,6 +1924,12 @@ async function updateSpeaker(speakerId, newName, newColor) {
     })
   });
   const data = await readJson(res);
+  // the recognition began meanwhile (app/main._ensure_not_transcribing): the list of names instead
+  if (res.status === 409 && /^Запись распознаётся/.test(String(data.detail || '')) && state.activeMeeting) {
+    state.activeMeeting.transcribing = true;
+    spOfferNamesList();
+    return;
+  }
   if (!res.ok) { showToast(errorText(data, res)); renderSpeakersPanel(); return; }
   state.activeMeeting = data;
   renderSpeakerPillsBar();
@@ -2407,6 +2415,7 @@ async function unmergeSegments(meetingId, [first, second]) {
 // The speaker's name of a line, changed in place (as on the Participants page): Enter saves for every
 // line of the recording, Esc puts the name back; the toast offers «Отменить»
 function startInlineSpeakerRename(segId) {
+  if (spOfferNamesList()) return;
   const m = state.activeMeeting;
   const seg = m && (m.segments || []).find(s => s.id === segId);
   const spk = seg && (m.speakers || {})[seg.speaker];
@@ -2754,15 +2763,87 @@ function recAnalysisBar() {
   const sel = document.getElementById('summary-llm-select');
   const opt = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
   const busy = anIsBusy('protocol');
+  const pending = anLangPending();
   return `<div class="an-sumbar">
       <span class="an-sumbar-k">${escapeHtml(t('recTemplate'))}</span>
       <button class="an-chip" data-click="recTemplateMenu" data-click-args='[{"$": "el"}]' aria-haspopup="menu" title="${escapeHtml(t('recTemplateTip'))}">${escapeHtml(t('sumProtocol'))}${VX_CARET}</button>
       <span class="an-sumbar-k">${escapeHtml(t('recModel'))}</span>
       <button class="an-chip${opt && opt.dataset.off === '1' ? ' an-model-off' : ''}" data-click="openAnalysisMenu" data-click-args='["model", {"$": "el"}]' aria-haspopup="menu" title="${escapeHtml(t('anModelTip'))}">${escapeHtml(opt ? opt.textContent : '—')}${VX_CARET}</button>
+      <span class="an-sumbar-k">${escapeHtml(t('recAnLang'))}</span>
+      <button class="an-chip" id="an-lang-chip" data-click="recAnalysisLangMenu" data-click-args='[{"$": "el"}]' aria-haspopup="menu" title="${escapeHtml(t('recAnLangTip'))}">${escapeHtml(anLangLabel(anLangShown()))}${VX_CARET}</button>
       <span class="flex-1"></span>
       <button class="an-btn" data-click="openAnalysisMenu" data-click-args='["cfg", {"$": "el"}]' title="${escapeHtml(t('anCfgTip'))}">${escapeHtml(t('anCfg'))}</button>
-      <button class="an-btn" data-click="generateSummaryForActiveTab" ${busy ? 'disabled' : ''} ${ai ? '' : 'aria-disabled="true"'} title="${escapeHtml(ai ? t('tipGenerateSummary') : t('anNeedModel'))}">${AI_MARK} ${escapeHtml(busy ? t('anMaking') : t('recRegenAnalysis'))}</button>
+      <button id="an-regen-btn" class="an-btn${pending && !busy ? ' an-btn-primary' : ''}" data-click="generateSummaryForActiveTab" ${busy ? 'disabled' : ''} ${ai ? '' : 'aria-disabled="true"'} title="${escapeHtml(ai ? t('tipGenerateSummary') : t('anNeedModel'))}">${AI_MARK} ${escapeHtml(busy ? t('anMaking') : pending ? anRegenInLabel(pending) : t('recRegenAnalysis'))}</button>
     </div>`;
+}
+
+// The languages an analysis can be asked in: the ones the prompts name (app/ollama_client._LANG_PHRASES;
+// tests/test_analysis_lang.py keeps the two lists the same)
+const ANALYSIS_LANGS = ['ru', 'en', 'uk', 'be', 'kk', 'de', 'fr', 'es', 'it', 'pt', 'zh', 'ja'];
+
+// The list of the setting «Язык анализа»: «Как в записи», then the languages by name
+function fillAnalysisLangSelect(sel, value) {
+  if (!sel) return;
+  sel.innerHTML = `<option value="auto">${escapeHtml(t('recAnLangAuto'))}</option>`
+    + ANALYSIS_LANGS.map(c => `<option value="${c}">${escapeHtml(langName(c))}</option>`).join('');
+  sel.value = ANALYSIS_LANGS.includes(value) ? value : 'auto';
+}
+
+// A language by name in the interface's language; a recording in several languages (app/analysis_lang.MIXED)
+// is analysed in the language of the recording
+function anLangLabel(code) {
+  return code === 'mixed' ? t('recAnLangAuto') : langName(code);
+}
+
+// The language the «Язык» chip shows: the one chosen for the recording, else the summary's when one is made
+// (app/analysis_lang.py keeps it), else the one the next analysis is made in
+function anLangShown() {
+  const m = state.activeMeeting || {};
+  if (m.analysis_lang) return m.analysis_lang;
+  if (anHasContent('protocol') && m.summary_lang) return m.summary_lang;
+  return m.analysis_lang_next || 'ru';
+}
+
+// The language the next analysis is made in when it differs from the summary's ('' — none): «Пересоздать анализ»
+// then says it («Пересоздать на английском») and is lit, the user presses it (asked by the user: a choice in the
+// chip does not make the summary again by itself)
+function anLangPending() {
+  const m = state.activeMeeting || {};
+  if (!anHasContent('protocol')) return '';
+  if (!m.summary_lang) return m.analysis_lang || '';  // a summary made before its language was kept
+  const next = m.analysis_lang || m.analysis_lang_next || '';
+  return next && next !== m.summary_lang ? next : '';
+}
+
+// «Пересоздать на английском»: the language in the form the phrase needs (recRegenLangs), else by its name
+function anRegenInLabel(code) {
+  if (code === 'mixed') return t('recRegenMixed');
+  const names = (I18N[state.uiLang] || I18N.ru).recRegenLangs || {};
+  return t('recRegenIn').replace('{lang}', () => names[code] || langName(code));
+}
+
+// The languages, the summary's marked. A choice is kept for the recording and lights «Пересоздать на …»; the
+// summary is made again only by that button. «По умолчанию» gives the choice back to the setting «Язык анализа»
+function recAnalysisLangMenu(el) {
+  const m = state.activeMeeting;
+  if (!m) return;
+  const r = el.getBoundingClientRect();
+  const has = anHasContent('protocol');
+  const made = has ? (m.summary_lang || '') : '';  // '' — a summary made before its language was kept
+  const pick = async (code) => {
+    const res = await fetch(`/api/meetings/${m.id}/analysis-lang`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang: code }) });
+    const data = await readJson(res);
+    if (!res.ok) { showError(serverText(data.detail)); return; }
+    Object.assign(m, { analysis_lang: data.analysis_lang, analysis_lang_next: data.analysis_lang_next });
+    if (state.activeMeeting !== m) return;
+    renderSummaryPanel();
+  };
+  // «По умолчанию · English»: the language the setting gives it now (as in the recording, or a fixed one)
+  const auto = m.analysis_lang ? '' : (m.analysis_lang_next || '');
+  const items = [{ label: `${t('recAnLangDefault')}${auto ? ` · ${anLangLabel(auto)}` : ''}`, on: !m.analysis_lang, run: () => pick('') },
+    { sep: true },
+    ...ANALYSIS_LANGS.map(c => ({ label: langName(c), on: m.analysis_lang === c, key: c === made ? t('recAnLangMade') : '', run: () => pick(c) }))];
+  setTimeout(() => openTextMenuAt(items, r.left, r.bottom + 6, { maxHeight: 420 }), 0);
 }
 
 // «Шаблон ▾»: the overview and the user's own templates (each opens its section), the editor of the templates
