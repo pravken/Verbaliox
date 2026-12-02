@@ -2927,6 +2927,20 @@ await step('today counts the time in meetings', async () => {
   });
   expect(Math.abs(r[0] - 50) <= 1, `the minutes in meetings: ${r[0]} (50 expected: 40 overlapping, 10 of the running one)`);
   await until(() => [...document.querySelectorAll('.td-pill')].some(x => /на встречах/.test(x.textContent)), 'no «на встречах» in the head of «Сегодня»');
+  // with a meeting of the calendar today: one pill of the time in meetings, the hours planned in its tip (found in the
+  // audit: «0,8 ч во встречах» and «на встречах 46 мин» side by side)
+  const pills = await page.evaluate(() => {
+    const keep = [home.events, home.calConfigured], now = Date.now();
+    home.events = [{ id: 'g32', title: 'Планёрка', s: new Date(now - 30 * 60e3), e: new Date(now + 15 * 60e3) }];
+    home.calConfigured = true;
+    const html = tdPillsHtml('day');
+    [home.events, home.calConfigured] = keep;
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    return [...box.querySelectorAll('.td-pill')].map(x => [x.textContent, x.title]);
+  });
+  const timed = pills.filter(([text]) => /встреч/.test(text) && /\d/.test(text) && !/^\d+ встреч/.test(text));
+  expect(timed.length === 1 && /^на встречах/.test(timed[0][0]) && /0,8 ч/.test(timed[0][1]), `the time in meetings in the head: ${JSON.stringify(pills)}`);
 });
 
 // «Это другой человек» lists the names in alphabetical order (asked by the user): the speakers of the recording, then

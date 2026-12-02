@@ -127,23 +127,31 @@ function tdPill(text, part, tip) {
 function tdPillsHtml(span) {
   const now = Date.now();
   const h1 = x => dbNum(Math.round(x * 10) / 10);
-  const meetPills = list => {
+  // the time in meetings so far today (tdMeetingMinutesToday): one pill «на встречах 46 мин», filled against the hours
+  // planned, shown in its tip (found in the audit: «0,8 ч во встречах» beside it read as the same number twice)
+  const inMeetingsPill = (min, planned) => tdPill(t('tdPillInMeetings').replace('{t}', () => dbHm(min * 60)),
+    planned ? min / 60 / planned : null, planned ? t('tdPillPlannedTip').replace('{b}', () => h1(planned)) : '');
+  const meetPills = (list, today = null) => {
     if (!list.length) return [tdPill(t('tdNoMeetings'))];
     const total = list.reduce((s, m) => s + (m.e - m.s), 0) / 3600e3;
     const part = m => Math.max(0, Math.min(1, (now - m.s) / (m.e - m.s)));
     const done = list.reduce((s, m) => s + part(m), 0), ended = list.filter(m => m.e <= now).length;
     const spent = list.reduce((s, m) => s + part(m) * (m.e - m.s), 0) / 3600e3;
     return [tdPill(plural(list.length, t('dbMeetingForms')), done / list.length, t('tdPillPassed').replace('{a}', () => ended).replace('{n}', () => list.length)),
-      tdPill(t('tdPillHours').replace('{h}', () => h1(total)), total ? spent / total : 0, t('tdPillHoursTip').replace('{a}', () => h1(spent)).replace('{b}', () => h1(total)))];
+      today != null ? inMeetingsPill(today, total)
+        : tdPill(t('tdPillHours').replace('{h}', () => h1(total)), total ? spent / total : 0, t('tdPillHoursTip').replace('{a}', () => h1(spent)).replace('{b}', () => h1(total)))];
   };
   const pills = [];
   let worked = 0;
   const view = span === 'day' ? hmViewDate() : null;
   // the day: what its view shows (hmDayShown, static/js/home.js), so the head and the day agree
-  const dayPills = () => {
+  // today (`today`: its minutes in meetings so far) has the one pill of the time in meetings, with meetings or without
+  const dayPills = (today = null) => {
     const shown = hmDayShown(view);
-    if (home.calConfigured) pills.push(...meetPills(shown.real));
+    const meets = home.calConfigured && shown.real.length;
+    if (home.calConfigured) pills.push(...meetPills(shown.real, today));
     else pills.push(tdPill(shown.recs.length ? plural(shown.recs.length, t('tdRecForms')) : t('tdNoRecordings')));
+    if (today != null && !meets) pills.push(inMeetingsPill(today, 0));
   };
   if (view) {  // another day: its meetings and its hours worked (home.days, static/js/home.js)
     const other = home.days[calKey(hmDay(view).from)];
@@ -151,8 +159,7 @@ function tdPillsHtml(span) {
     dayPills();
     worked = other.worked || 0;
   } else if (span === 'day') {
-    dayPills();
-    pills.push(tdPill(t('tdPillInMeetings').replace('{t}', () => dbHm(tdMeetingMinutesToday() * 60))));
+    dayPills(tdMeetingMinutesToday());
     const w = DB.work;
     worked = w && w.enabled && w.days[w.today] ? w.days[w.today].worked : 0;
   } else {
