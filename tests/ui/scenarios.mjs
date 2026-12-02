@@ -4313,6 +4313,48 @@ await step('work modes: Esc in the editor over Settings', async () => {
   await until(() => document.getElementById('modal-settings').classList.contains('hidden'), 'the second Esc did not close Settings');
 });
 
+// The editor of the modes (found in the audit): an answer of the server older than a change saved since never draws over
+// it; drawn again (a change saved, the «work_mode» event), it keeps the focus and the name being typed; a meeting's rule
+// changed reads the meetings of «Сегодня» again (the chip and the recording by itself follow it, not in 5 minutes)
+await step('work modes: the editor keeps up with the server', async () => {
+  // the answer to the first of two changes comes late, after the answer to the second
+  let late = true;
+  await page.route('**/api/work-modes/rec', async route => {
+    const resp = await route.fetch();
+    if (late) { late = false; await new Promise(r => setTimeout(r, 800)); }
+    await route.fulfill({ response: resp });
+  });
+  const got = await page.evaluate(async () => {
+    openModesEditor('rec');
+    await new Promise(r => setTimeout(r, 300));
+    const quiet = wmMode('rec').quiet;
+    const first = wmSave({ quiet: !quiet });
+    await new Promise(r => setTimeout(r, 100));
+    await wmSave({ quiet });
+    await first;
+    await new Promise(r => setTimeout(r, 300));
+    const kept = wmMode('rec').quiet === quiet;
+    // typing a name, then the mode drawn again by another change
+    const name = document.getElementById('wm-name');
+    name.focus();
+    name.value = 'Черновик';
+    await wmSave({ quiet });
+    const field = document.getElementById('wm-name');
+    const typing = document.activeElement === field && field.value === 'Черновик';
+    // a meeting's rule: the meetings of «Сегодня» read again
+    const load = window.hmLoadEvents;
+    let forced = false;
+    window.hmLoadEvents = (force, ...rest) => { if (force) forced = true; return load(force, ...rest); };
+    await wmSave({ rules: { schedule: [], title: ['Демо'], people: [] } });
+    await wmSave({ rules: { schedule: [], title: [], people: [] } });
+    window.hmLoadEvents = load;
+    closeModal('modes');
+    return { kept, typing, forced };
+  });
+  await page.unroute('**/api/work-modes/rec');
+  expect(got.kept && got.typing && got.forced, `the editor: ${JSON.stringify(got)}`);
+});
+
 // The player docked under the other sections (reported by the user: a recording played on after another section was
 // opened, and nothing showed what was playing or where; then asked for the player itself, not a small copy). The same
 // #player-footer element moves into #player-dock with its sizes kept, the section above gets shorter, play / pause

@@ -4,7 +4,7 @@
 // «Режимы работы», static/parts/modals.html) saves each change at once. The tray's «Режим» submenu goes the same way.
 // The server applies a mode by writing its settings; the page reads them again on the «work_mode» event.
 
-const WM = { data: null, editing: null, seq: 0, screenSet: null };
+const WM = { data: null, editing: null, seq: 0, changes: 0, screenSet: null };
 const WM_ICONS = {
   off: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9v2a3 3 0 0 0 5.1 2.1M15 10.5V5a3 3 0 0 0-5.7-1.3"/><path d="M19 11a7 7 0 0 1-1.2 3.9M5 11a7 7 0 0 0 11.3 5.5M12 18v3M3 3l18 18"/></svg>',
   rec: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.6" fill="currentColor" stroke="none"/></svg>',
@@ -40,6 +40,13 @@ async function wmLoad() {
   const seq = ++WM.seq;
   const data = await fetch('/api/work-modes').then(r => (r.ok ? r.json() : null)).catch(() => null);
   if (data && seq === WM.seq) wmTake(data);
+}
+
+// A change sent to the server (a pick, a field, a new mode, a deletion): a reading sent before it answers what is gone
+// (WM.seq), and the answer to an earlier change coming after a later one's is not drawn (WM.changes; found in the audit)
+function wmChange() {
+  WM.seq++;
+  return ++WM.changes;
 }
 
 // What the server answered: the modes, the one in force and the settings it wrote, shown everywhere at once
@@ -124,10 +131,12 @@ function renderModeSwitch() {
 
 async function wmPick(id) {
   if (!WM.data || WM.data.effective.id === id && WM.data.effective.reason !== 'held') return;
+  const seq = wmChange();
   const r = await fetch('/api/work-modes/select', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id }) }).catch(() => null);
   if (!r || !r.ok) { showError(r ? errorText(await readJson(r), r) : t('wmSaveFailed')); return; }
-  wmTake(await r.json());
+  const data = await r.json();
+  if (seq === WM.changes) wmTake(data);
   // a recording going on keeps going: only what follows it changes (said once, the user may wonder)
   if (typeof isRecording === 'function' && isRecording()) showToast(t('wmChangedRecording'));
 }
@@ -300,12 +309,24 @@ function openModesEditor(id) {
 
 function wmEdit(id) { WM.editing = id; renderModesEditor(); }
 
+// The controls of the editor as the user left them (a box ticked, a list changed): drawn again at the next render
+// even when the mode came back the same (a refused change puts the control back)
+function wmDirty() { document.getElementById('wm-body')?.removeAttribute('data-html'); }
+
 async function wmSave(fields) {
-  const id = WM.editing;
+  const id = WM.editing, seq = wmChange();
+  wmDirty();
   const r = await fetch(`/api/work-modes/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ fields }) }).catch(() => null);
   if (!r || !r.ok) { showError(r ? errorText(await readJson(r), r) : t('wmSaveFailed')); renderModesEditor(); return; }
-  wmTake(await r.json());
+  const data = await r.json();
+  if (seq === WM.changes) wmTake(data);
+  // a meeting's rule changed: the mode of each meeting of «Сегодня» is the server's, read again now (not in 5 minutes:
+  // the chip and whether the meeting records by itself follow the rule)
+  if (fields.rules && typeof hmLoadEvents === 'function') {
+    hmLoadEvents(true).then(() => { if (typeof hmShown === 'function' && hmShown() && typeof renderHomeMeetings === 'function') renderHomeMeetings(); })
+      .catch(() => {});
+  }
 }
 
 function wmSet(field, value) { wmSave({ [field]: value }); }
@@ -319,12 +340,13 @@ function wmRename(value) {
 }
 
 async function wmCreate(source) {
+  const seq = wmChange();
   const r = await fetch('/api/work-modes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ source: source || null }) }).catch(() => null);
   if (!r || !r.ok) { showError(r ? errorText(await readJson(r), r) : t('wmSaveFailed')); return; }
   const data = await r.json();
   WM.editing = data.made;
-  wmTake(data);
+  if (seq === WM.changes) wmTake(data); else renderModesEditor();
   setTimeout(() => { const n = document.getElementById('wm-name'); if (n) { n.focus(); n.select(); } }, 30);
 }
 function wmDuplicate() { wmCreate(WM.editing); }
@@ -333,11 +355,12 @@ async function wmDelete() {
   const m = wmMode(WM.editing);
   if (!m || m.builtin) return;
   if (!await askConfirm(t('wmDeleteConfirm').replace('{name}', () => wmName(m)), true, t('wmDelete'))) return;
+  const seq = wmChange();
   const r = await fetch(`/api/work-modes/${encodeURIComponent(m.id)}`, { method: 'DELETE' }).catch(() => null);
   if (!r || !r.ok) { showError(r ? errorText(await readJson(r), r) : t('wmSaveFailed')); return; }
   const data = await r.json();
   WM.editing = data.effective.id;
-  wmTake(data);
+  if (seq === WM.changes) wmTake(data);
 }
 
 // «Включать сам»: the schedule's rules (weekdays and a time range) and the meeting's words
@@ -352,12 +375,12 @@ function wmScheduleDay(i, day) {
   const r = wmRules(), x = r.schedule[i];
   if (!x) return;
   x.days = x.days.includes(day) ? x.days.filter(d => d !== day) : [...x.days, day].sort();
-  if (!x.days.length) { renderModesEditor(); showToast(t('wmNeedDays')); return; }
+  if (!x.days.length) { wmDirty(); renderModesEditor(); showToast(t('wmNeedDays')); return; }
   wmSave({ rules: r });
 }
 function wmScheduleTime(i, end, value) {
   const r = wmRules(), x = r.schedule[i];
-  if (!x || !/^\d{2}:\d{2}$/.test(value || '')) { renderModesEditor(); return; }
+  if (!x || !/^\d{2}:\d{2}$/.test(value || '')) { wmDirty(); renderModesEditor(); return; }
   x[end] = value;
   wmSave({ rules: r });
 }
@@ -380,15 +403,31 @@ function wmRow(label, cap, ctl, attrs = '') {
   return `<div class="wm-row"${attrs}><span class="wm-cap"><span class="wm-cap-l">${escapeHtml(label)}</span>${cap ? `<small>${escapeHtml(cap)}</small>` : ''}</span><span class="wm-ctl">${ctl}</span></div>`;
 }
 
+// A part of the editor drawn again (a save, the server's «work_mode» event) only when it changed, with the focus kept
+// on the same control and the text being typed in a field kept (found in the audit: the focus went to the page and a
+// name half typed was lost when another change was saved meanwhile)
+function wmDraw(box, html) {
+  if (box.dataset.html === html) return;
+  const all = () => [...box.querySelectorAll('input, select, button, textarea')];
+  const a = document.activeElement, at = box.contains(a) ? all().indexOf(a) : -1;
+  const typed = at >= 0 && a.tagName === 'INPUT' && a.value !== a.defaultValue ? { v: a.value, s: a.selectionStart, e: a.selectionEnd } : null;
+  box.innerHTML = html;
+  box.dataset.html = html;
+  const el = at >= 0 ? all()[at] : null;
+  if (!el || el.tagName !== a.tagName || el.type !== a.type) return;
+  if (typed) { el.value = typed.v; try { el.setSelectionRange(typed.s, typed.e); } catch (e) { /* a field without a caret */ } }
+  el.focus({ preventScroll: true });
+}
+
 function renderModesEditor() {
   const list = document.getElementById('wm-list'), body = document.getElementById('wm-body');
   if (!list || !body || !WM.data) return;
   const on = WM.data.effective.id;
-  list.innerHTML = wmModes().map(m => `<button type="button" class="wm-item${m.id === WM.editing ? ' on' : ''}" aria-current="${m.id === WM.editing}"${m.id === WM.editing ? ' data-autofocus' : ''} data-mode="${escapeHtml(m.id)}" ${pageCall('click', 'wmEdit', [m.id])}>
+  wmDraw(list, wmModes().map(m => `<button type="button" class="wm-item${m.id === WM.editing ? ' on' : ''}" aria-current="${m.id === WM.editing}"${m.id === WM.editing ? ' data-autofocus' : ''} data-mode="${escapeHtml(m.id)}" ${pageCall('click', 'wmEdit', [m.id])}>
       <span class="wm-item-ic wm-i-${escapeHtml(m.icon)}">${wmIcon(m)}</span><span class="wm-item-n">${escapeHtml(wmName(m))}</span>${m.id === on ? `<span class="wm-item-on" title="${escapeHtml(t('wmInForce'))}">${escapeHtml(t('wmInForceShort'))}</span>` : '<span class="wm-item-on" aria-hidden="true"></span>'}</button>`).join('')
-    + `<button type="button" class="wm-item wm-add" ${pageCall('click', 'wmCreate', [])}><span class="wm-item-ic">${WM_ICONS.plus}</span><span class="wm-item-n">${escapeHtml(t('wmNew'))}</span><span class="wm-item-on" aria-hidden="true"></span></button>`;
+    + `<button type="button" class="wm-item wm-add" ${pageCall('click', 'wmCreate', [])}><span class="wm-item-ic">${WM_ICONS.plus}</span><span class="wm-item-n">${escapeHtml(t('wmNew'))}</span><span class="wm-item-on" aria-hidden="true"></span></button>`);
   const m = wmMode(WM.editing);
-  if (!m) { body.innerHTML = ''; return; }
+  if (!m) { wmDraw(body, ''); return; }
   const presets = (typeof recordPresets === 'function' ? recordPresets() : []).map(p => [p.id, presetLabel(p)]);
   const calls = m.record === 'calendar_calls' || m.record === 'calls';
   const tx = m.transcribe !== 'manual';
@@ -411,7 +450,7 @@ function renderModesEditor() {
   const parts = WM_NOTE_GROUPS.map(([g, items]) => `<div class="wm-parts-g"><div class="mdc-cap">${escapeHtml(t(g))}</div>${items.map(([p, key]) =>
     `<label class="mdc-item"><input type="checkbox" data-part="${p}"${m.parts[p] !== false ? ' checked' : ''} ${pageCall('change', 'wmSetPart', [p, { $: 'checked' }])} /><span>${escapeHtml(t(key))}</span></label>`).join('')}</div>`).join('');
   const load = m.captions && !m.quiet ? t('wmLoadBusy') : m.captions ? t('wmLoadCaptions') : m.quiet ? t('wmLoadQuiet') : t('wmLoadFree');
-  body.innerHTML = `<div class="wm-top">
+  wmDraw(body, `<div class="wm-top">
       <input id="wm-name" class="wm-name" value="${escapeHtml(wmName(m))}" maxlength="60" aria-label="${escapeHtml(t('wmNameLabel'))}" ${pageCall('change', 'wmRename', [{ $: 'value' }])} />
       ${m.id === on ? `<span class="wm-on-chip">${escapeHtml(t('wmInForce'))}</span>` : `<button type="button" class="ui-btn ui-btn-subtle" ${pageCall('click', 'wmPick', [m.id])}>${escapeHtml(t('wmTurnOn'))}</button>`}
       <button type="button" class="ui-btn ui-btn-subtle" ${pageCall('click', 'wmDuplicate', [])}>${escapeHtml(t('wmDuplicate'))}</button>
@@ -444,7 +483,7 @@ function renderModesEditor() {
       ${wmRow(t('wmByPeople'), t('wmByPeopleCap'), `<input type="text" class="wm-words" value="${escapeHtml(rules.people.join(', '))}" aria-label="${escapeHtml(t('wmByPeople'))}" placeholder="${escapeHtml(t('wmByPeoplePh'))}" ${pageCall('change', 'wmRuleWords', ['people', { $: 'value' }])} />`)}
       <p class="wm-note">${escapeHtml(t('wmOrder'))}</p>
     </div>
-    <p class="wm-note">${escapeHtml(`${t('wmSavedAtOnce')} ${load}`)}</p>`;
+    <p class="wm-note">${escapeHtml(`${t('wmSavedAtOnce')} ${load}`)}</p>`);
 }
 
 // The languages of the translation, read once for the editor (the studio's list)
