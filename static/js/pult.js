@@ -118,7 +118,9 @@ function stripState() {
       acts: [act('studioMark', [], `★ ${t('stripMark')}`, '', t('stripMarkTip'))] };
   }
   const liveMeeting = live && !strip.skip.has(live.key) ? live : null;
-  if (liveMeeting || (strip.call && !strip.skip.has(`call:${strip.call}`))) {
+  // «Без записи» (static/js/modes.js wmSilent): the meetings and the calls pass silently, nothing asks «Записать?»
+  const silent = typeof wmSilent === 'function' && wmSilent();
+  if (!silent && (liveMeeting || (strip.call && !strip.skip.has(`call:${strip.call}`)))) {
     const e = liveMeeting;
     const st = e ? hmMeetingState(e) : '';
     // its recording was made and stopped before the meeting's end: said so, not «Автозапись не началась»

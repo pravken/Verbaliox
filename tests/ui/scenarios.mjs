@@ -4077,6 +4077,75 @@ await step('export menu', async () => {
   await page.setViewportSize({ width: 1300, height: 860 });
 });
 
+// Work modes (asked by the user): «Режим» and its switch in the head of «Сегодня» (an icon each, the name on the one in
+// force), arrows move along it, the strip under the head says what the mode does; the gear opens «Режимы работы», where a
+// change (the transcription, the note and one of its parts, the screen) is saved at once and the strip and the settings
+// follow. The switch stands on the head's row in one height with «День · Неделя · Месяц» (measured, not by eye)
+await step('work modes: switch, editor, strip', async () => {
+  const strip = () => page.evaluate(() => document.getElementById('td-mode').textContent);
+  await page.evaluate(() => { document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(m => m.classList.add('hidden')); dbSave({ span: 'day' }); switchAppView('home'); });
+  await until(() => document.querySelectorAll('#td-modes [role="radio"]').length === 4 && !document.getElementById('td-mode').classList.contains('hidden'),
+    'the mode switch or its strip is not drawn');
+  const box = await page.evaluate(() => {
+    const r = el => el.getBoundingClientRect();
+    const seg = r(document.getElementById('td-modes')), spans = r(document.getElementById('td-spans')), gear = r(document.getElementById('td-modes-gear'));
+    const btns = [...document.querySelectorAll('#td-modes [role="radio"]')].map(r);
+    const shown = [...document.querySelectorAll('#td-modes .wm-lbl')].filter(x => getComputedStyle(x).display !== 'none').length;
+    return { seg: Math.round(seg.height), spans: Math.round(spans.height), mid: Math.round(seg.top + seg.height / 2), gearMid: Math.round(gear.top + gear.height / 2),
+      tops: [...new Set(btns.map(b => Math.round(b.top)))], heights: [...new Set(btns.map(b => Math.round(b.height)))], shown,
+      titled: [...document.querySelectorAll('#td-modes [role="radio"]')].every(b => b.title) };
+  });
+  expect(box.seg === box.spans && box.tops.length === 1 && box.heights.length === 1 && Math.abs(box.mid - box.gearMid) <= 1 && box.shown === 1 && box.titled,
+    `the mode switch is not aligned: ${JSON.stringify(box)}`);
+  // a click turns a mode on: its settings written, the strip says what it does
+  await page.click('#td-modes [data-mode="sum"]');
+  await until(() => document.querySelector('#td-modes [data-mode="sum"]').getAttribute('aria-checked') === 'true'
+    && state.system.settings.meet_auto_all === 'true' && state.system.settings.call_auto_record === 'true', '«Запись и итоги» did not turn on');
+  expect((await strip()).includes(await page.evaluate(() => t('wmRec_calendar_calls'))), `the strip: ${await strip()}`);
+  // the arrows move along the switch
+  await page.focus('#td-modes [data-mode="sum"]');
+  await page.keyboard.press('ArrowLeft');
+  await until(() => document.querySelector('#td-modes [data-mode="rec"]').getAttribute('aria-checked') === 'true'
+    && document.activeElement === document.querySelector('#td-modes [data-mode="rec"]') && state.system.settings.call_auto_record === 'false',
+    'ArrowLeft did not move to «Только запись»');
+  // the gear opens the editor on the mode in force
+  await page.click('#td-modes-gear');
+  await until(() => !document.getElementById('modal-modes').classList.contains('hidden') && document.getElementById('wm-name').value === t('wmName_rec'),
+    'the editor did not open on «Только запись»');
+  await page.selectOption('#wm-f-transcribe', 'manual');
+  await until(() => document.getElementById('td-mode').textContent.includes(t('wmTx_manual'))
+    && document.querySelector('#wm-f-summary').closest('.wm-row').hasAttribute('data-dim'), 'the strip did not follow «Расшифровка: вручную»');
+  await page.selectOption('#wm-f-transcribe', 'now');
+  await until(() => !document.querySelector('#wm-f-summary').closest('.wm-row').hasAttribute('data-dim'), 'the summary row stayed dimmed');
+  await page.click(`#wm-body button[role="switch"][aria-label="${await page.evaluate(() => t('wmNote'))}"]`);
+  await until(() => state.system.settings.obsidian_auto === 'true' && document.getElementById('td-mode').textContent.includes(t('wmNoteOn')),
+    'the note switch did not reach the settings and the strip');
+  await page.click('#wm-body input[data-part="stats"]');
+  await until(() => state.system.settings.obsidian_stats === 'false' && !document.querySelector('#wm-body input[data-part="stats"]').checked,
+    'a part of the note did not reach the settings');
+  expect(await page.evaluate(() => fetch('/api/work-modes').then(r => r.json()).then(d => d.modes.find(m => m.id === 'rec').parts.stats === false)),
+    'the part of the note was not saved in the mode');
+  // the screen: the app records it itself; where it cannot (not Windows), the strip says the sound only is recorded
+  await page.selectOption('#wm-f-screen', 'desktop');
+  await until(() => state.system.settings.record_screen === 'desktop'
+    && document.getElementById('td-mode').textContent.includes(WM.data.screen_supported ? t('wmScreenLine_desktop') : t('wmScreenUnsupported')),
+    'the screen of the mode did not reach the strip');
+  // Settings says which rows the mode decides
+  await page.evaluate(() => closeModal('modes'));
+  await page.evaluate(() => openModal('settings', 'general'));
+  await until(() => (document.getElementById('set-analysis-after-meetings').closest('.sx-row').querySelector('.wm-gov') || {}).textContent?.includes(t('wmName_rec')),
+    'the governed row of Settings does not say so');
+  await page.evaluate(() => closeModal('settings'));
+  // back as it was: «Без записи», the mode's fields as they came
+  await page.evaluate(async () => {
+    await fetch('/api/work-modes/rec', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { transcribe: 'background', note: false, screen: 'none', parts: { stats: true } } }) });
+    await wmPick('off');
+    switchAppView('home');
+  });
+  await until(() => state.system.settings.meet_auto_all === 'false' && state.system.settings.obsidian_stats === 'true', 'the settings did not come back');
+});
+
 // The player docked under the other sections (reported by the user: a recording played on after another section was
 // opened, and nothing showed what was playing or where; then asked for the player itself, not a small copy). The same
 // #player-footer element moves into #player-dock with its sizes kept, the section above gets shorter, play / pause

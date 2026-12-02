@@ -952,6 +952,7 @@ function openModal(name, tab) {
     try { last = localStorage.getItem('verbaliox_settings_tab'); } catch (e) {}
     selectSettingsTab(tab || last || 'general');
     syncSettingsFormFromState();  // settings.js: what the import window and the home page changed since
+    if (typeof wmMarkSettings === 'function') wmMarkSettings();  // «Задаётся режимом» (static/js/modes.js)
     loadVoiceProfiles();
     loadDubInfo();
     populateAudioInputDevices();

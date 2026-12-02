@@ -5830,3 +5830,110 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 .imp-split-main:hover, .imp-split-more:hover, .imp-split-more[aria-expanded="true"] { background: var(--accent-deep); }
 .st-pill.tb-studio.is-call { border-color: rgba(48, 209, 88, 0.8); }
 .st-pill.tb-studio.is-on { border-color: rgb(var(--accent-rgb) / 0.55); background: rgb(var(--accent-rgb) / 0.14); color: var(--accent-text); }
+
+/* --- The work modes (static/js/modes.js): «Режим» and its switch in the head of «Сегодня», the strip of what the mode
+   does under it, the chip of a meeting with a mode of its own, the window «Режимы работы» --- */
+.wm-head { display: flex; align-items: center; gap: 10px; }
+.wm-head.hidden { display: none; }
+.wm-switch { display: inline-flex; align-items: center; gap: 2px; height: var(--ctl-h); box-sizing: border-box; padding: 0 3px 0 0;
+  border-radius: var(--ctl-r); background: rgba(255, 255, 255, 0.06); }
+.wm-switch .wm-seg { background: none; }
+/* the icon of each mode; its name only on the one in force (the head does not grow), the tooltip on all */
+.wm-btn { padding: 0 8px; gap: 6px; }
+.wm-btn svg { width: 16px; height: 16px; flex: none; }
+.wm-btn .wm-lbl { display: none; }
+.wm-btn.tk-on .wm-lbl { display: inline; }
+.wm-btn:focus-visible, .wm-gear:focus-visible, .hm-mt-mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wm-btn.wm-i-off.tk-on svg { color: var(--hc-dim, #8E8E93); }
+.wm-btn.wm-i-rec.tk-on svg { color: #FF453A; }
+.wm-gear { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; color: var(--hc-dim, #AEAEB2);
+  border-left: 1px solid var(--line); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.wm-gear:hover { color: #F5F5F7; background: rgba(255, 255, 255, 0.08); }
+.wm-gear svg { width: 15px; height: 15px; }
+
+.wm-plan { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.07)); }
+.wm-plan.hidden { display: none; }
+.wm-plan-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.wm-plan-h b { font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; }
+.wm-why { font-size: var(--fs-caption); color: var(--accent-text); }
+.wm-sub { font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
+.wm-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.wm-step { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 11px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
+.wm-step h4 { margin: 0; font-size: var(--fs-label); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hc-dim, #8E8E93); }
+.wm-step ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.wm-step li { display: flex; align-items: baseline; gap: 7px; font-size: var(--fs-caption); color: #E5E5EA; min-width: 0; }
+.wm-step li::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 3px; background: #30D158; transform: translateY(-1px); }
+.wm-step li.wm-no { color: var(--hc-dim, #8E8E93); }
+.wm-step li.wm-no::before { background: transparent; box-shadow: inset 0 0 0 1px #636366; }
+.wm-step li.wm-warn { color: #FF9F0A; }
+.wm-step li.wm-warn::before { box-shadow: inset 0 0 0 1px #FF9F0A; }
+@media (max-width: 900px) { .wm-steps { grid-template-columns: minmax(0, 1fr); } }
+
+/* the meeting's own mode: one slot of one width in every card, empty without one (the ⋯ stays in its place) */
+.hm-mt-mode { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; box-sizing: border-box;
+  border-radius: 6px; color: var(--accent-text); }
+button.hm-mt-mode { border: 1px solid rgb(var(--accent-rgb) / 0.55); background: rgb(var(--accent-rgb) / 0.12); cursor: pointer; }
+button.hm-mt-mode:hover { background: rgb(var(--accent-rgb) / 0.22); }
+.hm-mt-mode svg { width: 13px; height: 13px; }
+
+/* the window «Режимы работы» */
+.wm-dialog { width: min(980px, calc(100vw - 48px)); max-height: calc(100vh / var(--ui-zoom, 1) - 60px); display: flex; flex-direction: column; gap: 14px;
+  padding: 20px 22px 18px; border-radius: 16px; background: var(--surface-dialog, var(--panel)); border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.1));
+  box-shadow: var(--shadow-dialog); color: #F5F5F7; }
+.wm-ed { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 0; flex: 1; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.wm-list { display: flex; flex-direction: column; gap: 2px; padding: 8px; background: rgba(255, 255, 255, 0.03); border-right: 1px solid var(--line); overflow-y: auto; }
+.wm-item { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; height: 32px; padding: 0 9px; border-radius: 7px;
+  font-size: var(--fs-ui); color: #E5E5EA; text-align: left; }
+.wm-item:hover { background: rgba(255, 255, 255, 0.06); }
+.wm-item.on { background: rgb(var(--accent-rgb) / 0.18); color: #FFFFFF; }
+.wm-item-ic { display: inline-flex; color: var(--hc-dim, #AEAEB2); }
+.wm-item-ic svg { width: 16px; height: 16px; }
+.wm-item-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wm-item-on { min-width: 8px; font-size: var(--fs-label); color: #30D158; }
+.wm-add { color: var(--accent-text); }
+.wm-add .wm-item-ic { color: var(--accent-text); }
+.wm-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 14px 18px 16px; overflow-y: auto; }
+.wm-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wm-name { flex: 1; min-width: 160px; height: 32px; padding: 0 8px; border-radius: 8px; border: 1px solid transparent; background: transparent;
+  font-size: 16px; font-weight: 600; color: #F5F5F7; }
+.wm-name:hover, .wm-name:focus { border-color: var(--line); outline: none; background: rgba(255, 255, 255, 0.04); }
+.wm-on-chip { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 13px; font-size: var(--fs-label);
+  color: #30D158; border: 1px solid rgba(48, 209, 88, 0.45); }
+.wm-danger { color: #FF8A80 !important; }
+.wm-grp { display: flex; flex-direction: column; }
+.wm-grp > h4 { margin: 0 0 2px; font-size: var(--fs-label); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hc-dim, #8E8E93); }
+.wm-row { display: grid; grid-template-columns: minmax(0, 1fr) 260px; align-items: center; gap: 14px; padding: 8px 0; }
+.wm-row + .wm-row { border-top: 1px solid var(--hc-line, rgba(255, 255, 255, 0.06)); }
+.wm-row[data-dim] { opacity: 0.45; }
+.wm-row.wm-row-block { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.wm-cap { display: flex; flex-direction: column; min-width: 0; }
+.wm-cap-l { font-size: var(--fs-ui); color: #F5F5F7; }
+.wm-cap small { margin-top: 2px; font-size: var(--fs-label); line-height: 1.4; color: var(--hc-dim, #8E8E93); }
+.wm-ctl { display: flex; justify-content: flex-end; min-width: 0; }
+.wm-sel { width: 260px; }
+.wm-parts { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 2.2fr) minmax(0, 1fr); gap: 4px 16px; }
+.wm-parts .mdc-item { height: auto; min-height: 28px; line-height: 1.3; }
+.wm-parts-g { display: flex; flex-direction: column; min-width: 0; }
+/* «Итоги» holds the most parts: two columns of its own */
+.wm-parts-g:nth-child(2) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; align-content: start; }
+.wm-parts-g:nth-child(2) > .mdc-cap { grid-column: 1 / -1; }
+.wm-scheds { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.wm-sched { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.wm-days { display: inline-flex; gap: 3px; }
+.wm-day { width: 30px; height: 26px; border-radius: 6px; border: 1px solid var(--line); font-size: var(--fs-label); color: var(--hc-dim, #AEAEB2); }
+.wm-day.on { background: rgb(var(--accent-rgb) / 0.22); border-color: rgb(var(--accent-rgb) / 0.6); color: #FFFFFF; }
+.wm-times { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
+.wm-time, .wm-words { height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.14)); background: var(--elevated);
+  color: #F5F5F7; font-size: var(--fs-caption); color-scheme: dark; }
+.wm-words { width: 260px; box-sizing: border-box; }
+.wm-time:focus, .wm-words:focus { outline: none; border-color: rgb(var(--accent-rgb) / 0.7); }
+.wm-add-rule { margin-top: 2px; }
+.wm-del { flex: none; }
+.wm-note { margin: 0; font-size: var(--fs-label); line-height: 1.45; color: var(--hc-dim, #8E8E93); }
+@media (max-width: 760px) { .wm-ed { grid-template-columns: minmax(0, 1fr); } .wm-row { grid-template-columns: minmax(0, 1fr); } .wm-parts { grid-template-columns: minmax(0, 1fr); } }
+
+/* Settings: a row a work mode decides */
+.wm-gov { display: block; margin-top: 3px; font-size: var(--fs-label); line-height: 1.4; color: var(--accent-text); }
+.wm-gov-link { padding: 0; font-size: inherit; color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+.wm-gov-link:hover { color: #FFFFFF; }

@@ -388,8 +388,11 @@ async function shellQuickRecord() {
     }
     state.quickRecStay = true;  // startLiveRecording leaves the view as it is
     // In the open Studio it records what the Studio shows; from another view, with the chosen preset
-    if (state.appView === 'studio') await prepareStudio();
-    else await prepareStudio(state.recPresetId || defaultRecordPresetId());
+    if (state.appView === 'studio' && !state.recByMode) await prepareStudio();
+    else {
+      await prepareStudio(state.recPresetId || defaultRecordPresetId());
+      await wmApplyScreen(!!state.recByMode);  // the work mode's screen: the whole screen, the call's window or none
+    }
     await startLiveRecording();
   } finally {
     state.quickRecStay = false;
