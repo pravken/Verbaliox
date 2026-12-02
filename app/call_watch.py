@@ -115,7 +115,21 @@ def capturing_processes() -> List[str]:
     import ctypes
     from ctypes import wintypes
 
-    ole32, kernel32 = ctypes.windll.ole32, ctypes.windll.kernel32
+    ole32 = ctypes.windll.ole32
+    # COINIT_MULTITHREADED. Each call that succeeds (S_OK, or S_FALSE: already initialized) is undone by its own
+    # CoUninitialize: the watcher calls this every POLL_SEC and the server's request threads now and then, and the
+    # count only grew (found in review). Another mode on this thread (RPC_E_CHANGED_MODE): COM works, nothing to undo
+    hr = ole32.CoInitializeEx(None, 0)
+    try:
+        return _capturing_processes(ctypes, wintypes, ole32)
+    finally:
+        if hr in (0, 1):
+            ole32.CoUninitialize()
+
+
+def _capturing_processes(ctypes, wintypes, ole32) -> List[str]:
+    from app.procstat import image_name
+
     HRESULT = ctypes.c_long
 
     def method(obj, index, *argtypes):
@@ -126,7 +140,6 @@ def capturing_processes() -> List[str]:
         if obj:
             method(obj, 2)(obj)
 
-    ole32.CoInitializeEx(None, 0)  # COINIT_MULTITHREADED; already initialized is fine
     names: List[str] = []
     enum = ctypes.c_void_p()
     if ole32.CoCreateInstance(ctypes.byref(_guid("BCDE0395-E52F-467C-8E3D-C4579291692E")), None, 23,  # CLSCTX_ALL
@@ -166,14 +179,9 @@ def capturing_processes() -> List[str]:
                             continue
                         pid = wintypes.DWORD()
                         method(ctl2, 14, ctypes.POINTER(wintypes.DWORD))(ctl2, ctypes.byref(pid))
-                        h = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
-                        if h:
-                            buf, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
-                            if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
-                                name = buf.value.replace("/", "\\").split("\\")[-1].lower()
-                                if name not in names:
-                                    names.append(name)
-                            kernel32.CloseHandle(h)
+                        name = image_name(pid.value)
+                        if name and name not in names:
+                            names.append(name)
                     finally:
                         release(ctl2)
                         release(ctl)

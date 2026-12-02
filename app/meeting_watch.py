@@ -63,23 +63,15 @@ def teams_windows() -> List[tuple]:
     import ctypes
     from ctypes import wintypes
 
-    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    from app.procstat import image_name
+
+    user32 = ctypes.windll.user32
     out: List[tuple] = []
     names: Dict[int, str] = {}
 
     def process_name(pid: int) -> str:
         if pid not in names:
-            name = ""
-            h = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-            if h:
-                try:
-                    buf = ctypes.create_unicode_buffer(1024)
-                    size = wintypes.DWORD(1024)
-                    if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
-                        name = buf.value.replace("/", "\\").rsplit("\\", 1)[-1].lower()
-                finally:
-                    kernel32.CloseHandle(h)
-            names[pid] = name
+            names[pid] = image_name(pid)
         return names[pid]
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
