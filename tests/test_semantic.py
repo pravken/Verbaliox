@@ -145,8 +145,14 @@ class MeetingWaitTest(unittest.TestCase):
                 mock.patch.object(economy, "on", return_value=True):
             self.assertTrue(semantic._gpu_busy())
         with mock.patch.object(meeting_guard, "holds_queue", return_value=False), \
-                mock.patch.object(economy, "on", return_value=False):
+                mock.patch.object(economy, "on", return_value=False), \
+                mock.patch.object(meeting_guard, "window_hold", return_value={}):
             self.assertFalse(semantic._gpu_busy())
+        # «Фоновая обработка» holds the automatic work: the embedding model waits too
+        with mock.patch.object(meeting_guard, "holds_queue", return_value=False), \
+                mock.patch.object(economy, "on", return_value=False), \
+                mock.patch.object(meeting_guard, "window_hold", return_value={"kind": "idle"}):
+            self.assertTrue(semantic._gpu_busy())
 
 
 @needs_deps
