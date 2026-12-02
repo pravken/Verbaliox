@@ -65,11 +65,27 @@ class MeetingContextTest(unittest.TestCase):
             commitments.extract(self.mid)
         self.assertIn("what пиши по-английски", llm.chat.call_args_list[-1][0][1])
 
+    def test_tasks_and_their_second_look_are_in_the_language_of_the_analysis(self):
+        """A German meeting got its tasks in Russian, and the second look rewrote English tasks in Russian
+        (an outside review): both are told the language of the recording's analysis."""
+        from app.database import update_meeting_fields
+
+        update_meeting_fields(self.mid, language="de")
+        llm = mock.Mock(max_chars=100000)
+        llm.chat.return_value = '{"who": "Ольга", "what": "провести обход этажа", "due": "в четверг", "time": "00:00", "quote": "В четверг проведём обход этажа"}'
+        with mock.patch("app.llm.target", return_value=llm):
+            commitments.extract(self.mid)
+        first, second = llm.chat.call_args_list[0][0], llm.chat.call_args_list[-1][0]
+        self.assertIn("what пиши на немецком языке", first[1])
+        self.assertIn("Переписанную задачу пиши на немецком языке", second[0])  # the second look's own prompt
+        self.assertEqual(commitments.language_note("ru"), "")
+        self.assertIn("по-английски", commitments.language_note("en"))
+
     def test_an_answer_that_cannot_be_read_keeps_the_tasks(self):
         """Found in the audit: a model's answer without its list deleted every task found before."""
         llm = mock.Mock(max_chars=100000)
         llm.chat.return_value = '{"who": "Ольга", "what": "провести обход этажа", "due": "в четверг", "time": "00:00", "quote": "В четверг проведём обход этажа"}'
-        with mock.patch("app.llm.target", return_value=llm), mock.patch.object(commitments, "verify", side_effect=lambda items, m, llm: items):
+        with mock.patch("app.llm.target", return_value=llm), mock.patch.object(commitments, "verify", side_effect=lambda items, m, llm, **_: items):
             self.assertEqual(len(commitments.extract(self.mid)), 1)
             llm.chat.return_value = "Извините, я не могу выполнить эту задачу."
             self.assertEqual([x["what"] for x in commitments.extract(self.mid)], ["провести обход этажа"])
