@@ -728,9 +728,9 @@ class TrayController:
 
             self.window.evaluate_js(f"window.openFromNotice && window.openFromNotice({json.dumps(target)})")
 
-    # ---- «Только запись»: no model works, until turned off or for a time (app/economy.py; also in
-    # Settings → Общие); «Откладывать расшифровку и анализ во время встреч»: the transcription and the analysis
-    # wait while a meeting goes on (app/meeting_guard.py)
+    # ---- «Пауза обработки» (formerly «Только запись»): no model works, until turned off or for a time
+    # (app/economy.py; also in Settings → Общие). «Тихо во время встречи» is a field of the work mode now
+    # (app/work_modes.py, the «Режим» submenu)
     def _economy(self) -> bool:
         from app import economy
 
@@ -740,7 +740,7 @@ class TrayController:
         from app import economy
         from app.ui_lang import tr
 
-        name = tr("Только запись", "Recording only")
+        name = tr("Пауза обработки", "Processing pause")
         if economy.on():
             end = economy.until()
             hm = time.strftime('%H:%M', time.localtime(end)) if end else ""
@@ -764,23 +764,32 @@ class TrayController:
         end = economy.until() if now else 0
         hm = time.strftime('%H:%M', time.localtime(end)) if end else ""
         if now:
-            title = tr("Только запись", "Recording only")
+            title = tr("Пауза обработки", "Processing pause")
             text = (tr("Расшифровка, анализ и субтитры отложены", "Transcription, analysis and subtitles are on hold")
-                    + (tr(f" до {hm}", f" until {hm}") if end else tr(" до выключения режима", " until the mode is turned off")))
+                    + (tr(f" до {hm}", f" until {hm}") if end else tr(" до её выключения", " until it is turned off")))
         else:
-            title = tr("«Только запись» выключено", "“Recording only” is off")
+            title = tr("Пауза обработки выключена", "Processing pause is off")
             text = tr("Расшифровка и анализ продолжаются", "Transcription and analysis resume")
-        self.tray.notify(title, text, target="")
+        self._notify(title, text)  # silent in the quiet mode, as every tray notification but a recording's
 
-    def _meetings_quiet(self) -> bool:
-        from app import meeting_guard
+    # ---- the work modes (app/work_modes.py): the mode in force checked, why it is on (a schedule, a meeting) above
+    # them; a pick goes the way of the page's switch
+    def _mode_items(self):
+        from app import work_modes
 
-        return meeting_guard.enabled()
+        try:
+            return [(work_modes.tray_label(), work_modes.tray_items(), 0)]
+        except Exception as e:
+            print(f"[tray] modes: {e}", file=sys.stderr)
+            return []
 
-    def _toggle_meetings_quiet(self) -> None:
-        from app.database import update_settings
+    def _pick_mode(self, mode_id: str) -> None:
+        from app import work_modes
 
-        update_settings({"analysis_after_meetings": "false" if self._meetings_quiet() else "true"})
+        try:
+            work_modes.pick(mode_id)
+        except ValueError:
+            pass
 
     def _toggle_quiet(self) -> None:
         from app.database import update_settings
@@ -921,7 +930,7 @@ class TrayController:
     # ---- menu
     def menu_items(self):
         """Only what is used from the tray (asked by the user: the menu had too much): the window, recording,
-        dictation, the two modes, exit. Importing, the last recording, settings and the rest are in the window;
+        dictation, the work mode, the processing pause, exit. Importing, the last recording, settings and the rest are in the window;
         the quiet mode in Settings → Общие. Built at each opening, in the UI language of that moment."""
         from app.ui_lang import tr
 
@@ -938,8 +947,7 @@ class TrayController:
             *self._record_items(st),
             *self._dictation_item(st),
             (None, None, 0),
-            (tr("Откладывать расшифровку и анализ во время встреч", "Postpone transcription and analysis during meetings"), "meetings_quiet",
-             0x8 if self._meetings_quiet() else 0),  # MF_CHECKED
+            *self._mode_items(),
             *self._economy_items(),
             (None, None, 0),
             (tr("Выход", "Exit"), "quit", 0),
@@ -974,6 +982,7 @@ class TrayController:
         import json
 
         from app.database import get_all_settings
+        from app.work_modes import menu_text
 
         settings = get_all_settings()
         presets = [("call", tr("Созвон", "Call")), ("note", tr("Голосовая заметка", "Voice note")),
@@ -984,7 +993,7 @@ class TrayController:
         except ValueError:
             pass
         default = settings.get("record_default_preset") or "call"
-        return [(tr("Запись с набором", "Record with preset"), [(name + ("  ★" if pid == default else ""), f"record:{pid}", 0)
+        return [(tr("Запись с набором", "Record with preset"), [(menu_text(name) + ("  ★" if pid == default else ""), f"record:{pid}", 0)
                                           for pid, name in presets[:12]], 0)]
 
     def on_command(self, cmd: str) -> None:
@@ -994,8 +1003,8 @@ class TrayController:
         if cmd.startswith("economy:"):
             self._set_economy(cmd.split(":", 1)[1])
             return
-        if cmd == "meetings_quiet":
-            self._toggle_meetings_quiet()
+        if cmd.startswith("mode:"):
+            self._pick_mode(cmd.split(":", 1)[1])
             return
         if cmd == "hotkey_record":
             self._hotkey_record()
@@ -1466,6 +1475,11 @@ def main() -> None:
                     from app.database import init_db
 
                     init_db()
+                    from app import work_modes
+
+                    # the work modes made from the user's settings before the tray offers them (a pick made
+                    # before that wrote the mode over the settings of a version without modes)
+                    work_modes.ensure()
                 except Exception as e:
                     print(f"[db] {e}", file=sys.stderr)
             server_lock = threading.Lock()

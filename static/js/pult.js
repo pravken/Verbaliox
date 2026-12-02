@@ -118,7 +118,9 @@ function stripState() {
       acts: [act('studioMark', [], `★ ${t('stripMark')}`, '', t('stripMarkTip'))] };
   }
   const liveMeeting = live && !strip.skip.has(live.key) ? live : null;
-  if (liveMeeting || (strip.call && !strip.skip.has(`call:${strip.call}`))) {
+  // «Без записи» (static/js/modes.js wmSilent): the meetings and the calls pass silently, nothing asks «Записать?»
+  const silent = typeof wmSilent === 'function' && wmSilent();
+  if (!silent && (liveMeeting || (strip.call && !strip.skip.has(`call:${strip.call}`)))) {
     const e = liveMeeting;
     const st = e ? hmMeetingState(e) : '';
     // its recording was made and stopped before the meeting's end: said so, not «Автозапись не началась»
@@ -145,7 +147,7 @@ function stripState() {
     const min = Math.max(1, Math.ceil((next.s.getTime() - now) / 60e3));
     const known = home.events.find(x => x.key === next.key);
     const bf = known && known.before;
-    const people = (next.attendees || []).map(a => String(a).replace(/@.*$/, '')).filter(Boolean).slice(0, 4).join(', ');
+    const people = sortNames((next.attendees || []).map(a => String(a).replace(/@.*$/, '')).filter(Boolean)).slice(0, 4).join(', ');
     return { kind: 'soon', pill: t('stripSoon').replace('{n}', () => min), cls: 'blue', lead: next.title || t('hmUntitled'),
       meta: [`${stripClock(next.s)}–${stripClock(next.e)}`, stripService(next)].filter(Boolean).join(' · '),
       grow: people,
@@ -372,7 +374,7 @@ function holdTick() {
 }
 
 // «Начать сейчас» of a transcription waiting for the end of a meeting: asked as «Расшифровать» asks during a meeting
-// (static/js/workspace.js transcribeWithPickedModel)
+// (static/js/workspace.js submitRecogDialog)
 async function jobsRunNow(id) {
   const q = (state.queue || []).find(x => x.id === id) || {};
   const pause = holdPause();

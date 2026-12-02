@@ -91,53 +91,6 @@
     </div>
   </div>
 
-  <div id="modal-reconfigure" class="hidden fixed inset-0 modal-backdrop z-50 flex items-center justify-center p-4" data-click="closeModalOnBackdrop" data-click-args='[{"$": "event"}, "reconfigure"]'>
-    <div class="w-full max-w-md bg-apple-card border apple-border rounded-2xl shadow-2xl overflow-hidden modal-card">
-      <div class="p-6 space-y-4">
-        <div class="vx-head"><span class="vx-head-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12a7 7 0 11-2.05-4.95M19 4.5V8h-3.5"/></svg></span><div class="vx-head-tt"><h2 class="vx-head-t" data-i18n="reconfigTitle">Расшифровать заново</h2><p id="reconfig-recording-name" class="vx-head-sub truncate"></p></div>
-          <button data-click="closeModal" data-click-args='["reconfigure"]' data-i18n-title="tipCloseModal" title="Закрыть окно" data-i18n-aria="tipCloseModal" aria-label="Закрыть окно" class="vx-x">✕</button>
-        </div>
-
-        <div class="settings-card">
-          <div>
-            <label class="block text-[11.5px] text-apple-secondary mb-1" data-i18n="modelLabel">Модель распознавания</label>
-            <select id="reconfig-model" data-change="renderModelHints" data-i18n-title="tipSelectWhisper" title="Выберите модель Whisper" class="w-full bg-apple-sidebar border apple-border rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none">
-              <option value="large-v3-turbo">Whisper Turbo</option>
-              <option value="large-v3">Whisper Pro</option>
-            </select>
-            <p id="reconfig-model-hint" class="hidden text-[11px] text-apple-secondary mt-1"></p>
-          </div>
-          <div>
-            <label class="block text-[11.5px] text-apple-secondary mb-1" data-i18n="speechLangLabel">Язык речи</label>
-            <select id="reconfig-language" data-i18n-title="tipSelectSpeechLang" title="Выберите язык речи" class="w-full bg-apple-sidebar border apple-border rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none">
-              <option value="auto" data-i18n="impLangAuto">Определить автоматически</option>
-              <option value="mixed" data-i18n="langMixed">Несколько языков (RU + EN вперемешку)</option>
-              <option value="ru">Русский (RU)</option>
-              <option value="en">English (EN)</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-[11.5px] text-apple-secondary mb-1" data-i18n="speakersCountLabel">Число говорящих</label>
-            <select id="reconfig-speakers" data-i18n-title="tipSelectSpeakersCount" title="Выберите количество участников" class="w-full bg-apple-sidebar border apple-border rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none">
-              <option value="0" data-i18n="impLangAuto">Определить автоматически</option>
-              <option value="1">1</option>
-              <option value="2">2</option>
-              <option value="3">3</option>
-              <option value="4">4</option>
-              <option value="5">5</option>
-              <option value="6">6</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="pt-2 flex justify-end gap-2">
-          <button data-click="closeModal" data-click-args='["reconfigure"]' data-i18n-title="tipCancelBtn" title="Отменить изменения" class="ui-btn ui-btn-subtle px-3.5" data-i18n="cancel">Отмена</button>
-          <button data-click="submitReconfigure" data-i18n-title="tipRerunBtn" title="Расшифровать запись заново с этими параметрами" class="ui-btn ui-btn-primary px-4" data-i18n="rerunBtn">Расшифровать заново</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- =========================================================================
        MODAL: TRANSLATE TEXT + SUBTITLES
        ========================================================================= -->
@@ -275,6 +228,18 @@
   </div>
 
   <!-- «Сведения о записи» (Ctrl+I, ⋯ of the record, «Сведения…» in «Звук»): rpOpenInfo in redesign_player.js — here, not in the record view, so it opens over every view -->
+  <!-- «Режимы работы» (static/js/modes.js): the modes on the left, the chosen one's settings on the right, saved at once -->
+  <div id="modal-modes" class="hidden fixed inset-0 modal-backdrop z-50 flex items-center justify-center p-4" data-click="closeModalOnBackdrop" data-click-args='[{"$": "event"}, "modes"]'>
+    <div class="wm-dialog modal-card">
+      <div class="vx-head"><span class="vx-head-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span><div class="vx-head-tt"><h2 class="vx-head-t" data-i18n="wmEditorTitle">Режимы работы</h2></div>
+        <button data-click="closeModal" data-click-args='["modes"]' data-i18n-title="tipCloseModal" title="Закрыть окно" data-i18n-aria="tipCloseModal" aria-label="Закрыть окно" class="vx-x">✕</button>
+      </div>
+      <div class="wm-ed">
+        <nav id="wm-list" class="wm-list" data-i18n-aria="wmEditorTitle" aria-label="Режимы работы"></nav>
+        <div id="wm-body" class="wm-body"></div>
+      </div>
+    </div>
+  </div>
   <div id="modal-recinfo" class="hidden fixed inset-0 modal-backdrop z-50 flex items-center justify-center p-4" data-click="closeModalOnBackdrop" data-click-args='[{"$": "event"}, "recinfo"]'>
     <div class="ri-dialog modal-card">
       <div class="vx-head"><span class="vx-head-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.5"/></svg></span><div class="vx-head-tt"><h2 class="vx-head-t" data-i18n="rdPlyrInfoTitle">Сведения о записи</h2></div>

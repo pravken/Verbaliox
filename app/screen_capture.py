@@ -136,3 +136,48 @@ def list_windows() -> List[Dict[str, Any]]:
 
     user32.EnumWindows(on_window, 0)
     return out
+
+
+# Zoom's meeting window, by its title in the languages Zoom is used with (the main window is «Zoom» or «Zoom Workplace»)
+ZOOM_MEETING_TITLES = ("zoom meeting", "конференция zoom", "zoom-конференция", "совещание zoom", "zoom webinar",
+                       "вебинар zoom")
+
+
+def meeting_window_title(teams: List[tuple], zoom: List[str]) -> str:
+    """The title of the call's window among the windows of Teams ((handle, title)) and Zoom (titles): the Teams
+    meeting (app/meeting_watch.meeting_title), else Zoom's meeting window; "" when none is open."""
+    from app.meeting_watch import meeting_title
+
+    for _hwnd, title in teams:
+        if meeting_title([title]):
+            return title
+    for title in zoom:
+        if any(t in title.lower() for t in ZOOM_MEETING_TITLES):
+            return title
+    return ""
+
+
+def meeting_window() -> str:
+    """The window of the call going on, for «Экран: окно встречи» of a work mode (app/work_modes.py): the exact title
+    gdigrab records it by, or "" (then the whole screen is recorded). Windows only."""
+    if not supported():
+        return ""
+    try:
+        from app import meeting_watch
+
+        meeting = meeting_watch.current().get("title") or ""  # a chat window titled like a meeting is no call
+        # a minimized window has no picture for gdigrab (FFmpeg ends at once): as for Zoom, it is not the call's
+        # window, the whole screen is recorded (found in review)
+        teams = [w for w in meeting_watch.teams_windows()
+                 if meeting and meeting_watch.meeting_title([w[1]]) == meeting and not _minimized(w[0])]
+        zoom = [w["title"] for w in list_windows() if "zoom" in w["title"].lower() and not w.get("minimized")]
+        return meeting_window_title(teams, zoom)
+    except Exception:
+        return ""
+
+
+def _minimized(hwnd: int) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    return bool(ctypes.windll.user32.IsIconic(wintypes.HWND(hwnd)))

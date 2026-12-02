@@ -47,6 +47,8 @@ CHOICES = {"date_folders": {"off", "day", "month", "year_month"},
            "live_speed": {"quality", "fast"},
            # when the automatic work of the queue may start (app/queue_window.py)
            "queue_when": {"always", "idle", "schedule", "idle_or_schedule"},
+           # what follows a recording, the screen recorded with it (app/work_modes.py)
+           "record_transcribe": {"now", "background", "manual"}, "record_screen": {"none", "desktop", "window"},
            "cpu_threads": {"auto", "2", "4", "6", "8", "12", "16", "all"},
            "onnx_gigaam_device": {"auto", "cpu"}, "onnx_parakeet_device": {"auto", "cpu"},
            "mem_reserve_ram": {"auto", "2", "3", "4", "6", "8", "12", "16"},
@@ -64,7 +66,9 @@ OLLAMA_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$")
 # (/api/summary-templates). POST /api/settings leaves them alone
 SERVER_KEYS = frozenset({"clean_exit", "interrupted_job_runs", "economy_until", "voice_filter_rate", "update_notified",
                          "update_ready_notified", "tray_told", "work_reminded_day", "watch_folder_baseline",
-                         "summary_templates", "diarizer_engine"})
+                         "summary_templates", "diarizer_engine",
+                         # the work modes: their own routes (/api/work-modes, app/work_modes.py)
+                         "work_modes", "work_mode", "work_mode_hold", "work_mode_applied"})
 # Names of a computer of the local network (http is fine there): one word ("nas") or a local suffix
 _LOCAL_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain")
 
@@ -166,6 +170,12 @@ def clean(key: str, value: Any) -> str:
         from app.translation import TEXT_LANGUAGES
 
         if text_s and text_s != "auto" and text_s not in TEXT_LANGUAGES:
+            raise ValueError(f"{key}: недопустимое значение")
+        return text_s
+    if key == "auto_summary_extra":  # a template made after the automatic protocol (app/work_modes.EXTRA_SUMMARIES)
+        from app.work_modes import EXTRA_SUMMARIES
+
+        if text_s and text_s not in EXTRA_SUMMARIES and not (text_s.startswith("tpl:") and len(text_s) <= 68):
             raise ValueError(f"{key}: недопустимое значение")
         return text_s
     if key == "analysis_lang":  # «Как в записи» or a language the prompts name (app/analysis_lang.py)

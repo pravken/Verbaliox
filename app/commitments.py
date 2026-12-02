@@ -79,11 +79,28 @@ _SYSTEM_MFU = (
 )
 def language_note(lang: Optional[str]) -> str:
     """A meeting in English gets its tasks in English: Russian tasks stood in its English protocol
-    (bench-report/analysis-chain.md). Russian and an unknown language: as the prompt says."""
-    if not str(lang or "").lower().startswith("en"):
+    (bench-report/analysis-chain.md). Another language of the analysis (German, several...): that one, as the
+    protocol is asked (Russian tasks stood in a German protocol: an outside review). Russian: as the prompt says."""
+    code = str(lang or "").strip().lower()
+    if code.startswith("en"):
+        return ("Встреча на английском: поле what пиши по-английски, как это сказали на встрече; "
+                "имена — как в расшифровке.\n\n")
+    if not code or code.startswith("ru"):
         return ""
-    return ("Встреча на английском: поле what пиши по-английски, как это сказали на встрече; "
-            "имена — как в расшифровке.\n\n")
+    from app.ollama_client import _lang_phrase
+
+    return f"Поле what пиши {_lang_phrase(code)}; имена — как в расшифровке.\n\n"
+
+
+def _check_prompt(lang: Optional[str]) -> str:
+    """The second look's prompt: a task it rewrites stays in the language of the analysis (an English task was
+    rewritten in Russian: an outside review)."""
+    code = str(lang or "").strip().lower()
+    if not code or code.startswith("ru"):
+        return _CHECK
+    from app.ollama_client import _lang_phrase
+
+    return _CHECK + f" Переписанную задачу пиши {_lang_phrase(code)}."
 
 
 MFU_MAX_CHARS = 20000
@@ -218,10 +235,11 @@ def _context(item: Dict[str, Any], lines: List[tuple]) -> str:
     return "\n".join(near)[:1500]
 
 
-def verify(items: List[Dict[str, Any]], m: Dict[str, Any], llm: Any, batch: int = 12) -> List[Dict[str, Any]]:
+def verify(items: List[Dict[str, Any]], m: Dict[str, Any], llm: Any, batch: int = 12,
+           answer_lang: Optional[str] = None) -> List[Dict[str, Any]]:
     """A second look by the model at each task found, with the lines around it: what is discussion, an
     opinion or a report of work goes. An answer the model gives in no readable form keeps the batch as
-    it is (the first pass already found them)."""
+    it is (the first pass already found them). answer_lang: the language a rewritten task is written in."""
     if not items:
         return items
     from app.ollama_client import format_timestamp
@@ -241,7 +259,7 @@ def verify(items: List[Dict[str, Any]], m: Dict[str, Any], llm: Any, batch: int 
             blocks.append(f"{i}.{when} {x['who'] or 'кто-то'}: {x['what']}\nСлова: «{x['quote']}»"
                           + (f"\nРядом:\n{_context(x, lines)}" if x.get("at") is not None else ""))
         try:
-            answer = llm.chat(_CHECK, "\n\n".join(blocks), short=True)
+            answer = llm.chat(_check_prompt(answer_lang), "\n\n".join(blocks), short=True)
         except Exception:
             kept.extend(part)
             continue
@@ -572,7 +590,7 @@ def extract(meeting_id: int, model_name: Optional[str] = None, hints: Optional[s
     except Exception as e:
         print(f"[commitments] directory names: {e}", flush=True)
     items = prune([x for x in found if supported(x, m) and not in_meeting_action(x)])
-    items = verify(items, m, llm)  # a second look, task by task, with the lines around it
+    items = verify(items, m, llm, answer_lang=answer_lang)  # a second look, task by task, with the lines around it
     items = [x for x in items if not in_meeting_action(x)]
     dismissed = _dismissed(meeting_id)
     items = [x for x in items if not _was_dismissed(x, dismissed)]  # the user deleted it: it does not come back

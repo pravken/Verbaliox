@@ -190,13 +190,15 @@ def status() -> Dict[str, Any]:
 # ------------------------------------------------------------------ background indexer
 def _gpu_busy() -> bool:
     """Something else needs the computer now: a job, live captions, or a meeting (app/meeting_guard: the
-    embedding model in Ollama is not loaded during a call, as the speech models are not), or «Только запись»."""
+    embedding model in Ollama is not loaded during a call, as the speech models are not), «Пауза обработки», or
+    «Фоновая обработка» holding the automatic work (the computer busy, or before the schedule)."""
     try:
         from app import economy, live, meeting_guard, transcriber
 
         with transcriber._jobs_lock:
             jobs = bool(transcriber._active_jobs)
-        return jobs or bool(live.active_session_count()) or meeting_guard.holds_queue() or economy.on()
+        return (jobs or bool(live.active_session_count()) or meeting_guard.holds_queue() or economy.on()
+                or bool(meeting_guard.window_hold()))
     except Exception:
         return False
 

@@ -154,7 +154,9 @@ def run_now(meeting_id: int) -> bool:
         if meeting_id not in _active_jobs:
             return False
         # held by a meeting, or by «Фоновая обработка»: it goes now; else it was the captions it waited for
-        meeting_first = (_held_said[0] or bool(_window_said[0])) and int(meeting_id) not in _forced
+        # (one asked by hand is not held by «Фоновая обработка», _waits_for_window)
+        window = bool(_window_said[0]) and int(meeting_id) not in _manual
+        meeting_first = (_held_said[0] or window) and int(meeting_id) not in _forced
         _forced.add(int(meeting_id))
         if not meeting_first:
             _forced_captions.add(int(meeting_id))
@@ -276,6 +278,10 @@ def meeting_holds() -> bool:
 
 
 _window_said: List[str] = [""]  # what «Фоновая обработка» holds the automatic jobs for: "idle", "schedule" or ""
+# an automatic analysis was queued since the last parking: the queue looks at the window only between jobs, so one
+# queued while the window was open for a moment (a job of the user's running) finds it held again under the same
+# kind, with no change of _window_said to park it — it would stay queued as processing for hours
+_park_due: List[bool] = [False]
 
 
 def _window_holds() -> bool:
@@ -285,13 +291,15 @@ def _window_holds() -> bool:
         kind = str(meeting_guard.window_hold().get("kind") or "")
     except Exception:
         kind = ""
-    if kind != _window_said[0]:
-        was = _window_said[0]
+    was = _window_said[0]
+    if kind != was:
         _window_said[0] = kind
         print(f"[queue] {'the automatic jobs wait: ' + kind if kind else 'the automatic jobs may start'}", flush=True)
         _publish_queue_changed()
-        if kind and not was:  # called under the queue's lock: the analyses waiting are parked on a thread of their own
-            threading.Thread(target=park_window_analyses, daemon=True, name="queue_park").start()
+    if kind and (not was or _park_due[0]):
+        _park_due[0] = False
+        # called under the queue's lock: the analyses waiting are parked on a thread of their own
+        threading.Thread(target=park_window_analyses, daemon=True, name="queue_park").start()
     return bool(kind)
 
 
@@ -667,9 +675,11 @@ def clean_meeting_transcript(meeting_id: int) -> Dict[str, Any]:
     return {"meeting": updated, "removed_count": removed_box[0]}
 
 
-def enqueue_meeting_job(meeting_id: int, manual: bool = False) -> bool:
+def enqueue_meeting_job(meeting_id: int, manual: bool = False, progress: Optional[Dict[str, Any]] = None) -> bool:
     """Queues a job unless the same recording is already queued or being processed. manual: the user asked for
-    it (the import window, «Повторить»): «Фоновая обработка» does not hold it."""
+    it (the import window, «Повторить»): «Фоновая обработка» does not hold it. progress: the recording's status
+    once the job is its own and before it can start (update_meeting_progress) — set before, it overwrote the
+    status of a job queued meanwhile by another way."""
     with _jobs_lock:
         if meeting_id in _active_jobs:
             return False
@@ -680,6 +690,8 @@ def enqueue_meeting_job(meeting_id: int, manual: bool = False) -> bool:
         else:
             _manual.discard(int(meeting_id))
         token = _queue_add(meeting_id, "transcribe")
+    if progress:
+        update_meeting_progress(meeting_id, **progress)
     _submit_job(token, _run_job, meeting_id)
     _publish_queue_changed()
     return True
@@ -819,8 +831,10 @@ def _run_dub_job(meeting_id: int, target_lang: str, back: str = "completed", tok
         _run_pending_exports(meeting_id)
 
 
-def _enqueue_side_job(meeting_id: int, kind: str, lang: str, status: str, queued_text: str, runner, *args) -> bool:
-    """Queues a job that works on a finished transcript (translation, subtitle rendering)."""
+def _enqueue_side_job(meeting_id: int, kind: str, lang: str, status: str, queued_text: str, runner, *args,
+                      auto: bool = False) -> bool:
+    """Queues a job that works on a finished transcript (translation, subtitle rendering); auto: an automatic
+    analysis, marked in its queue entry before the executor has it (park_window_analyses looks for the mark)."""
     back = _status_to_return(meeting_id)
     with _jobs_lock:
         if meeting_id in _active_jobs:
@@ -828,6 +842,8 @@ def _enqueue_side_job(meeting_id: int, kind: str, lang: str, status: str, queued
         _active_jobs.add(meeting_id)
         _cancel_requested.discard(meeting_id)
         token = _queue_add(meeting_id, kind, lang, back)
+        if auto:
+            _queue[-1]["auto"] = True  # «Фоновая обработка» holds it (_waits_for_window)
     update_meeting_progress(meeting_id, status=status, progress=0, stage_text=queued_text, error_message="", return_status=back)
     _submit_job(token, _run_side_job, meeting_id, back, runner, *args)
     _publish_queue_changed()
@@ -1134,6 +1150,7 @@ def _analysis_runner(meeting_id: int, asked: bool = False) -> str:
     if meeting_guard.busy(settings):  # a meeting began while it waited in the queue
         if asked:
             meeting_guard.defer(meeting_id, asked=True)  # done when it ends, still as asked
+        meeting_guard.came_back(meeting_id)  # sent again after it, even when it was shorter than a poll
         return "Анализ — после окончания встречи"
     m = get_meeting(meeting_id) or {}
     segments, speakers = m.get("segments") or [], m.get("speakers") or {}
@@ -1147,7 +1164,10 @@ def _analysis_runner(meeting_id: int, asked: bool = False) -> str:
         from app import llm
 
         if not llm.available(settings):
-            # no analysis model now (Ollama removed): the mark stays, said plainly
+            # no analysis model now (Ollama removed): the mark stays, said plainly; sent again once there is one
+            if asked:
+                meeting_guard.defer(meeting_id, asked=True)
+            meeting_guard.came_back(meeting_id, no_model=True)
             return "Анализ ждёт модель анализа: она недоступна"
         with meeting_guard.guard(meeting_id):
             _auto_analysis(meeting_id, settings, segments, speakers, lang)
@@ -1235,12 +1255,11 @@ def enqueue_analysis_job(meeting_id: int, asked: bool = False) -> bool:
         if meeting_guard.window_hold():
             meeting_guard.defer(meeting_id)
             return False
-    if not _enqueue_side_job(meeting_id, "analysis", "", "summarizing", "Анализ в очереди...", _analysis_runner, asked):
+    if not _enqueue_side_job(meeting_id, "analysis", "", "summarizing", "Анализ в очереди...", _analysis_runner, asked,
+                             auto=not asked):
         return False
-    with _jobs_lock:
-        for q in _queue:
-            if q["id"] == meeting_id and q["kind"] == "analysis":
-                q["auto"] = not asked  # «Фоновая обработка» holds it (_waits_for_window)
+    if not asked:
+        _park_due[0] = True  # held by the window when the queue next looks: parked even if its kind is unchanged
     return True
 
 
@@ -1550,6 +1569,10 @@ def _detect_speech_language(wav_path: Path, main: str, device: str, compute_type
     return "ru" if (info.language or "") == "ru" else "other"
 
 
+# What Whisper's «Пропуск тишины» drops: also what «Прослушать, как слышит модель» silences (app/model_hearing.py)
+WHISPER_VAD_PARAMETERS = {"min_silence_duration_ms": 450, "speech_pad_ms": 250}
+
+
 def _start_transcription(
     whisper_model: WhisperModel,
     wav_path: Path,
@@ -1561,7 +1584,7 @@ def _start_transcription(
     vad_enabled: bool,
     multilingual: bool = False,
 ):
-    vad_parameters = dict(min_silence_duration_ms=450, speech_pad_ms=250)
+    vad_parameters = dict(WHISPER_VAD_PARAMETERS)
     if batch_size > 0:
         # BatchedInferencePipeline decodes several ~30 s windows at once (much faster on GPU).
         # Without VAD it needs the windows spelled out.
@@ -1729,6 +1752,8 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
         )
         try:
             where = "Ollama"
+            # read once: a «Язык» chip changed meanwhile does not mark this overview as made in the new language
+            answer_lang = analysis_lang_for(meeting_id, detected_lang, settings)
             part_notes: Dict[str, Any] = {}  # the parts of a long recording, read once for both
             try:  # who was there, their names written right (app/people.meeting_roster)
                 from app.people import meeting_roster
@@ -1746,7 +1771,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
                 # those lists word for word)
                 try:
                     summary_md = analysis_chain.run(
-                        meeting_id, None, analysis_lang_for(meeting_id, detected_lang, settings), find_tasks=auto_tasks,
+                        meeting_id, None, answer_lang, find_tasks=auto_tasks,
                         stage=lambda text: update_meeting_progress(meeting_id, stage_text=text),
                         part_notes=part_notes,
                     )
@@ -1779,7 +1804,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
                     mfu=(get_meeting(meeting_id) or {}).get("mfu") or "",
                     features_note=features_note_for(get_meeting(meeting_id) or {}),
                     context_note=meeting_context_note(get_meeting(meeting_id) or {}, "protocol"),
-                    answer_lang=analysis_lang_for(meeting_id, detected_lang, settings),
+                    answer_lang=answer_lang,
                     part_notes=part_notes,
                     participants=roster,
                 )
@@ -1789,7 +1814,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
             if settings.get("summary_grounding", "true").lower() == "true" and not in_steps:
                 summary_md = ground_summary(summary_md, merged_segments, speakers_meta)
             summaries["protocol"] = summary_md
-            merge_summaries(meeting_id, {"protocol": summary_md}, remove=("error",))
+            merge_summaries(meeting_id, {"protocol": summary_md}, remove=("error",), lang=answer_lang)
             try:  # a task the protocol did not list is added to its «Следующие шаги»
                 analysis_chain.sync_next_steps(meeting_id)
             except Exception as sync_err:
@@ -1800,17 +1825,53 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
                     update_meeting_progress(meeting_id, stage_text="Темы разговора для таймлайна...")
                     chapters_md = generate_meeting_summary(
                         segments=merged_segments, speakers=speakers_meta, template_key="chapters",
-                        answer_lang=analysis_lang_for(meeting_id, detected_lang, settings), part_notes=part_notes,
+                        answer_lang=answer_lang, part_notes=part_notes,
                         participants=roster)
                     summaries["chapters"] = chapters_md
                     merge_summaries(meeting_id, {"chapters": chapters_md})
                 except Exception as ch_err:
                     print(f"[chapters] meeting {meeting_id}: {ch_err}", flush=True)
+            _extra_summary(meeting_id, settings, merged_segments, speakers_meta, detected_lang, part_notes, roster, summaries)
         except Exception as sum_err:
             # a cancel, or a meeting that began (app/meeting_guard.py), broke the request off: not an error
             if not _cancel_wanted(meeting_id) and not meeting_guard.interrupted(meeting_id):
                 summaries["error"] = str(sum_err)
                 merge_summaries(meeting_id, {"error": str(sum_err)})
+
+
+def _extra_summary(meeting_id: int, settings: Dict[str, str], segments: List[Dict[str, Any]], speakers: Dict[str, Any],
+                   detected_lang: str, part_notes: Dict[str, Any], roster: List[str], summaries: Dict[str, Any]) -> None:
+    """The work mode's «Итоги» beyond the protocol (auto_summary_extra, app/work_modes.py): a short summary, the
+    follow-up letter, the synopsis, the decisions or a template of the user's, made right after the protocol. A
+    failure is written to the log: the protocol is there."""
+    key = (settings.get("auto_summary_extra") or "").strip()
+    if not key or key == "protocol":
+        return
+    from app.analysis_lang import for_meeting as analysis_lang_for
+    from app.database import summary_templates
+    from app.grounding import maybe_ground
+
+    template_prompt = ""
+    if key.startswith("tpl:"):
+        tpl = next((x for x in summary_templates() if f"tpl:{x['id']}" == key), None)
+        if not tpl:
+            return
+        template_prompt = tpl["prompt"]
+    try:
+        update_meeting_progress(meeting_id, stage_text="Дополнительные итоги записи...")
+        m = get_meeting(meeting_id) or {}
+        md = generate_meeting_summary(
+            segments=segments, speakers=speakers, template_key=key, template_prompt=template_prompt,
+            user_notes=m.get("user_notes") or "", mfu=m.get("mfu") or "",
+            answer_lang=analysis_lang_for(meeting_id, detected_lang, settings), part_notes=part_notes,
+            participants=roster)
+        md = maybe_ground(md, key, m)
+        summaries[key] = md
+        merge_summaries(meeting_id, {key: md})
+    except Exception as e:
+        if _cancel_wanted(meeting_id):
+            raise
+        print(f"[summary] meeting {meeting_id}, {key}: {e}", flush=True)
 
 
 def _after_transcription(
@@ -2018,14 +2079,17 @@ ENSEMBLE_MAX_MODELS = 4  # with the main one, every speech model (the user asked
 ENSEMBLE_ALWAYS = "large-v3"  # Whisper Pro
 
 
-def ensemble_models(settings: Dict[str, str], main_model: str, lang: Optional[str], mixed: bool) -> List[str]:
+def ensemble_models(settings: Dict[str, str], main_model: str, lang: Optional[str], mixed: bool,
+                    for_recording: Optional[List[str]] = None) -> List[str]:
     """The other models of the precise mode for a recording: installed and knowing its language. The
-    ones chosen in the settings, else the most accurate installed ones (transcript_merge.ranked)."""
+    ones chosen for this recording («Распознать заново», for_recording), else the ones chosen in the
+    settings, else the most accurate installed ones (transcript_merge.ranked)."""
     from app import asr_onnx
     from app.model_manager import WHISPER_CATALOG, is_whisper_model_installed
     from app.transcript_merge import ranked
 
-    chosen = [m.strip() for m in (settings.get("asr_ensemble_models") or "").split(",") if m.strip()]
+    chosen = [str(m).strip() for m in (for_recording or []) if str(m).strip()] \
+        or [m.strip() for m in (settings.get("asr_ensemble_models") or "").split(",") if m.strip()]
     whisper_ids = {m["id"] for m in WHISPER_CATALOG}
     out: List[str] = []
     for m in chosen or ENSEMBLE_CANDIDATES:
@@ -2564,7 +2628,8 @@ def _process_meeting_job(meeting_id: int) -> None:
         # The precise mode: other models recognize the recording too, and the versions are merged
         ensemble_note = ""
         if processing.get("ensemble") and merged_segments and not _cancel_wanted(meeting_id):
-            extra = ensemble_models(settings, model_name, detected_lang or language, mixed)
+            extra = ensemble_models(settings, model_name, detected_lang or language, mixed,
+                                    processing.get("ensemble_models"))
             if not extra:
                 ensemble_note = "точный режим: нет других установленных моделей для этого языка"
             else:

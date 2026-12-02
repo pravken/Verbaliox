@@ -55,6 +55,12 @@ def _labels(meeting: Dict[str, Any]) -> Dict[str, str]:
     return _LABELS.get(lang, _LABELS["en"])
 
 
+def _recorded(meeting: Dict[str, Any]) -> str:
+    """The date of the recording, as the file name has it (app/media_date.py): when it was made, else when it was
+    added (the documents gave the date it was added, the file name the date it was made: an outside review)."""
+    return str(meeting.get("recorded_at") or meeting.get("created_at") or "")
+
+
 def _translation_note(meeting: Dict[str, Any], L: Dict[str, str]) -> str:
     info = meeting.get("translation_info")
     if not info:
@@ -97,9 +103,11 @@ def export_markdown(meeting: Dict[str, Any]) -> str:
     segments = meeting.get("segments") or []
     summaries = readable_summaries(meeting)
 
+    recorded = _recorded(meeting)
     lines = [
         f"# {title}",
         "",
+        *([f"- **{L['date']}:** {recorded}"] if recorded != created_at else []),
         f"- **{L['processed']}:** {created_at}",
         f"- **{L['duration']}:** {duration_str}",
         f"- **{L['model']}:** `{meeting.get('model_name', 'large-v3-turbo')}`",
@@ -147,7 +155,6 @@ def export_txt(meeting: Dict[str, Any]) -> str:
     times, names = _shown(meeting)
     L = _labels(meeting)
     title = meeting.get("title") or L["untitled"]
-    created_at = meeting.get("created_at", "")
     duration_str = format_timestamp(meeting.get("duration", 0.0))
     speakers = meeting.get("speakers") or {}
     segments = meeting.get("segments") or []
@@ -155,7 +162,7 @@ def export_txt(meeting: Dict[str, Any]) -> str:
 
     lines = [
         title,
-        f"{L['date']}: {created_at} | {L['duration']}: {duration_str}",
+        f"{L['date']}: {_recorded(meeting)} | {L['duration']}: {duration_str}",
     ]
     note = _translation_note(meeting, L)
     if note:
@@ -196,6 +203,7 @@ def export_json(meeting: Dict[str, Any]) -> str:
         "language": meeting.get("language"),
         "model_name": meeting.get("model_name"),
         "created_at": meeting.get("created_at"),
+        "recorded_at": _recorded(meeting),
         "speakers": meeting.get("speakers", {}),
         "summaries": meeting.get("summaries", {}),
         "segments": meeting.get("segments", []),
@@ -240,7 +248,7 @@ def export_docx(meeting: Dict[str, Any]) -> bytes:
     doc.add_heading(title, level=0)
 
     meta_p = doc.add_paragraph()
-    meta_p.add_run(f"{L['date']}: {meeting.get('created_at', '')}  |  ").italic = True
+    meta_p.add_run(f"{L['date']}: {_recorded(meeting)}  |  ").italic = True
     meta_p.add_run(
         f"{L['duration']}: {format_timestamp(meeting.get('duration', 0.0))}  |  "
     ).italic = True

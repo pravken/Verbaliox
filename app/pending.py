@@ -79,21 +79,15 @@ def queue_transcription(meeting_id: int, m: Dict[str, Any]) -> bool:
     """One recording to the recognition queue, the steps of «Повторить» (app/api/library.api_retry_meeting).
     False when it could not go (a download by link still runs, or it is in the queue already)."""
     from app import url_import
-    from app.database import update_meeting_progress
     from app.transcriber import enqueue_meeting_job
 
     if not m.get("media_path") and url_import.valid_url(m.get("filename") or ""):
         return url_import.restart(meeting_id, m["filename"])  # a download by link that did not finish
     if _busy(meeting_id):
         return False
-    update_meeting_progress(meeting_id, status="queued", progress=0,
-                            stage_text="Повторная постановка в очередь...", error_message="")
-    if enqueue_meeting_job(meeting_id, manual=True):
-        return True
-    # queued meanwhile by another way: the recording keeps what it showed (the job queued says its own)
-    update_meeting_progress(meeting_id, status=m.get("status") or "added", progress=m.get("progress") or 0,
-                            stage_text=m.get("stage_text") or "", error_message=m.get("error_message") or "")
-    return False
+    # queued meanwhile by another way: the recording is left as that job shows it
+    return enqueue_meeting_job(meeting_id, manual=True, progress={
+        "status": "queued", "progress": 0, "stage_text": "Повторная постановка в очередь...", "error_message": ""})
 
 
 def run(transcribe: bool = True, analyse: bool = True, ids: Optional[Iterable[int]] = None) -> Dict[str, Any]:

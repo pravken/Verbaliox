@@ -53,6 +53,26 @@ def _open(pid: int):
     return wintypes.HANDLE(h) if h else None
 
 
+def image_name(pid: int) -> str:
+    """The lower-case program file name of a process ("ms-teams.exe"), "" when it cannot be read; Windows only. The
+    handle is a whole HANDLE (_open): the int ctypes returns by default cuts one of 64 bits (found in review)."""
+    if sys.platform != "win32":
+        return ""
+    from ctypes import wintypes
+
+    h = _open(pid)
+    if not h:
+        return ""
+    k32 = ctypes.windll.kernel32
+    try:
+        buf, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        if not k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+            return ""
+        return buf.value.replace("/", "\\").rsplit("\\", 1)[-1].lower()
+    finally:
+        k32.CloseHandle(h)
+
+
 def rss(pid: int) -> Optional[int]:
     """The physical memory a process holds (its working set), in bytes; None when it cannot be read."""
     try:

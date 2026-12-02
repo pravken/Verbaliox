@@ -224,3 +224,40 @@ class QuietModeNoticesTest(unittest.TestCase):
 
     def test_without_quiet_mode_all_are_shown(self):
         self.assertEqual(len(self._shown(quiet=False)), 4)
+
+    def test_the_processing_pause_is_silent_in_quiet_mode(self):
+        """The tray's «Пауза обработки» said so through the quiet mode (it called the tray directly)."""
+        import run
+
+        app = run.TrayController.__new__(run.TrayController)
+        app.tray = mock.Mock()
+        for quiet, shown in ((True, 0), (False, 1)):
+            app.tray.notify.reset_mock()
+            with mock.patch.object(run.TrayController, "_quiet", return_value=quiet), \
+                    mock.patch("app.economy.set_mode", return_value=True), \
+                    mock.patch("app.economy.until", return_value=0):
+                app._set_economy("30")
+            self.assertEqual(app.tray.notify.call_count, shown, quiet)
+
+    def test_a_notice_added_while_the_tray_takes_them_is_not_lost(self):
+        """take_notices copied the list, then cleared it: one added in between (from a server thread) was lost."""
+        import threading
+
+        from app import app_status
+
+        class Notices(list):
+            def clear(self):  # copied by take_notices, not cleared yet: another thread adds a notice meanwhile
+                if not threads:
+                    adder = threading.Thread(target=app_status.add_notice, args=("Обновление", "Готово к установке"))
+                    threads.append(adder)
+                    adder.start()
+                    adder.join(0.3)  # held until the notices are taken, where they are taken under a lock
+                super().clear()
+
+        threads = []
+        with mock.patch.object(app_status, "_notices", Notices()):
+            app_status.add_notice("В 10:00 — «Планёрка»", "Через 5 минут")
+            first = app_status.take_notices()
+            threads[0].join(3)
+            later = app_status.take_notices()
+        self.assertEqual([n["title"] for n in first + later], ["В 10:00 — «Планёрка»", "Обновление"])

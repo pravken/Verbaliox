@@ -77,6 +77,21 @@ class ExportContentTest(unittest.TestCase):
         for fmt in ("md", "txt"):
             self.assertIn("Выпуск переносится", self._text(fmt, "summary", m), fmt)
 
+    def test_the_date_is_the_one_the_recording_was_made(self):
+        """The file name took the date the recording was made, the documents the date it was added (an outside
+        review): both now the date it was made, the date added kept as the date processed."""
+        m = _meeting(recorded_at="2025-11-20 09:30:00")
+        self.assertIn("Дата: 2025-11-20 09:30:00 |", self._text("txt", m=m))
+        md = self._text("md", m=m)
+        self.assertIn("- **Дата:** 2025-11-20 09:30:00", md)
+        self.assertIn("- **Дата обработки:** 2026-03-02 10:00", md)
+        self.assertEqual(json.loads(self._text("json", m=m))["recorded_at"], "2025-11-20 09:30:00")
+        self.assertIn("Дата: 2026-03-02 10:00 |", self._text("txt"))  # none known: the date it was added
+        self.assertNotIn("- **Дата:**", self._text("md"))
+        if Document is not None:
+            data, _t, _n = build_export_bytes(m, "docx")
+            self.assertIn("Дата: 2025-11-20 09:30:00", "\n".join(p.text for p in Document(io.BytesIO(data)).paragraphs))
+
     def test_an_unknown_content_is_the_whole_document(self):
         self.assertEqual(with_options(_meeting(), {"content": "всё"})["_export"]["content"], "all")
         self.assertEqual(with_options(_meeting(), None)["_export"]["content"], "all")

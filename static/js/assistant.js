@@ -447,7 +447,8 @@ function assistantScopeMenu(e) {
   }
   const people = state.people || [];
   if (people.length) {
-    items.push('sep', { head: t('peopleTitle') }, ...people.slice(0, 8).map(p => ({ label: p.name, note: p.recordings.length,
+    // the 8 with the most recordings, in alphabetical order
+    items.push('sep', { head: t('peopleTitle') }, ...sortNames(people.slice(0, 8), 'name').map(p => ({ label: p.name, note: p.recordings.length,
       on: sc.type === 'person' && sc.name.toLowerCase() === p.name.toLowerCase(), onClick: () => setAskScope({ type: 'person', name: p.name }) })));
   }
   items.push('sep', { label: t('rdSasScopePickMenu'), note: sc.type === 'pick' ? sc.ids.length : null, on: sc.type === 'pick', onClick: (ev) => assistantPickPanel(ev) });

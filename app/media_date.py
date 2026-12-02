@@ -28,12 +28,24 @@ PROBE_TIMEOUT = 5.0
 _TIME_TAGS = ("com.apple.quicktime.creationdate", "creation_time", "date", "date_recorded", "creation_date")
 _UTC_TAGS = {"creation_time"}  # written in UTC by the formats that have it (MP4/MOV, Matroska); others: local
 EARLIEST_YEAR = 1980  # 1904 (QuickTime's zero) and 1970 (the Unix one) are files without a real date
+LATEST_YEAR = 2999  # 9999-12-31 and the like: placeholders too (Windows has no local time after 3000)
 
 BACKFILL_DELAY_SEC = 90.0  # after the start: the page, the models and the queue first
 BACKFILL_PAUSE_SEC = 1.0  # between two files: a library of thousands takes minutes, nothing waits for it
 
 _started = False
 _lock = threading.Lock()
+
+
+def _local(dt: datetime) -> Optional[datetime]:
+    """A naive local time made aware, or None for one the system cannot put in local time: Windows' C library
+    raises OSError [Errno 22] before 1970 and after 3000 (a placeholder date of a file is not an import error)."""
+    if not EARLIEST_YEAR <= dt.year <= LATEST_YEAR:
+        return None
+    try:
+        return dt.astimezone()
+    except (OSError, OverflowError, ValueError):
+        return None
 
 
 def _parse(value: str, utc: bool) -> Optional[datetime]:
@@ -45,9 +57,10 @@ def _parse(value: str, utc: bool) -> Optional[datetime]:
         s = f"{s[:4]}-{s[4:6]}-{s[6:]}"
     if len(s) == 10 and s[4] == "-" and s[7] == "-":
         try:
-            return datetime.strptime(s, "%Y-%m-%d").replace(hour=12).astimezone()
+            day = datetime.strptime(s, "%Y-%m-%d")
         except ValueError:
             return None
+        return _local(day.replace(hour=12))
     t = s.replace(" ", "T", 1)
     if t.endswith(("Z", "z")):
         t = t[:-1] + "+00:00"
@@ -66,7 +79,7 @@ def _parse(value: str, utc: bool) -> Optional[datetime]:
     except ValueError:
         return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc) if utc else dt.astimezone()
+        dt = dt.replace(tzinfo=timezone.utc) if utc else _local(dt)
     return dt
 
 
@@ -86,7 +99,10 @@ def creation_time(info: Dict[str, Any]) -> str:
         for key in _TIME_TAGS:
             dt = _parse(low.get(key, ""), key in _UTC_TAGS)
             if _valid(dt):
-                return datetime.fromtimestamp(dt.timestamp()).strftime("%Y-%m-%d %H:%M:%S")
+                try:
+                    return datetime.fromtimestamp(dt.timestamp()).strftime("%Y-%m-%d %H:%M:%S")
+                except (OSError, OverflowError, ValueError):
+                    continue
     return ""
 
 
@@ -100,14 +116,14 @@ def probe(path: Path, timeout: float = PROBE_TIMEOUT) -> Optional[str]:
         return None
     try:
         proc = subprocess.run(
-            [tool, "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", str(path)],
+            [tool, "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", "-i", str(path)],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         info = json.loads(proc.stdout or "{}")
+        return creation_time(info if isinstance(info, dict) else {})
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
-    return creation_time(info if isinstance(info, dict) else {})
 
 
 def recorded_time(path: Path, fallback: str = "") -> Tuple[str, str]:
@@ -154,7 +170,11 @@ def backfill_once(pause: float = BACKFILL_PAUSE_SEC) -> int:
                 continue
         except OSError:
             continue
-        meta = probe(path)
+        try:
+            meta = probe(path)
+        except Exception:  # one file must not stop the others (nor every later start at the same file)
+            traceback.print_exc()
+            continue
         if meta is None:
             from app.ffmpeg_manager import find_tool
 

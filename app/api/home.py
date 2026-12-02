@@ -161,6 +161,10 @@ def api_calendar_day(start: str, end: str, refresh: bool = False, user: bool = F
     from app import series
 
     index = series.EventIndex(library) if items else None  # made once for all the events of the day
+    from app import work_modes
+
+    modes = [m for m in work_modes.load() if (m.get("rules") or {}).get("title") or (m.get("rules") or {}).get("people")] \
+        if items else []
     now = datetime.now()
     used = set()
     for it in items:
@@ -171,6 +175,9 @@ def api_calendar_day(start: str, end: str, refresh: bool = False, user: bool = F
             used.add(hit["id"])
         # A meeting ahead that continues a series: its last time and the tasks still open (the brief)
         it["before"] = series.before_meeting(it["title"], it.get("attendees") or [], index=index) if e > now else None
+        # The work mode its own rule gives it (app/work_modes.py): the chip of its card in «Сегодня»
+        own = work_modes.meeting_mode(modes, it["title"], it.get("attendees") or []) if modes else None
+        it["mode"] = own["id"] if own else ""
     recordings = [{"id": m["id"], "title": m.get("title") or "", "at": t.isoformat(timespec="minutes"),
                    "duration": m.get("duration") or 0, "status": m.get("status"), "progress": m.get("progress")}
                   for t, m in sorted(made, key=lambda x: x[0]) if m["id"] not in used]

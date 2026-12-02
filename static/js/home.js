@@ -200,7 +200,9 @@ function renderHomeRecent() {
 // on: it will be recorded; ask: it will be asked about first (an in-person meeting); off: not recorded
 function hmMeetingState(ev) {
   if (hmIsIgnored(ev)) return 'ignored';
-  const all = hmOn('meet_auto_all', false), askIn = hmOn('meet_ask_inperson', true);
+  // a meeting a mode's rule gives a mode of its own (static/js/modes.js): that mode says whether it records
+  const own = typeof wmMeetingRecords === 'function' ? wmMeetingRecords(ev) : null;
+  const all = own === null ? hmOn('meet_auto_all', false) : own, askIn = hmOn('meet_ask_inperson', true);
   const ov = hmOverrides()[ev.key];
   if (ov === 'rec') return 'on';
   if (hmIsNever(ev)) return 'never';
@@ -383,7 +385,7 @@ function renderHomeMeetings() {
           <span class="flex items-baseline gap-1.5 min-w-0">${narrow && hpx < 40 ? `<span class="hm-mt-time">${escapeHtml(clock(e.s.getTime()))}</span>` : ''}<span class="hm-mt-title${lines > 1 ? ' hm-mt-wrap' : ''}" style="-webkit-line-clamp: ${lines}">${escapeHtml(title)}</span>${hpx < 34 && !narrow ? `<span class="hm-mt-time">${escapeHtml(time)}</span>` : ''}</span>
           ${hpx >= 34 && !narrow ? `<span class="hm-mt-sub"><span class="hm-mono">${escapeHtml(time)}</span>${live ? liveSub : ` · ${escapeHtml(who)}`}</span>` : ''}
           ${narrow && hpx >= 40 ? `<span class="hm-mt-sub hm-mono">${escapeHtml(time)}</span>` : ''}
-        </span>${join}${narrow ? '' : brief}${action}${narrow ? '' : `<button ${pageCall('click', 'hmMeetingMenu', [e.key, { $: 'el' }])} class="hm-mt-more" title="${escapeHtml(t('hmMeetingMenuTip'))}" aria-label="${escapeHtml(t('hmMeetingMenuTip'))}">⋯</button>`}
+        </span>${join}${narrow ? '' : brief}${action}${narrow ? '' : wmMeetingChip(past ? null : e)}${narrow ? '' : `<button ${pageCall('click', 'hmMeetingMenu', [e.key, { $: 'el' }])} class="hm-mt-more" title="${escapeHtml(t('hmMeetingMenuTip'))}" aria-label="${escapeHtml(t('hmMeetingMenuTip'))}">⋯</button>`}
       </div>`);
   }
   if (!meetings.length) html.push(`<div class="hm-mt-empty">${escapeHtml(t(!home.calConfigured ? 'hmNoRecordingsDay' : view && !other ? 'dbLoading' : 'hmNoMeetings'))}</div>`);
@@ -422,10 +424,12 @@ function hmMeetingMenu(key, el) {
 async function hmRecordNow(key) {
   // the strip shows the meetings of the week (strip.events), «Сегодня» those of the working day ±3 h
   const ev = home.events.find(e => e.key === key) || (typeof strip !== 'undefined' ? (strip.events || []).find(e => e.key === key) : null);
-  if (!ev || isRecording() || hmAutoRec) return;
+  hmSettleStopped();  // a recording stopped by hand a moment ago does not hold the next one for up to 20 s
+  if (!ev || recordingBusy() || hmAutoRec) return;
   home.started.add(key);
-  hmAutoRec = { key, end: ev.e.getTime(), title: ev.title || '' };
-  await shellQuickRecord();
+  // online: a call held past the meeting's end keeps the recording, its end stops it (hmAutoTick, hmCallEndTick)
+  hmAutoRec = hmRecOf(ev, '');
+  if (!await shellRecordStart() && hmAutoRec && hmAutoRec.key === key) hmAutoRec = null;
   renderHomeNow();
 }
 
@@ -589,6 +593,33 @@ async function hmSetMyName() {
 // tick runs then too; the browser may slow it to once a minute, which the 5-minute start window allows.
 // The question brings the window back (window.pywebview.api.show_window).
 let hmAutoRec = null;  // {key, end}: the recording started for a meeting
+
+// What is kept of the meeting a recording is started for, by any way (the clock, its call, «Записать», «Да»)
+function hmRecOf(e, app) {
+  return { key: e.key, end: e.e.getTime(), title: e.title || '', app, online: !!e.online, seenAt: app ? Date.now() : 0 };
+}
+
+// The recording of a meeting stopped while nothing of the program was stopping it: the user stopped it, and it
+// stays stopped
+function hmSettleStopped() {
+  if (hmAutoRec && !recordingBusy()) {
+    hmUserStopped().add(hmAutoRec.key);
+    hmAutoRec = null;
+  }
+}
+
+// The recording of a meeting ended by its meeting (its call let go of the microphone, its Teams window closed) or
+// handed to the next Teams meeting: not a stop by the user, so the strip still offers «Записать». An online meeting
+// whose call let go records again when joined again; done: the meeting is over or another one took its recording,
+// not started again by itself
+function hmAutoRecEnded(done) {
+  const rec = hmAutoRec;
+  hmAutoRec = null;
+  hmJoin = null;
+  if (!rec) return null;
+  if (rec.online && !done) home.started.delete(rec.key); else home.started.add(rec.key);
+  return rec;
+}
 const HM_OVERRUN_MS = 4 * 3600e3;  // a call held past this after its meeting ends no longer keeps the recording
 
 async function hmAutoTick() {
@@ -599,10 +630,7 @@ async function hmAutoTick() {
   if (home.events.some(e => !home.started.has(e.key) && t0 >= e.s.getTime() - 75e3 && t0 < e.s.getTime() + 5 * 60e3
     && home.eventsAt < e.s.getTime() - 60e3)) await hmLoadEvents(true);
   const now = Date.now();
-  if (hmAutoRec && !isRecording() && !_quickRecBusy) {  // the user stopped it: it stays stopped
-    hmUserStopped().add(hmAutoRec.key);
-    hmAutoRec = null;
-  }
+  hmSettleStopped();
   hmAskExpire();
   // The meeting runs over its time in the calendar while its call still holds the microphone: the recording goes on
   // until the call lets go of it (hmCallEndTick), and the next meeting does not take its place (reported by the
@@ -621,7 +649,7 @@ async function hmAutoTick() {
     const rec = hmAutoRec;
     hmAutoRec = null;
     if (isRecording()) {
-      await shellQuickRecord();
+      await shellRecordStop();
       autoRecordNotice(false, 'calendar', rec.title);
     }
     home.started.add(rec.key);
@@ -645,7 +673,7 @@ async function hmAutoTick() {
     // an online meeting waits for its call (hmJoinTick); an in-person one starts by the clock, only near the
     // start: a meeting half over is not recorded by surprise
     if (e.online && hmCallWatch !== false) continue;
-    if (st === 'on' && now >= s - 15e3 && now < s + 5 * 60e3 && !isRecording() && !hmAutoRec) await hmStartAuto(e, '');
+    if (st === 'on' && now >= s - 15e3 && now < s + 5 * 60e3 && !recordingBusy() && !hmAutoRec) await hmStartAuto(e, '');
   }
 }
 
@@ -656,12 +684,20 @@ function hmUserStopped() { return home.userStopped || (home.userStopped = new Se
 // A browser holds the microphone for many things: only an online meeting takes it for its call (found in review)
 function hmIsBrowser(app) { return /\.exe$/i.test(app || ''); }
 
+// A recording going on or starting (a call's, one by hand) is left alone: the meeting is not marked as started
 async function hmStartAuto(e, app) {
+  if (recordingBusy()) return;
   home.started.add(e.key);
-  hmAutoRec = { key: e.key, end: e.e.getTime(), title: e.title || '', app, online: !!e.online, seenAt: app ? Date.now() : 0 };
-  await shellQuickRecord();
+  hmAutoRec = hmRecOf(e, app);
+  state.recByMode = true;  // the work mode's screen, never the screen picker (static/js/modes.js wmApplyScreen)
+  let on = false;
+  try { on = await shellRecordStart(); } finally { state.recByMode = false; }
+  if (!on) {  // did not start (the microphone refused): the error said so; not started again by itself
+    if (hmAutoRec && hmAutoRec.key === e.key) hmAutoRec = null;
+    return;
+  }
   showToast(t('hmAutoStarted').replace('{title}', () => e.title || t('hmUntitled')));
-  if (isRecording()) autoRecordNotice(true, 'calendar', e.title || t('hmUntitled'));
+  autoRecordNotice(true, 'calendar', e.title || t('hmUntitled'));
 }
 
 // An online meeting is recorded only once its call is joined: a call app or a browser holds the microphone for
@@ -677,7 +713,7 @@ async function hmJoinTick() {
   // a recording made by hand during the meeting: its meeting is not recorded again by itself once it stops (found in
   // review: a stop by hand mid-call was followed by a new recording seconds later)
   if (isRecording() && !hmAutoRec) for (const x of home.events) if (due(x)) hmUserStopped().add(x.key);
-  if (hmAutoRec || isRecording() || _quickRecBusy || hmCallWatch === false) { hmJoin = null; return; }
+  if (hmAutoRec || recordingBusy() || hmCallWatch === false) { hmJoin = null; return; }
   const e = home.events.find(x => due(x) && !home.started.has(x.key) && !hmUserStopped().has(x.key) && !x.recording);
   if (!e) { hmJoin = null; return; }
   const st = await fetch('/api/calls/status').then(r => (r.ok ? r.json() : null)).catch(() => null);
@@ -686,7 +722,7 @@ async function hmJoinTick() {
   if (!hmCallWatch) return;  // the next hmAutoTick starts it by the clock
   if (!st.meeting_app) { hmJoin = null; return; }
   if (!hmJoin || hmJoin.key !== e.key) hmJoin = { key: e.key, since: now };
-  if (now - hmJoin.since < HM_CALL_JOIN_MS || hmAutoRec || isRecording() || _quickRecBusy) return;
+  if (now - hmJoin.since < HM_CALL_JOIN_MS || hmAutoRec || recordingBusy()) return;
   hmJoin = null;
   await hmStartAuto(e, st.meeting_app);
 }
@@ -705,13 +741,11 @@ async function hmCallEndTick() {
   if (!hmAutoRec.app) return;
   hmAutoRec.freeSince = hmAutoRec.freeSince || Date.now();
   if (Date.now() - hmAutoRec.freeSince < HM_CALL_GONE_MS) return;
-  const rec = hmAutoRec;
-  hmAutoRec = null;
-  // not marked as done: the call joined again records again (found in review: a dropped call was not recorded after)
-  if (rec.online) home.started.delete(rec.key); else home.started.add(rec.key);  // in person: by the clock, once
-  hmJoin = null;
+  // not marked as done: the call joined again records again (found in review: a dropped call was not recorded after);
+  // in person: by the clock, once
+  const rec = hmAutoRecEnded(false);
   if (isRecording()) {
-    await shellQuickRecord();
+    await shellRecordStop();
     autoRecordNotice(false, 'calendar', rec.title);
     showToast(t('hmCallEnded').replace('{title}', () => rec.title || t('hmUntitled')));
   }
@@ -770,10 +804,11 @@ async function hmAskAnswer(yes) {
   const ov = hmOverrides();
   ov[e.key] = yes ? 'rec' : 'skip';
   await hmSave({ meet_overrides: JSON.stringify(hmPruneOverrides(ov)) });
-  if (yes && !isRecording() && !hmAutoRec) {
+  hmSettleStopped();
+  if (yes && !recordingBusy() && !hmAutoRec) {
     home.started.add(e.key);
-    hmAutoRec = { key: e.key, end: e.e.getTime(), title: e.title || '' };
-    await shellQuickRecord();
+    hmAutoRec = hmRecOf(e, '');
+    if (!await shellRecordStart() && hmAutoRec && hmAutoRec.key === e.key) hmAutoRec = null;
   }
   if (hmShown()) renderHomeNow();
 }

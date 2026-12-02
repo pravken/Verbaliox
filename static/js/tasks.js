@@ -568,14 +568,14 @@ window.addEventListener('resize', () => tkClosePop());
 function tkAssignOptions(x) {
   const parts = (TK.data.meetings[String(x.meeting_id)]?.participants || []);
   const seen = new Set(parts.map(n => n.toLocaleLowerCase()));
-  const groups = [[t('tkGParts'), parts.map(name => ({ name, kind: 'part' }))]];
-  const others = TK.data.people.filter(p => !seen.has(p.name.toLocaleLowerCase()));
+  const groups = [[t('tkGParts'), sortNames(parts).map(name => ({ name, kind: 'part' }))]];
+  const others = sortNames(TK.data.people.filter(p => !seen.has(p.name.toLocaleLowerCase())), 'name');
   others.forEach(p => seen.add(p.name.toLocaleLowerCase()));
   groups.push([t('tkGPeople'), others.filter(p => p.kind === 'part' || p.kind === 'ext')]);
   groups.push([t('tkGTeams'), others.filter(p => p.kind === 'team')]);
   groups.push([t('tkGOrgs'), others.filter(p => p.kind === 'org')]);
   // the rest of the people directory: someone who was not in this meeting nor has tasks yet
-  groups.push([t('tkGDirectory'), (TK.data.directory || []).filter(p => !seen.has(p.name.toLocaleLowerCase()))]);
+  groups.push([t('tkGDirectory'), sortNames((TK.data.directory || []).filter(p => !seen.has(p.name.toLocaleLowerCase())), 'name')]);
   return groups.filter(([, list]) => list.length);
 }
 
@@ -759,7 +759,7 @@ function openTasksPeopleMenu(e) {
 function tkRenderPeopleMenu(anchor) {
   const groups = [[t('tkGParts'), 'part'], [t('tkGMentioned'), 'ext'], [t('tkGTeams'), 'team'], [t('tkGOrgs'), 'org']];
   const rows = groups.map(([title, kind]) => {
-    const list = TK.data.people.filter(p => p.kind === kind);
+    const list = sortNames(TK.data.people.filter(p => p.kind === kind), 'name');
     if (!list.length) return '';
     return `<div class="tk-pop-cap">${escapeHtml(title)}</div>` + list.map(p => {
       const key = p.name.toLocaleLowerCase(), on = TK.people.includes(key);
@@ -1268,7 +1268,9 @@ function renderNewTask() {
 
 function renderNewTaskWho() {
   const typed = TKN.other.trim();
-  const frequent = TK.data.people.slice().sort((a, b) => tkIsMe(b.name) - tkIsMe(a.name) || b.open - a.open).slice(0, 8);
+  // the 8 with the most open tasks (the user first), shown in alphabetical order after the user
+  const frequent = TK.data.people.slice().sort((a, b) => tkIsMe(b.name) - tkIsMe(a.name) || b.open - a.open).slice(0, 8)
+    .sort((a, b) => tkIsMe(b.name) - tkIsMe(a.name) || byName(a.name, b.name));
   const chips = frequent.map(p => {
     const on = !typed && TKN.who === p.name;
     return `<button type="button" class="tk-chip tk-chip-ava${on ? ' tk-on' : ''}" aria-pressed="${on}" ${pageCall('click', 'pickNewTaskWho', [p.name, p.kind])}>${tkAvatar(p.name, p.kind, 18)}${escapeHtml(p.name)}</button>`;

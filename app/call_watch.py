@@ -115,7 +115,21 @@ def capturing_processes() -> List[str]:
     import ctypes
     from ctypes import wintypes
 
-    ole32, kernel32 = ctypes.windll.ole32, ctypes.windll.kernel32
+    ole32 = ctypes.windll.ole32
+    # COINIT_MULTITHREADED. Each call that succeeds (S_OK, or S_FALSE: already initialized) is undone by its own
+    # CoUninitialize: the watcher calls this every POLL_SEC and the server's request threads now and then, and the
+    # count only grew (found in review). Another mode on this thread (RPC_E_CHANGED_MODE): COM works, nothing to undo
+    hr = ole32.CoInitializeEx(None, 0)
+    try:
+        return _capturing_processes(ctypes, wintypes, ole32)
+    finally:
+        if hr in (0, 1):
+            ole32.CoUninitialize()
+
+
+def _capturing_processes(ctypes, wintypes, ole32) -> List[str]:
+    from app.procstat import image_name
+
     HRESULT = ctypes.c_long
 
     def method(obj, index, *argtypes):
@@ -126,7 +140,6 @@ def capturing_processes() -> List[str]:
         if obj:
             method(obj, 2)(obj)
 
-    ole32.CoInitializeEx(None, 0)  # COINIT_MULTITHREADED; already initialized is fine
     names: List[str] = []
     enum = ctypes.c_void_p()
     if ole32.CoCreateInstance(ctypes.byref(_guid("BCDE0395-E52F-467C-8E3D-C4579291692E")), None, 23,  # CLSCTX_ALL
@@ -166,14 +179,9 @@ def capturing_processes() -> List[str]:
                             continue
                         pid = wintypes.DWORD()
                         method(ctl2, 14, ctypes.POINTER(wintypes.DWORD))(ctl2, ctypes.byref(pid))
-                        h = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
-                        if h:
-                            buf, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
-                            if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
-                                name = buf.value.replace("/", "\\").split("\\")[-1].lower()
-                                if name not in names:
-                                    names.append(name)
-                            kernel32.CloseHandle(h)
+                        name = image_name(pid.value)
+                        if name and name not in names:
+                            names.append(name)
                     finally:
                         release(ctl2)
                         release(ctl)
@@ -295,19 +303,28 @@ _started = False
 _lock = threading.Lock()
 
 
+def step(watcher: Optional[CallWatcher] = None, now: Optional[float] = None) -> None:
+    """One look at the microphone. Off (call_auto_record; the work mode «Без записи»): nothing is noticed and
+    nothing is asked. Switched off mid-call (a work mode changed, app/work_modes.py): the call recorded goes on to
+    its end, the recording is not cut."""
+    watcher = watcher or _watcher
+    now = time.time() if now is None else now
+    settings = get_all_settings()
+    if (settings.get("call_auto_record") or "false").lower() != "true" and not watcher.active:
+        watcher.tick(None, now)
+        return
+    in_use = apps_using_microphone()
+    if in_use != _last_seen[0]:  # every change of what holds the microphone, for diagnosing
+        print(f"[calls] microphone in use by: {', '.join(in_use) or 'nobody'}", flush=True)
+        _last_seen[0] = in_use
+    watcher.tick(matching_app(in_use, watched_apps(settings)), now)
+
+
 def _run() -> None:
     while True:
         time.sleep(POLL_SEC)
         try:
-            settings = get_all_settings()
-            if (settings.get("call_auto_record") or "false").lower() != "true":
-                _watcher.tick(None, time.time())  # switched off mid-call: the recording is ended as usual
-                continue
-            in_use = apps_using_microphone()
-            if in_use != _last_seen[0]:  # every change of what holds the microphone, for diagnosing
-                print(f"[calls] microphone in use by: {', '.join(in_use) or 'nobody'}", flush=True)
-                _last_seen[0] = in_use
-            _watcher.tick(matching_app(in_use, watched_apps(settings)), time.time())
+            step()
         except Exception:
             traceback.print_exc()
             time.sleep(10)

@@ -148,5 +148,34 @@ class SchemaTest(unittest.TestCase):
             clean_all({"obsidian_props": "maybe"})
 
 
+
+@needs_deps
+class PrepareLanguageTest(unittest.TestCase):
+    """The overview a note makes keeps the language it was made in: a «Язык» chip changed while it was being
+    made marked the old overview with the new language (an outside review)."""
+
+    def setUp(self):
+        init_db()
+        m = database.create_meeting("Планёрка", "a.m4a", "/tmp/a.m4a")
+        self.mid = m["id"]
+        self.addCleanup(database.delete_meeting, self.mid)
+        database.save_meeting_results(self.mid, speakers=SPEAKERS, segments=SEGMENTS)
+        database.update_meeting_fields(self.mid, analysis_lang="en")
+
+    def test_the_language_asked_at_the_start_is_kept(self):
+        from unittest import mock
+
+        def made(**kw):
+            self.assertEqual(kw.get("answer_lang"), "en")
+            database.update_meeting_fields(self.mid, analysis_lang="de")  # the chip changed meanwhile
+            return "## Summary\nRelease next week."
+
+        with mock.patch("app.ollama_client.generate_meeting_summary", side_effect=made), \
+                mock.patch("app.grounding.maybe_ground", side_effect=lambda md, k, m: md):
+            obsidian._prepare(self.mid, True, {"obsidian_summary": "true", "obsidian_tasks": "false"})
+        m = database.get_meeting(self.mid)
+        self.assertEqual(m["summaries"]["protocol"], "## Summary\nRelease next week.")
+        self.assertEqual(m["summary_lang"], "en")
+
 if __name__ == "__main__":
     unittest.main()

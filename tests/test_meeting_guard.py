@@ -145,6 +145,48 @@ class MeetingGuardTest(unittest.TestCase):
             run.assert_called_once()
         self.assertEqual(meeting_guard.pending(), [])
 
+    def _sent_once(self, mid, now):
+        """check() sends the marked recording to the queue (the queue itself faked)."""
+        meeting_guard._sent.clear()
+        self.addCleanup(meeting_guard.done, mid)  # its mark stays: not left to the tests after this one
+        self.addCleanup(meeting_guard._sent.clear)
+        self.addCleanup(getattr(meeting_guard, "_no_model", set()).clear)
+        meeting_guard.check(now=now)
+        with mock.patch("app.transcriber.enqueue_analysis_job", return_value=True) as enqueue, \
+                mock.patch("app.transcriber.is_job_active", return_value=False):
+            meeting_guard.check(now=now + meeting_guard.QUIET_SEC + 1)
+        enqueue.assert_called_once_with(mid, False)
+
+    def _sends(self, now):
+        with mock.patch("app.transcriber.enqueue_analysis_job", return_value=True) as enqueue, \
+                mock.patch("app.transcriber.is_job_active", return_value=False):
+            meeting_guard.check(now=now)
+        return enqueue.call_args_list
+
+    @unittest.skipIf(transcriber is None, "app dependencies not installed")
+    def test_a_meeting_shorter_than_a_poll_does_not_keep_the_analysis_out(self):
+        """The analysis found a meeting going on and kept its mark; the meeting ended before check() saw it,
+        so _sent was never cleared and the recording was not sent again until the next meeting."""
+        mid = _meeting()
+        meeting_guard.defer(mid)
+        self._sent_once(mid, 7000.0)
+        app_status.set_recording(True)
+        self.assertIn("после окончания встречи", transcriber._analysis_runner(mid))
+        app_status.set_recording(False)
+        self.assertEqual(self._sends(7000.0 + meeting_guard.QUIET_SEC + 30), [mock.call(mid, False)])
+
+    @unittest.skipIf(transcriber is None, "app dependencies not installed")
+    def test_without_the_analysis_model_it_is_sent_again_once_there_is_one(self):
+        mid = _meeting()
+        meeting_guard.defer(mid)
+        self._sent_once(mid, 8000.0)
+        with mock.patch("app.llm.available", return_value=False):
+            self.assertIn("модель анализа", transcriber._analysis_runner(mid))
+            self.assertEqual(self._sends(8000.0 + meeting_guard.QUIET_SEC + 30), [])  # not at every poll meanwhile
+        self.assertEqual(meeting_guard.pending(), [mid])
+        with mock.patch("app.llm.available", return_value=True):
+            self.assertEqual(self._sends(8000.0 + meeting_guard.QUIET_SEC + 50), [mock.call(mid, False)])
+
     def test_a_mark_of_an_older_database_gets_the_asked_column(self):
         from app.database import _db_lock, get_connection
 
@@ -275,7 +317,9 @@ class TranscriptionWaitsForTheMeetingTest(unittest.TestCase):
         answers = iter([0.0, 0.0, None])
         me = threading.get_ident()
         mine = []  # time.sleep is global: background threads of other tests sleep through the same mock
+        # «Фоновая обработка» left as another test set it would hold the mix too (found in the audit): not this test's
         with mock.patch("app.meeting_guard.hold_until", side_effect=lambda: next(answers)), \
+                mock.patch("app.meeting_guard.window_hold", return_value={}), \
                 mock.patch("time.sleep", side_effect=lambda s: threading.get_ident() == me and mine.append(s)), \
                 mock.patch("app.database.update_meeting_progress") as progress:
             self.assertTrue(recording._wait_for_meeting_end(7))

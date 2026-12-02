@@ -1140,12 +1140,19 @@ function openFirstRunWizard(data) {
   };
   // What this computer offers (Windows only: calls, Outlook; the filter may be there already), asked once
   const env = { calls: false, outlook: false, filter: null };
+  // the calls on their own (Outlook can take its time): the head counts their step from the first step on, written in
+  // place on that step so its focus stays (found in the audit: «1 из 4», then «2 из 5» on Windows)
+  fetch('/api/calls/status').then(r => r.json()).catch(() => null).then(calls => {
+    env.calls = !!(calls && calls.supported);
+    if (!document.body.contains(wrap) || !env.calls) return;
+    const head = wrap.querySelector('.frw-dots');
+    if (st.page === 'ai' && head) head.innerHTML = stepHead();
+    else draw();
+  });
   Promise.all([
-    fetch('/api/calls/status').then(r => r.json()).catch(() => null),
     fetch('/api/calendar/upcoming').then(r => r.json()).catch(() => null),
     fetch('/api/voice-filter/status').then(r => (r.ok ? r.json() : null)).catch(() => null),
-  ]).then(([calls, cal, filter]) => {
-    env.calls = !!(calls && calls.supported);
+  ]).then(([cal, filter]) => {
     env.outlook = !!(cal && cal.outlook);
     if (env.outlook && !st.calSource) st.calSource = 'outlook';
     env.filter = filter && (filter.installed || filter.can_download) ? filter : null;
@@ -1175,6 +1182,12 @@ function openFirstRunWizard(data) {
   const autoNames = () => [st.calls && env.calls && t('frwShortCalls'), st.cal && st.calSource.trim() && t('frwShortCal'),
     st.cal && st.calSource.trim() && st.allMeet && t('frwShortAll'), st.teams && env.calls && t('frwShortTeams')].filter(Boolean);
   const SOURCES = [['both', 'sourceBoth'], ['mic', 'sourceMic'], ['system', 'sourceSystem']];
+  // «Шаг 2 из 5» and a dot a step
+  const stepHead = () => {
+    const list = pages(), at = list.indexOf(st.page);
+    return `<span class="frw-step">${escapeHtml(t('frwStepOf').replace('{n}', () => at + 1).replace('{m}', () => list.length))}</span>`
+      + `<span class="frw-dots-row" aria-hidden="true">${list.map((_, i) => `<span class="frw-dot${i === at ? ' is-on' : ''}"></span>`).join('')}</span>`;
+  };
   const draw = () => {
     let title, sub, body, extra = '';
     if (st.page === 'sound') {
@@ -1249,11 +1262,10 @@ function openFirstRunWizard(data) {
         <div class="frw-autos frw-after">${sw('startup', st.startup, t('frwStartup'), t('frwStartupD'))}</div>
         <p class="frw-after frw-note">${escapeHtml(t('frwProgress'))}</p>`;
     }
-    const list = pages(), at = list.indexOf(st.page);
-    const dots = list.map((_, i) => `<span class="frw-dot${i === at ? ' is-on' : ''}"></span>`).join('');
+    const at = pages().indexOf(st.page);
     vxRedraw(wrap);
     wrap.innerHTML = `<div class="frw" id="first-run-dialog">
-      <div class="frw-head"><span class="vx-head-ic" aria-hidden="true">${pultIcon(FRW_IC[st.page] || 'set')}</span><h2 class="frw-title">${escapeHtml(title)}</h2><span class="frw-dots"><span class="frw-step">${escapeHtml(t('frwStepOf').replace('{n}', () => at + 1).replace('{m}', () => list.length))}</span><span class="frw-dots-row" aria-hidden="true">${dots}</span></span></div>
+      <div class="frw-head"><span class="vx-head-ic" aria-hidden="true">${pultIcon(FRW_IC[st.page] || 'set')}</span><h2 class="frw-title">${escapeHtml(title)}</h2><span class="frw-dots">${stepHead()}</span></div>
       <p class="frw-sub">${escapeHtml(sub)}</p>${extra}
       <div class="frw-body">${body}</div>
       <div class="frw-foot">
@@ -1783,7 +1795,8 @@ function renderNemotron(st) {
   const label = document.getElementById('nemotron-status');
   if (!label) return;
   document.getElementById('set-nemotron').checked = !!st.chosen;
-  document.getElementById('set-nemotron').disabled = !st.library && !st.chosen;  // nothing to run it with
+  document.getElementById('set-nemotron').dataset.noRun = !st.library && !st.chosen ? '1' : '';  // nothing to run it with
+  syncVoiceProfilesToggle();  // and locked while the speakers are not separated
   label.className = 'text-[11.5px] ' + (st.error ? 'text-apple-amber' : st.installed && st.chosen ? 'text-apple-green' : 'text-apple-secondary');
   label.textContent = st.installing ? t('nemotronInstalling')
     : st.error ? serverText(st.error)
@@ -1927,9 +1940,10 @@ async function refreshCallMicNow() {
 
 setInterval(refreshCallMicNow, 3000);
 
+// the programs and the preset of calls matter only while calls are recorded: dimmed and locked, as the other sx-dep rows
 function renderCallSettings() {
-  const off = !document.getElementById('set-call-record').checked;
-  for (const id of ['call-record-options', 'call-preset-row']) document.getElementById(id)?.classList.toggle('opacity-50', off);
+  syncDepRows('set-call-record', ['call-record-options', 'call-preset-row']);
+  document.getElementById('call-record-options')?.classList.toggle('opacity-50', !document.getElementById('set-call-record').checked);
 }
 
 function callSettingsPayload() {
@@ -2180,7 +2194,7 @@ function fillRecognitionSelects(list, active) {
   if (!list.length) return;
   const installed = list.filter(i => i.installed);
   const routing = speechRoutingOn();
-  ['upload-model', 'reconfig-model'].forEach(id => {
+  ['upload-model'].forEach(id => {
     const sel = document.getElementById(id);
     if (!sel) return;
     const value = sel.value;
@@ -2219,7 +2233,7 @@ async function setSpeechModelRu() {
 
 // Under the model lists: "not downloaded: downloads before the processing (1.5 GB)"
 function renderModelHints() {
-  ['upload-model', 'reconfig-model'].forEach(id => {
+  ['upload-model'].forEach(id => {
     const sel = document.getElementById(id);
     const hint = document.getElementById(`${id}-hint`);
     if (!sel || !hint) return;
@@ -2780,6 +2794,7 @@ function syncSettingsFormFromState() {
   if (model && s.whisper_model && (!model.options || [...model.options].some(o => o.value === s.whisper_model))) model.value = s.whisper_model;
   const check = (id, on) => { const el = document.getElementById(id); if (el) el.checked = on; };
   check('set-diarization', s.diarization_enabled !== 'false');
+  syncVoiceProfilesToggle();
   check('set-vad', s.vad_filter !== 'false');
   const sound = (key) => (s[key] ? s[key] !== 'false' : s.audio_enhance !== 'false');
   check('set-proc-denoise', sound('proc_denoise'));
@@ -2828,6 +2843,8 @@ async function saveAllSettings() {
   const saved = await readJson(res);
   if (saved?.settings && state.system) state.system.settings = uiSettingsOverlay({ ...(state.system.settings || {}), ...saved.settings });
   if ('live_captions_auto' in changed && typeof studioPrefsFromSettings === 'function') studioPrefsFromSettings();
+  // «Язык анализа»: the open recording's «Язык» chip shows the language its next analysis is made in (read anew)
+  if ('analysis_lang' in changed && state.activeMeeting) selectMeeting(state.activeMeeting.id, false);
 }
 
 function pullCustomOllamaModel() {
@@ -3285,12 +3302,12 @@ function trChoiceValue(id, key) {
   return v.startsWith(CAP_DL) ? (((state.system && state.system.settings) || {})[key] || '') : v;
 }
 
-// The controls of the payload of saveAllSettings: their ids start with "set-" (and the list of call apps)
-const SETTINGS_AUTOSAVE_EXTRA = new Set(['call-apps']);
+// The controls of the payload of saveAllSettings: their ids start with "set-", and the boxes of the call apps
+// (no id: found in the audit, a tick there was never saved)
 document.addEventListener('change', (e) => {
   const el = e.target;
-  if (!el?.id || !el.closest?.('#modal-settings')) return;
-  if (!el.id.startsWith('set-') && !SETTINGS_AUTOSAVE_EXTRA.has(el.id)) return;
+  if (!el?.closest?.('#modal-settings')) return;
+  if (!el.id?.startsWith('set-') && !el.matches?.('#call-apps input[data-call-app]')) return;
   if (el.id === 'set-workday-start' || el.id === 'set-workday-end') syncWorkdayHint();
   scheduleSettingsSave();
 });
@@ -4037,6 +4054,8 @@ document.addEventListener('keydown', e => {
   const modal = document.getElementById('modal-settings');
   if (!modal || modal.classList.contains('hidden')) return;
   if (document.querySelector('#llm-picker, #first-run-wizard')) return;
+  // a window opened over them («Режимы работы» from «Настроить режим»): its own Esc closes it, Settings stay
+  if ([...document.querySelectorAll('[id^="modal-"].modal-backdrop')].some(m => m !== modal && !m.classList.contains('hidden'))) return;
   e.preventDefault();
   closeModal('settings');
 });

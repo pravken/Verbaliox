@@ -582,11 +582,13 @@ def _prepare(meeting_id: int, generate: bool, settings: Dict[str, str]) -> Dict[
     wanted = ["protocol"] if _on(settings, "obsidian_summary") else []
     if _on(settings, "obsidian_tasks"):
         wanted.append("tasks")
+    from app.analysis_lang import resolve as analysis_lang
+
+    answer_lang = analysis_lang(m, settings)  # the language the new overview is made and marked in
     for key in wanted:
         if summaries.get(key):
             continue
         try:
-            from app.analysis_lang import resolve as analysis_lang
             from app.grounding import maybe_ground
             from app.features import note_for as features_note_for
             from app.people import meeting_roster
@@ -594,7 +596,7 @@ def _prepare(meeting_id: int, generate: bool, settings: Dict[str, str]) -> Dict[
 
             summaries[key] = maybe_ground(generate_meeting_summary(
                 segments=m["segments"], speakers=m.get("speakers") or {}, template_key=key,
-                answer_lang=analysis_lang(m, settings),
+                answer_lang=answer_lang,
                 user_notes=m.get("user_notes") or "", mfu=m.get("mfu") or "", features_note=features_note_for(m),
                 context_note=meeting_context_note({**m, "summaries": summaries}, key),
                 participants=meeting_roster(m),
@@ -606,7 +608,7 @@ def _prepare(meeting_id: int, generate: bool, settings: Dict[str, str]) -> Dict[
     if changed:
         from app.database import merge_summaries
 
-        merge_summaries(meeting_id, {k: summaries[k] for k in wanted if summaries.get(k)})
+        merge_summaries(meeting_id, {k: summaries[k] for k in wanted if summaries.get(k)}, lang=answer_lang)
         m = get_meeting(meeting_id) or m
     return m
 

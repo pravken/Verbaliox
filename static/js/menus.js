@@ -214,8 +214,9 @@ async function ctxRemoveMedia() {
   const id = state.contextMeetingId;
   const m = state.meetings.find(x => x.id === id);
   if (!m || !(await confirmDialog(t('removeMediaTitle'), t('removeMediaText').replace('{title}', () => m.title), t('ctxRemoveMedia')))) return;
-  const res = await fetch(`/api/meetings/${id}/remove-media`, { method: 'POST' });
-  if (!res.ok) { showError((await readJson(res)).detail); return; }
+  const back = releasePlayerOf(id);  // the sound being played is deleted: the player lets go of its file first
+  const res = await fetch(`/api/meetings/${id}/remove-media`, { method: 'POST' }).catch(() => null);
+  if (!res || !res.ok) { back(); showError(res ? serverText((await readJson(res)).detail) : t('errorGeneric')); return; }
   await loadMeetingsList();
   if (state.activeMeeting && state.activeMeeting.id === id && state.pendingMeetingId == null) await selectMeeting(id, true);
 }
@@ -274,8 +275,7 @@ async function runExport(item) {
     return;
   }
   if (data.status === 'queued') {
-    const what = t(`exportWaiting_${data.waiting_for}`) || '';
-    showToast(t('exportQueued').replace('{what}', () => what).replace('{dir}', () => data.folder || ''), { label: t('showInFolder'), onClick: () => revealPath(data.folder) });
+    exportQueuedToast(data.waiting_for, data.folder);
     await loadMeetingsList();
     return;
   }
@@ -284,6 +284,21 @@ async function runExport(item) {
   else if (item.kind === 'video_soft' || item.kind === 'video_burn') await requestVideoSubtitles(item.lang || '', item.variant || 'translated', item.kind === 'video_soft' ? 'soft' : 'burn', true);
   else if (item.kind === 'dub_media') await saveDubFile(item.lang, 'media');
   else if (item.kind === 'dub_srt') await saveDubFile(item.lang, 'srt');
+}
+
+// An export saved by itself once its job is done: where it goes, and «Изменить папку» (a document saved by the
+// page's own «Сохранить как» does not tell the program its folder, and there is no setting for it: an outside review)
+function exportQueuedToast(waitingFor, folder) {
+  const what = t(`exportWaiting_${waitingFor}`) || '';
+  showToast(t('exportQueued').replace('{what}', () => what).replace('{dir}', () => folder || ''),
+    { label: t('exportChangeFolder'), onClick: pickQueuedExportDir });
+}
+
+async function pickQueuedExportDir() {
+  const res = await fetch('/api/export-dir/pick', { method: 'POST' }).catch(() => null);
+  const data = res ? await readJson(res) : {};
+  if (!res || !res.ok) { showError(serverText(data.detail)); return; }
+  if (data.ok) showToast(t('exportFolderChanged').replace('{dir}', () => data.folder || ''), { label: t('showInFolder'), onClick: () => revealPath(data.folder) });
 }
 
 async function exportToObsidian(id) {
@@ -746,40 +761,10 @@ async function ctxRenameRecording() {
   }
 }
 
+// «Распознать заново…» of the recording's menu: the one dialog of recognition (static/js/workspace.js openRecogDialog)
 function ctxOpenReconfigureModal() {
   hideContextMenu();
-  const m = state.meetings.find(x => x.id === state.contextMeetingId);
-  if (!m) return;
-
-  document.getElementById('reconfig-recording-name').textContent = m.title;
-  const modelSel = document.getElementById('reconfig-model');
-  modelSel.value = m.model_name || 'large-v3-turbo';
-  if (!modelSel.value && modelSel.options.length) modelSel.selectedIndex = 0;  // a removed model
-  renderModelHints();
-  document.getElementById('reconfig-language').value = m.language || 'auto';
-  document.getElementById('reconfig-speakers').value = String(m.num_speakers_hint || 0);
-  openModal('reconfigure');
-}
-
-async function submitReconfigure() {
-  const id = state.contextMeetingId;
-  if (!id) return;
-  const res = await fetch(`/api/meetings/${id}/reconfigure`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model_name: document.getElementById('reconfig-model').value,
-      language: document.getElementById('reconfig-language').value,
-      num_speakers_hint: Number(document.getElementById('reconfig-speakers').value || 0),
-    })
-  }).catch(() => null);
-  // refused (the recording is busy, no model): said, and the window stays with its choices (it said «Запущена
-  // повторная обработка» whatever the answer: audit)
-  if (!res || !res.ok) { showError(res ? errorText(await readJson(res), res) : t('errorGeneric')); return; }
-  closeModal('reconfigure');
-  await loadMeetingsList();
-  await selectMeeting(id, false);
-  showToast(t('uiReProcessingStarted'));
+  if (state.contextMeetingId) openRecogDialog(state.contextMeetingId);
 }
 
 async function ctxCancelProcessing() {
@@ -903,10 +888,12 @@ async function ctxDeleteRecording() {
   const choice = await confirmDeleteDialog(m);
   if (!choice) return;
 
-  const delRes = await fetch(`/api/meetings/${m.id}${deleteQuery(choice, m)}`, { method: 'DELETE' });
-  if (!delRes.ok) {
-    const data = await delRes.json().catch(() => ({}));
-    showError(data.detail);
+  const back = releasePlayerOf(m.id);  // a recording being played: the player lets go of its file first
+  const delRes = await fetch(`/api/meetings/${m.id}${deleteQuery(choice, m)}`, { method: 'DELETE' }).catch(() => null);
+  if (!delRes || !delRes.ok) {
+    back();
+    const data = delRes ? await delRes.json().catch(() => ({})) : {};
+    showError(serverText(data.detail) || t('errorGeneric'));
     await loadMeetingsList();
     return;
   }

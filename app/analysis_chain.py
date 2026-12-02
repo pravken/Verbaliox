@@ -32,14 +32,11 @@ _HEADINGS = {k: v[0] for k, v in _WORDS["ru"].items() if isinstance(v, tuple)}  
 
 
 def _lang(answer_lang: Optional[str]) -> Optional[str]:
-    """"ru" or "en" when the program knows that protocol's headings; None for another language the protocol
-    is asked in (German, Ukrainian...). "auto" or an unknown code: Russian, as the prompts are."""
-    from app.ollama_client import _LANG_PHRASES
-
-    base = str(answer_lang or "ru").split("-")[0].lower()
-    if base in _WORDS:
-        return base
-    return None if base in _LANG_PHRASES else "ru"
+    """"ru" or "en" when the program knows that protocol's headings; None for any other language the protocol
+    is asked in (German, Polish..., or several: "mixed" — the model writes as the recording is spoken; Russian
+    sections went into a Polish protocol: an outside review). No language given: Russian, as the prompts are."""
+    base = str(answer_lang or "ru").strip().split("-")[0].lower()
+    return base if base in _WORDS else None
 
 
 def enabled(settings: Optional[Dict[str, str]] = None) -> bool:
@@ -128,6 +125,17 @@ def _insert_section(src: List[str], key: str, body: List[str], lang: str) -> str
     return "\n".join(src[:topics] + block + src[topics:])
 
 
+def _protocol_lang(md: str) -> Optional[str]:
+    """"ru" or "en" by the result headings a protocol has (a recording in several languages: the model chose),
+    None when it has none the program knows (Polish, German...)."""
+    src = (md or "").splitlines()
+    for key in ("decisions", "open", "next"):
+        found = _section_bounds(src, key)
+        if found:
+            return "ru" if re.search(r"[а-яё]", src[found[0]], re.I) else "en"
+    return None
+
+
 def replace_section(md: str, key: str, lines: List[str], lang: str = "ru") -> str:
     """The protocol with one result section («Решения», «Открытые вопросы», «Следующие шаги») holding
     exactly these points; a protocol without that section gets it before «Обсуждение по темам»."""
@@ -201,7 +209,13 @@ def sync_next_steps(meeting_id: int) -> int:
     from app.database import change_summaries, get_meeting
 
     m = get_meeting(meeting_id) or {}
-    items = task_items(meeting_id, m.get("language"))
+    # the language the protocol was made in (an English protocol of a Russian recording: «due», not «срок»)
+    lang = m.get("summary_lang")
+    if not lang:
+        from app.analysis_lang import resolve
+
+        lang = resolve(m)
+    items = task_items(meeting_id, lang)
     added: List[str] = []
 
     def change(summaries: Dict[str, Any]) -> Dict[str, Any]:
@@ -297,6 +311,8 @@ def run(meeting_id: int, model_name: Optional[str] = None, answer_lang: Optional
     # The model's text is checked against the transcript here, before the program's lists go in: a task
     # written in Russian in an English protocol was marked «[?]» (bench-report/analysis-chain.md)
     protocol = maybe_ground(protocol, "protocol", m)
+    if not lang:  # several languages, or one whose headings the program does not know: by the protocol's own
+        lang = _protocol_lang(protocol)
     if not lang:  # headings the program does not know: the model's sections stay (found by an audit)
         return protocol
     # A list the program knows replaces the model's; «none» only when step 1 said so (its answer in another

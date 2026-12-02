@@ -334,6 +334,9 @@ async def lifespan(_app: FastAPI):
     from app import meeting_guard
 
     meeting_guard.start()  # the analysis waits for the end of a meeting
+    from app import work_modes
+
+    work_modes.start()  # the work mode in force: by hand, by schedule, by meeting
     from app import watch_folder
 
     watch_folder.start()
@@ -887,7 +890,7 @@ def _pick_path_native(mode: str, directory: Path, filename: str = "", fmt: str =
 
 # --- The endpoints, one router per part of the program, in the order they were written (the order of
 # routes matters: "/api/meetings/search" before "/api/meetings/{meeting_id}") ---
-from app.api import analysis, assistant, export, home, library, media, recording, system, tasks  # noqa: E402
+from app.api import analysis, assistant, export, home, library, media, modes, recording, system, tasks  # noqa: E402
 
-for _part in (system, library, recording, analysis, media, export, tasks, home, assistant):
+for _part in (system, library, recording, analysis, media, export, tasks, home, assistant, modes):
     app.include_router(_part.router)

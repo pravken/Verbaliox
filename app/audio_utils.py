@@ -12,7 +12,9 @@ from app.ffmpeg_manager import find_tool, tool_cmd
 # 5. dynaudnorm          -> levels quiet and loud speakers on a call to uniform studio volume
 # The cleanup before recognition, in two parts that can be chosen apart (the "Recognition" row)
 VOICE_DENOISE_FILTER = "highpass=f=80,lowpass=f=7600,afftdn=nf=-25:tn=1,adeclick"
-VOICE_LEVEL_FILTER = "dynaudnorm=f=150:g=15:p=0.92"
+# b=1: dynaudnorm's own boundary mode; without it the first and the last seconds fade in and out (-20 dB at
+# the very start), and speech from the first second or to the last one is heard as cut
+VOICE_LEVEL_FILTER = "dynaudnorm=f=150:g=15:p=0.92:b=1"
 STUDIO_VOICE_FILTER = f"{VOICE_DENOISE_FILTER},{VOICE_LEVEL_FILTER}"
 # Only the denoising steps of that chain (no band limit, no levelling), for full-range audio that is
 # listened to: the original track and the background of a dub. Removes steady hiss and hum, not

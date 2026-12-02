@@ -87,8 +87,9 @@ class ProcessPendingTest(unittest.TestCase):
         self.assertEqual(out["analysis_waiting"], 0)
         self.assertEqual({c.args[0] for c in enq.call_args_list}, {ids["added"], ids["failed"], ids["cancelled"], ids["half"]})
         self.assertEqual({c.args for c in an.call_args_list}, {(ids["plain"], True), (ids["failed_analysis"], True)})
+        # queued with its status, set by the queue once the job is its own
+        self.assertEqual({c.kwargs["progress"]["status"] for c in enq.call_args_list}, {"queued"})
         statuses = {m["id"]: m["status"] for m in list_meetings()}
-        self.assertEqual(statuses[ids["added"]], "queued")
         self.assertEqual(statuses[ids["cleared"]], "cleared")
         self.assertEqual(statuses[ids["again_failed"]], "failed")
 
@@ -172,10 +173,29 @@ class ProcessPendingTest(unittest.TestCase):
 
         mid = self._rec("Ошибка", "failed")
         update_meeting_progress(mid, stage_text="Ошибка распознавания", error_message="нет памяти")
-        with mock.patch("app.transcriber.enqueue_meeting_job", return_value=False):
-            self.assertFalse(pending.queue_transcription(mid, get_meeting(mid)))
+        from app import transcriber
+
         m = get_meeting(mid)
-        self.assertEqual((m["status"], m["stage_text"], m["error_message"]), ("failed", "Ошибка распознавания", "нет памяти"))
+        # «Повторить» queued it between the check and the queueing here; its job runs and says its own status
+        with transcriber._jobs_lock:
+            transcriber._active_jobs.add(mid)
+        self.addCleanup(transcriber._active_jobs.discard, mid)
+        self.addCleanup(transcriber._manual.discard, mid)
+        update_meeting_progress(mid, status="transcribing", progress=40, stage_text="Распознавание", error_message="")
+        with mock.patch("app.pending._busy", return_value=False), mock.patch("app.transcriber._submit_job") as submit:
+            self.assertFalse(pending.queue_transcription(mid, m))
+        submit.assert_not_called()
+        m = get_meeting(mid)
+        self.assertEqual((m["status"], m["stage_text"], m["error_message"]), ("transcribing", "Распознавание", ""))
+        # not queued by another way: queued here, with its status
+        with transcriber._jobs_lock:
+            transcriber._active_jobs.discard(mid)
+        with mock.patch("app.transcriber._submit_job") as submit, \
+                mock.patch("app.transcriber._publish_queue_changed"):
+            self.assertTrue(pending.queue_transcription(mid, m))
+        self.addCleanup(lambda: transcriber._queue.__setitem__(slice(None), [q for q in transcriber._queue if q["id"] != mid]))
+        submit.assert_called_once()
+        self.assertEqual((get_meeting(mid)["status"], get_meeting(mid)["stage_text"]), ("queued", "Повторная постановка в очередь..."))
 
     def test_the_route_answers_the_counts(self):
         from fastapi.testclient import TestClient

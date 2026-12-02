@@ -611,8 +611,8 @@ def _move_photo(old: str, new: str) -> None:
 # --- The participants of a meeting, for the analysis model: their names written right ---
 def meeting_roster(meeting: Dict[str, Any]) -> List[str]:
     """Who was in the meeting, as the directory writes them: the speakers named, the names marked in
-    the studio and in the Teams captions, the calendar's invitees; with a role when the directory
-    has one («Анна Петрова — дизайнер»)."""
+    the studio and in the Teams captions, «Кто был на встрече» (the list the user keeps, else the calendar's
+    invitees); with a role when the directory has one («Анна Петрова — дизайнер»)."""
     from app.voice_profiles import is_default_name
 
     names: List[str] = []
@@ -621,7 +621,7 @@ def meeting_roster(meeting: Dict[str, Any]) -> List[str]:
         if n and not is_default_name(n):
             names.append(n)
     names += [_clean(mk.get("name")) for mk in meeting.get("speaker_marks") or [] if isinstance(mk, dict)]
-    names += calendar_attendees(meeting)
+    names += meeting_attendees(meeting)[0]
     try:
         rows = _rows()
     except Exception:

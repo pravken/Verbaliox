@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 import httpx
 from fastapi import HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from app.database import get_meeting
 from app.transcriber import enqueue_burn_subtitles_job, enqueue_dub_job, enqueue_translate_job
@@ -676,3 +676,25 @@ def api_save_audio(meeting_id: int, payload: SaveAudioPayload) -> Dict[str, Any]
     part.replace(out)
     _remember_export(meeting_id, out)
     return {"ok": True, "path": str(out), "filename": out.name, "folder": str(out.parent)}
+
+@router.get("/api/meetings/{meeting_id}/model-hearing")
+def api_model_hearing(meeting_id: int, start: float = 0.0) -> Response:
+    """«Прослушать, как слышит модель»: a minute from `start` processed as before recognition
+    (app/model_hearing.py). The WAV, and what was done to it in the X-Model-Hearing header (JSON)."""
+    import json
+    import tempfile
+
+    from app.model_hearing import hear_as_model
+
+    m = _meeting_or_404(meeting_id)
+    if not Path(m.get("media_path") or "").is_file():
+        raise HTTPException(status_code=404, detail="Файл записи не найден: прослушать звук перед распознаванием нельзя")
+    with tempfile.TemporaryDirectory(prefix="vs_hear_out_") as tmp:
+        out = Path(tmp) / "hear.wav"
+        try:
+            info = hear_as_model(m, start, out)
+        except RuntimeError as exc:  # FFmpeg missing, a file without sound
+            raise HTTPException(status_code=500, detail=str(exc) or "Не удалось подготовить звук") from exc
+        data = out.read_bytes()
+    return Response(content=data, media_type="audio/wav",
+                    headers={"X-Model-Hearing": json.dumps(info), "Cache-Control": "no-store"})

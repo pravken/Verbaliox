@@ -47,7 +47,7 @@ const step = async (name, fn) => {
   // question can come a moment after its step) would stand over the next steps:
   // it is closed, and its title is printed with the step's name so the step can be fixed
   await closeUpdAfter(name, 'after');
-  const left = await page.evaluate(() => [...document.querySelectorAll('div.modal-backdrop[role="dialog"]:not([id]), #templates-editor')]
+  const left = await page.evaluate(() => [...document.querySelectorAll('div.modal-backdrop[role="dialog"]:not([id]), #templates-editor, #recog-dlg')]
     .filter(d => !d.classList.contains('hidden')).map(d => { const h = (d.querySelector('h2, h3, .font-semibold') || d).textContent.trim().slice(0, 60); d.remove(); return h; }))
     .catch(() => []);
   if (left.length) console.log(`note: «${name}» left a window open: ${left.join(' | ')}`);
@@ -99,9 +99,9 @@ await step('read a recording', async () => {
   await page.evaluate(() => openMeeting(1));
   await until(() => document.querySelectorAll('#transcript-container .segment-row').length > 0, 'no transcript lines', 8000);
   expect(!(await page.isVisible('#tx-model-bar')), 'the recognition row is not folded');
-  // one short row (variant B): «Модель: … ▾», «Расшифровать заново», «⋯» and when the text was made
-  expect(/Модель:/.test(await page.textContent('#tx-model-chip')), 'no model button');
-  expect(await page.isVisible('#tx-redo-btn') && await page.isVisible('#tx-more-btn'), 'the row lacks its buttons');
+  // two controls: «Текст: … ▾» (the version shown) and «⋯» (the actions of «Распознавание»)
+  expect(/Текст:/.test(await page.textContent('#tx-model-chip')), 'no version button');
+  expect(await page.isVisible('#tx-more-btn'), 'the row lacks «⋯»');
   await page.click('#tx-model-chip');
   await sleep(200);
   const versions = await page.$$eval('#text-menu button', els => els.map(e => e.textContent));
@@ -112,13 +112,13 @@ await step('read a recording', async () => {
   await page.click('#tx-more-btn');
   await sleep(200);
   const more = await page.$$eval('#text-menu button', els => els.map(e => e.textContent));
-  expect(more.some(x => /Удалить эту версию/.test(x)) && more.some(x => /Все модели и параметры/.test(x)), `the «⋯» menu: ${more.join(' | ')}`);
-  await page.click('#text-menu button:has-text("Все модели и параметры")');
-  expect(await page.isVisible('#tx-model-bar'), '«Все модели и параметры» does not open the row');
-  expect(await page.locator('#tx-model-select option[value="precise"]').count() === 1, 'no precise mode in the list');
+  expect(more.some(x => /Распознать заново…/.test(x)) && more.some(x => /Удалить версию/.test(x))
+    && more.some(x => /Показать панель распознавания/.test(x)), `the «⋯» menu: ${more.join(' | ')}`);
+  await page.click('#text-menu button:has-text("Показать панель распознавания")');
+  expect(await page.isVisible('#tx-model-bar'), '«Показать панель распознавания» does not open the panel');
   await page.click('#tx-more-btn');
   await sleep(200);
-  await page.click('#text-menu button:has-text("Свернуть панель моделей")');
+  await page.click('#text-menu button:has-text("Свернуть панель распознавания")');
   expect(!(await page.isVisible('#tx-model-bar')), 'the row does not fold back');
   expect(!(await page.isVisible('#chapters-bar')), 'the chapters are shown twice');
   await page.click('#tx-view-btn');
@@ -145,14 +145,19 @@ await step('recording without a text', async () => {
   expect(/Сведение дорожек/.test(card) && !/Идёт расшифровка/.test(card), `the card while mixing: ${card.replace(/\s+/g, ' ')}`);
   expect((await page.textContent('#tx-rc-pct')).trim() === 'Этап 36% · Всего 28%', 'the percents are not labelled');
   await page.evaluate(() => { Object.assign(state.activeMeeting, { status: 'added', progress: 0, stage_text: '' }); renderTxModelBar(); updateProcessingBanner(state.activeMeeting); });
-  expect(await page.isVisible('#tx-rc-pick') && await page.isVisible('#tx-transcribe-btn'), 'no model choice or «Расшифровать»');
+  // idle: the versions there and «Распознать заново…», which opens the one dialog
+  expect(await page.isVisible('#tx-rc-pick') && await page.isVisible('#tx-recog-btn'), 'no versions or «Распознать заново…»');
   const geo = await page.evaluate(() => {
     const r = id => document.getElementById(id).getBoundingClientRect();
     return { card: [r('tx-model-bar').left, r('tx-model-bar').right], col: [r('transcript-inner').left, r('transcript-inner').right],
-      btns: ['tx-transcribe-btn', 'tx-proc-btn'].map(id => r(id).height), seg: r('tx-model-chips').height };
+      btns: ['tx-recog-btn'].map(id => r(id).height), seg: r('tx-model-chips').height };
   });
   expect(geo.card.every((x, i) => Math.abs(x - geo.col[i]) < 1), `the card is off the content column: ${JSON.stringify(geo)}`);
   expect(geo.btns.every(h => h === 32) && geo.seg === 32, `not 32px: ${JSON.stringify(geo)}`);
+  await page.click('#tx-recog-btn');
+  await until(() => !!document.getElementById('recog-dlg'), '«Распознать заново…» did not open the dialog');
+  await page.click('#recog-dlg button[data-a="no"]');
+  await until(() => !document.getElementById('recog-dlg'), 'the dialog did not close');
   await page.evaluate(() => selectMeeting(state.activeMeeting.id, false));
   await sleep(500);
   expect(await page.isVisible('#tx-subbar') && !(await page.isVisible('#tx-model-bar')), 'the text does not come back');
@@ -324,6 +329,43 @@ await step('minimized player', async () => {
   await page.click('#rp-min-btn');
   await sleep(300);
   expect(await page.evaluate(() => document.getElementById('player-footer').getBoundingClientRect().height) > 100, 'the player did not expand');
+});
+
+// «Прослушать, как слышит модель» in «Звук»: a minute processed as before recognition plays in a row of the menu,
+// the row says what was applied, and the fragment stops when the main player plays
+await step('listen as the model hears it', async () => {
+  await page.route('**/model-hearing*', async route => {
+    const real = await route.fetch().catch(() => null);
+    if (real && real.ok()) return route.fulfill({ response: real });
+    // no FFmpeg on the runner: a second of silence with the answer's header
+    const n = 16000;
+    const wav = Buffer.alloc(44 + n * 2);
+    wav.write('RIFF', 0); wav.writeUInt32LE(36 + n * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28);
+    wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(n * 2, 40);
+    const info = { start: 0, seconds: 60, model: 'large-v3-turbo', engine: 'whisper', denoise: true, loudnorm: true,
+      leveling: false, vad: true, vad_note: '', kept: 18, dropped: 42 };
+    return route.fulfill({ status: 200, contentType: 'audio/wav', headers: { 'X-Model-Hearing': JSON.stringify(info) }, body: wav });
+  });
+  try {
+    await page.click('#rp-sound-btn');
+    const item = page.locator('#rp-pop-sound .rp-hear-item');
+    await item.waitFor();
+    const text = await item.textContent();
+    expect(/Прослушать, как слышит модель/.test(text) && /Минута с текущего места/.test(text), `the item says: ${text.trim()}`);
+    await item.click();
+    await until(() => rp.hear && rp.hear.playing, 'the fragment does not play', 8000);
+    const label = (await page.textContent('#rp-hear-row .rp-hear-label')).trim();
+    expect(/^Шумоподавление · Нормализация громкости/.test(label), `the row says: ${label}`);
+    expect(await page.getAttribute('#rp-hear-row .rp-hear-play', 'aria-pressed') === 'true', 'the row shows no «Остановить»');
+    if (shots) await page.screenshot({ path: `${shots}/listen-as-the-model-playing.png` });
+    // the main player plays: the fragment stops
+    await page.evaluate(() => { const p = document.getElementById('media-player'); p.muted = true; return p.play().catch(() => {}); });
+    await until(() => rp.hear && !rp.hear.playing, 'the fragment kept playing beside the main player');
+  } finally {
+    await page.evaluate(() => { document.getElementById('media-player').pause(); rpClosePop(); });
+    await page.unroute('**/model-hearing*');
+  }
 });
 
 // The menu of a recording at the bottom of the window stays inside it, «Удалить» reachable (1.2)
@@ -1015,7 +1057,42 @@ await step('studio options rail', async () => {
 });
 
 // First-run wizard: a set is chosen and its settings are written; nothing is really downloaded here
+// the calls (Windows only) asked as the computer answers: a step of their own in the wizard. Said here, so the steps
+// are the same on every computer (found in the audit: the scenario failed on Windows)
+const callsStatus = supported => page.route('**/api/calls/status', r => r.fulfill({ status: 200, contentType: 'application/json',
+  body: JSON.stringify({ supported, running: supported, mic_now: [] }) }));
+// what a wizard step routed and left open is undone even when it failed (it stood over the later steps)
+const wizardDone = async () => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.evaluate(() => document.getElementById('first-run-wizard')?.remove()).catch(() => {});
+};
+
+// Windows: the step of the calls is counted in the head from the first step on, not added on the second
+await step('first run wizard counts the calls step', async () => {
+  try {
+    await callsStatus(true);
+    await page.route('**/api/settings', r => (r.request().method() === 'POST' ? r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }) : r.continue()));
+    await page.evaluate(() => openFirstRunWizard(state.system));
+    const stepOf = () => page.evaluate(() => {
+      const m = document.querySelector('#first-run-wizard .frw-step')?.textContent.match(/(\d+)\D+(\d+)/);
+      return m ? [+m[1], +m[2], document.querySelectorAll('#first-run-wizard .frw-dot').length] : null;
+    });
+    await until(() => /\D5\D*$/.test(document.querySelector('#first-run-wizard .frw-step')?.textContent || ''), 'the first step does not count five steps');
+    const s1 = await stepOf();
+    await page.click('#first-run-wizard button[data-pick="ai:none"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    const s3 = await stepOf();
+    expect(JSON.stringify([s1, s3]) === '[[1,5,5],[3,5,5]]', `the steps with the calls: ${JSON.stringify([s1, s3])}`);
+    expect(await page.isVisible('#first-run-wizard input[data-auto="calls"]'), 'the third step is not the one of the calls');
+  } finally {
+    await wizardDone();
+  }
+});
+
 await step('first run wizard', async () => {
+  try {
+  await callsStatus(false);
   const sent = [];
   const stub = r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
   await page.route('**/api/settings', r => {
@@ -1075,6 +1152,9 @@ await step('first run wizard', async () => {
   expect(!('calendar_ics' in first), 'the calendar went with the other settings: a refused address would lose them all');
   const cal = sent.find(x => 'calendar_ics' in x) || {};
   expect(cal.calendar_ics === 'https://example.com/basic.ics' && cal.meet_auto_all === 'true', `the calendar not saved: ${JSON.stringify(sent)}`);
+  } finally {
+    await wizardDone();
+  }
 });
 
 // After an update: ONE window — the settings a new version asks answered in place (amber «Нужен ответ», then
@@ -1210,23 +1290,27 @@ await step('own days off', async () => {
 // The choice without analysis keeps the speech settings (no stub here: the real server must accept the
 // request); there is no cloud choice any more
 await step('first run wizard, no analysis', async () => {
-  for (const url of ['**/api/models/setup', '**/api/onnx-models/**', '**/api/ffmpeg/install', '**/api/ollama/**']) {
-    await page.route(url, r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
-  }
   let status = 0;
   const watch = r => { if (r.url().endsWith('/api/settings') && r.request().method() === 'POST' && !status) status = r.status(); };
-  page.on('response', watch);
-  await page.evaluate(() => openFirstRunWizard(state.system));
-  await sleep(300);
-  expect(!(await page.$('#first-run-wizard button[data-pick="ai:cloud"]')), 'the cloud choice is still offered');
-  await page.click('#first-run-wizard button[data-pick="ai:none"]');
-  await page.click('#first-run-wizard button[data-a="next"]');
-  await page.click('#first-run-wizard button[data-a="next"]');
-  await page.click('#first-run-wizard button[data-a="next"]');
-  await page.click('#first-run-wizard button[data-a="next"]');
-  await sleep(800);
-  page.off('response', watch);
-  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  try {
+    await callsStatus(false);
+    for (const url of ['**/api/models/setup', '**/api/onnx-models/**', '**/api/ffmpeg/install', '**/api/ollama/**']) {
+      await page.route(url, r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    }
+    page.on('response', watch);
+    await page.evaluate(() => openFirstRunWizard(state.system));
+    await sleep(300);
+    expect(!(await page.$('#first-run-wizard button[data-pick="ai:cloud"]')), 'the cloud choice is still offered');
+    await page.click('#first-run-wizard button[data-pick="ai:none"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await sleep(800);
+  } finally {
+    page.off('response', watch);
+    await wizardDone();
+  }
   expect(status === 200, `the settings were refused (HTTP ${status})`);
   const v = await page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
   expect(v.speech_model_ru === 'gigaam-v3', `Russian model not saved: ${v.speech_model_ru}`);
@@ -1300,7 +1384,9 @@ await step('today open a day', async () => {
   const date = await page.evaluate(k => new Date(`${k}T12:00`).toLocaleDateString(hmLocale(), { day: 'numeric', month: 'long' }), key);
   expect(shown.view === key, `«День» shows ${shown.view}, not ${key}`);
   expect(shown.title.includes(date) && shown.card.includes(date), `the head or the card does not name the day: ${shown.title} / ${shown.card}`);
-  expect(shown.meetings.some(x => x.includes('Ежедневная встреча')), `the meetings of the day are missing: ${shown.meetings}`);
+  // the day's meetings are read after it opens (home.days): waited for, a loaded machine reads them later
+  await until(() => [...document.querySelectorAll('#hm-timeline .hm-mt')].some(x => x.textContent.includes('Ежедневная встреча')),
+    `the meetings of the day are missing: ${shown.meetings}`, 8000);
   expect(!shown.now && shown.nav, 'the line of now on another day, or no ‹ Сегодня ›');
   // ‹: the day before
   await page.click('#td-nav button >> nth=0');
@@ -1451,7 +1537,22 @@ await step('records: recording date and date added', async () => {
     want: state.meetings.slice().sort((a, b) => (b.created_at > a.created_at) - (b.created_at < a.created_at) || a.id - b.id).map(m => m.id) }));
   expect(byAdded.sort === 'added' && JSON.stringify(byAdded.ids) === JSON.stringify(byAdded.want), `sorted by the date added: ${JSON.stringify(byAdded)}`);
   expect(JSON.stringify(byAdded.ids) !== JSON.stringify(r.byDate), `«Добавлено» sorts as «Дата записи»: ${JSON.stringify([byAdded.ids, r.byDate])}`);
-  await page.evaluate(() => { ltSave({ sort: 'date', dir: 'desc' }); renderLibTable(); });
+  // the day groups: «По дням добавления» after «Добавлено» sorted, said on the chip; a recording added on a later day
+  // than recorded is under the day added there and under the day recorded with «По дням записи» (a batch added today
+  // stays together under today)
+  const groupOf = () => page.evaluate(() => {
+    const m = state.meetings.find(x => x.recorded_from === 'meta');
+    return { chip: document.querySelector('#lt-group-btn').textContent.trim(), group: ltPrefs().group,
+      title: (ltGroups(ltSorted(state.meetings.filter(x => ltMatches(x)))).find(g => g[2].some(x => x.id === m.id)) || [])[1],
+      added: libDateLabel(m.created_at.slice(0, 10), 'day'), recorded: libDateLabel(m.recorded_at.slice(0, 10), 'day') };
+  });
+  const ga = await groupOf();
+  expect(ga.group === 'added' && ga.chip === 'По дням добавления' && ga.title === ga.added && ga.added !== ga.recorded, `grouped by the day added: ${JSON.stringify(ga)}`);
+  await page.click('#lt-body .lt-hc[data-col="date"]');
+  await sleep(200);
+  const gd = await groupOf();
+  expect(gd.group === 'day' && gd.chip === 'По дням записи' && gd.title === gd.recorded, `grouped by the day recorded: ${JSON.stringify(gd)}`);
+  await page.evaluate(() => { ltSave({ sort: 'date', dir: 'desc', group: 'day' }); renderLibTable(); });
   // «Сведения» of that recording
   const info = await page.evaluate(async () => {
     const m = state.meetings.find(x => x.recorded_from === 'meta');
@@ -1626,11 +1727,11 @@ await step('records row buttons', async () => {
     await until(() => vxShown('recording-context-menu'), 'the recording menu did not open again');
     await page.click(st(ids.b));
     await until(() => !vxShown('recording-context-menu'), 'the recording menu stayed open after the status\'s action');
-    // a recording whose results were deleted: asked first, «Отмена» queues nothing
+    // a recording whose results were deleted: the dialog «Распознать заново» first, «Отмена» queues nothing
     const before = sent.filter(b => b.retry).length;
     await page.click(st(ids.c));
-    await until(s => document.querySelector(`${s} button[data-a="no"]`), '«Распознать» of a cleared recording did not ask', 5000, dialog);
-    await page.click(`${dialog} button[data-a="no"]`);
+    await until(() => document.querySelector('#recog-dlg button[data-a="no"]'), '«Распознать» of a cleared recording did not open the dialog', 5000);
+    await page.click('#recog-dlg button[data-a="no"]');
     await sleep(300);
     expect(sent.filter(b => b.retry).length === before, '«Распознать» of a cleared recording queued it without asking');
     // Tab: the buttons of the current row only
@@ -2293,10 +2394,11 @@ await step('an online meeting waits for its call', async () => {
   await page.route('**/api/calls/status', r => r.fulfill({ status: 200, contentType: 'application/json',
     body: JSON.stringify({ supported: true, active: false, running: true, meeting_app: mic.app, mic_now: mic.app ? ['ms-teams.exe'] : [] }) }));
   await page.evaluate(() => {
-    window.__hmSaved = { q: shellQuickRecord, rec: isRecording, load: hmLoadEvents, st: hmMeetingState, note: autoRecordNotice,
-      events: home.events, started: new Set(home.started), warned: new Set(home.warned) };
-    window.__hmRec = { starts: 0, on: false };
-    shellQuickRecord = async () => { window.__hmRec.starts++; window.__hmRec.on = !window.__hmRec.on; };
+    window.__hmSaved = { start: shellRecordStart, stop: shellRecordStop, rec: isRecording, load: hmLoadEvents, st: hmMeetingState,
+      note: autoRecordNotice, events: home.events, started: new Set(home.started), warned: new Set(home.warned) };
+    window.__hmRec = { starts: 0, on: false };  // starts: the starts and the stops asked for
+    shellRecordStart = async () => { window.__hmRec.starts++; window.__hmRec.on = true; return true; };
+    shellRecordStop = async () => { window.__hmRec.starts++; window.__hmRec.on = false; };
     isRecording = () => window.__hmRec.on;
     hmLoadEvents = async () => {};
     hmMeetingState = () => 'on';
@@ -2347,10 +2449,132 @@ await step('an online meeting waits for its call', async () => {
     await page.unroute('**/api/calls/status');
     await page.evaluate(() => {
       const s = window.__hmSaved;
-      shellQuickRecord = s.q; isRecording = s.rec; hmLoadEvents = s.load; hmMeetingState = s.st; autoRecordNotice = s.note;
-      home.events = s.events; home.started = s.started; home.warned = s.warned;
+      shellRecordStart = s.start; shellRecordStop = s.stop; isRecording = s.rec; hmLoadEvents = s.load; hmMeetingState = s.st;
+      autoRecordNotice = s.note; home.events = s.events; home.started = s.started; home.warned = s.warned;
       hmAutoRec = null; hmJoin = null; hmCallWatch = null; home.userStopped = new Set();
     });
+  }
+});
+
+// The calendar starts its recording by a start of its own, never by the toggle of the red button (found in review: a
+// call's recording still starting was stopped or taken over by the calendar's start a moment later); a start that did
+// not take says nothing; «Записать» keeps an online meeting online and is not held by a recording stopped a moment ago;
+// a Teams meeting followed into the next one leaves the first meeting's end out of the next recording
+await step('an automatic start leaves a starting recording alone', async () => {
+  await page.route('**/api/calls/status', r => r.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify({ supported: true, active: false, running: true, meeting_app: 'teams', mic_now: ['ms-teams.exe'] }) }));
+  await page.evaluate(() => {
+    window.__ar = { saved: { rec: isRecording, load: hmLoadEvents, st: hmMeetingState, note: autoRecordNotice, prep: prepareStudio,
+      scr: wmApplyScreen, live: startLiveRecording, stop: stopAndTranscribeRecording, toast: showToast, quick: quickRecord,
+      modal: openRecordModal, events: home.events, started: new Set(home.started), warned: new Set(home.warned),
+      title: document.getElementById('record-title-input').value, preset: state.recPresetId },
+      on: false, prepared: 0, starts: 0, stops: 0, quick: 0, toasts: [] };
+    const ar = window.__ar;
+    isRecording = () => ar.on;
+    hmLoadEvents = async () => {};
+    hmMeetingState = () => 'on';
+    autoRecordNotice = () => {};
+    prepareStudio = async (id) => { ar.prepared++; ar.preset = id; };
+    wmApplyScreen = async () => {};
+    openRecordModal = async () => {};
+    startLiveRecording = async () => { ar.starts++; if (!_recStarting) ar.on = !ar.fail; };
+    stopAndTranscribeRecording = async () => { ar.stops++; ar.on = false; };
+    quickRecord = async () => { ar.quick++; };
+    showToast = (text) => { ar.toasts.push(String(text)); };
+    const now = Date.now();
+    home.events = [{ key: 'scenario|race', title: 'Планёрка', online: true, attendees: [], s: new Date(now - 30e3), e: new Date(now + 30 * 60e3) }];
+    hmAutoRec = null; hmJoin = null; hmCallWatch = null; home.userStopped = new Set(); home.started = new Set();
+  });
+  try {
+    // a call's recording is starting (its microphone not answered yet): the joined call does not start another
+    const race = await page.evaluate(async () => {
+      const ar = window.__ar;
+      _recStarting = true;
+      hmJoin = { key: 'scenario|race', since: Date.now() - 60e3 };
+      await hmJoinTick();
+      const started = await shellRecordStart();
+      await handleCallEvent({ state: 'started', app: 'teams', name: 'Teams' });
+      _recStarting = false;
+      return [ar.prepared, ar.stops, ar.quick, !!hmAutoRec, home.started.has('scenario|race'), started];
+    });
+    expect(race.join() === '0,0,0,false,false,false', `a start ran into the recording starting: ${race}`);
+    // the start did not take (the microphone refused): no «Запись началась», nothing kept for the meeting. It was
+    // asked with the work mode's preset, not the one the studio was left with
+    const failed = await page.evaluate(async () => {
+      const ar = window.__ar;
+      ar.fail = true; ar.toasts = [];
+      state.recPresetId = defaultRecordPresetId() === 'note' ? 'system' : 'note';
+      await hmStartAuto(home.events[0], 'teams');
+      ar.fail = false;
+      return [ar.starts, ar.toasts.length, !!hmAutoRec, ar.preset === defaultRecordPresetId()];
+    });
+    expect(failed.join() === '1,0,false,true', `a start that did not take was reported or kept, or not with the mode's preset: ${failed}`);
+    // «Записать» on an online meeting: kept online; a recording stopped by hand a moment ago does not hold it
+    const now = await page.evaluate(async () => {
+      const ar = window.__ar;
+      hmAutoRec = hmRecOf({ key: 'scenario|before', e: new Date(), title: '' }, '');  // stopped by hand, the tick not come yet
+      await hmRecordNow('scenario|race');
+      return [ar.on, hmAutoRec && hmAutoRec.key, hmAutoRec && hmAutoRec.online, hmUserStopped().has('scenario|before')];
+    });
+    expect(now.join() === 'true,scenario|race,true,true', `«Записать» lost the online meeting or was held: ${now}`);
+    // Teams went on to the next meeting: the first meeting's recording is done, its end no longer stops the next one
+    const next = await page.evaluate(async () => {
+      await meetingSwitchTo('Следующая');
+      return [hmAutoRec === null, home.started.has('scenario|race'), hmUserStopped().has('scenario|race')];
+    });
+    expect(next.join() === 'true,true,false', `the next meeting kept the first one's recording state: ${next}`);
+  } finally {
+    await page.unroute('**/api/calls/status');
+    await page.evaluate(() => {
+      const s = window.__ar.saved;
+      isRecording = s.rec; hmLoadEvents = s.load; hmMeetingState = s.st; autoRecordNotice = s.note; prepareStudio = s.prep;
+      wmApplyScreen = s.scr; startLiveRecording = s.live; stopAndTranscribeRecording = s.stop; showToast = s.toast;
+      quickRecord = s.quick; openRecordModal = s.modal;
+      home.events = s.events; home.started = s.started; home.warned = s.warned;
+      hmAutoRec = null; hmJoin = null; hmCallWatch = null; home.userStopped = new Set(); _recStarting = false;
+      Object.assign(meetingFollow, { base: '', cand: '', goneSince: 0, busy: false, since: 0, off: false });
+      state.callRecording = null;
+      document.getElementById('record-title-input').value = s.title;
+      state.recPresetId = s.preset;
+    });
+  }
+});
+
+// The screen of a recording (G-23 of the review): the list of windows is filled by its last read only (an older read
+// answered later put another window in place of the meeting's), and a screen that does not start leaves the sound
+// recording with a word to the user instead of ending the whole recording
+await step('the screen of a recording: the last list of windows, the sound without a screen', async () => {
+  let n = 0;
+  await page.route('**/api/record/screen/windows', async r => {
+    const first = ++n === 1;
+    if (first) await sleep(600);  // the older read answers last
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ supported: true,
+      windows: first ? [{ title: 'Блокнот' }] : [{ title: 'Блокнот' }, { title: 'Планёрка | Microsoft Teams' }] }) });
+  });
+  try {
+    const picked = await page.evaluate(async () => {
+      const older = loadScreenWindows();
+      await loadScreenWindows();
+      document.getElementById('record-window-select').value = 'Планёрка | Microsoft Teams';
+      await older;
+      return document.getElementById('record-window-select').value;
+    });
+    expect(picked === 'Планёрка | Microsoft Teams', `an older list of windows replaced the meeting's window: «${picked}»`);
+    const sound = await page.evaluate(async () => {
+      const saved = { cap: startAppScreenCapture, warn: showWarning };
+      const said = [];
+      startAppScreenCapture = async () => { throw new Error('Не удалось начать запись экрана: Could not find window'); };
+      showWarning = text => said.push(String(text));
+      let threw = false;
+      try { await startAppScreenOrSound('Планёрка | Microsoft Teams'); } catch (e) { threw = true; } finally {
+        startAppScreenCapture = saved.cap; showWarning = saved.warn;
+      }
+      return [threw, _recScreenId, said.join(' / ')];
+    });
+    expect(!sound[0] && !sound[1] && /только звук|only the sound/.test(sound[2]), `a screen that did not start ended the recording: ${sound}`);
+  } finally {
+    await page.unroute('**/api/record/screen/windows');
+    await page.evaluate(() => loadScreenWindows());
   }
 });
 
@@ -2822,6 +3046,16 @@ await step('delete from the open recording', async () => {
     await until(() => !document.getElementById('del-dlg-title'), 'the question did not close');
     return r;
   };
+  // a second Delete over the question opens no other one (found in the audit: two questions, one over the other)
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Delete');
+  await until(() => !!document.getElementById('del-dlg-title'), 'no question to delete');
+  await page.keyboard.press('Delete');
+  await sleep(300);
+  const stacked = await page.evaluate(() => document.querySelectorAll('#del-dlg-title').length);
+  expect(stacked === 1, `Delete over the question opened another one: ${stacked}`);  // the step closes what is left
+  await page.click('[role=dialog] button[data-a="no"]');
+  await until(() => !document.getElementById('del-dlg-title'), 'the question did not close');
   const viaButton = await ask(() => page.click('#rp-delete-btn'));
   expect(viaButton.includes(await page.evaluate(() => state.activeMeeting.title)), `the button asked about another recording: ${viaButton}`);
   await page.evaluate(() => document.activeElement?.blur());
@@ -2835,6 +3069,52 @@ await step('delete from the open recording', async () => {
     expect(!(await page.evaluate(() => !!document.getElementById('del-dlg-title'))), 'Delete in a text field asked to delete the recording');
   }
   expect(await page.evaluate(() => state.meetings.some(m => m.id === 1)), 'the recording was deleted by a cancel');
+});
+
+// «Показать в тексте» of the player docked under another page goes back to the text of the recording (found in the
+// audit: with the tab of the text open behind, the page stayed)
+await step('show in the text from the docked player', async () => {
+  await page.evaluate(async () => { switchAppView('library'); await openMeeting(1); openRecordTab('transcript'); switchAppView('home'); });
+  await until(() => state.appView === 'home', '«Сегодня» did not open');
+  await page.evaluate(() => rpJumpToText((rpSegments()[1] || rpSegments()[0] || { start: 0 }).start));
+  await until(() => state.appView === 'library' && state.activeWorkspaceTab === 'transcript', 'the text of the recording did not open');
+  await page.evaluate(() => switchAppView('home'));
+});
+
+// Settings, «Автоматическая запись»: a tick of a call program is saved at once (found in the audit: never saved); the
+// programs and the preset of calls are locked while calls are not recorded, Nemotron and the voices while the
+// speakers are not separated. The answers of the server are stubbed: its settings stay as they are
+await step('call programs saved, dependent rows locked', async () => {
+  const sent = [];
+  try {
+    await page.route('**/api/calls/status', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ supported: true, running: true, mic_now: [] }) }));
+    await page.route('**/api/settings', r => {
+      if (r.request().method() !== 'POST') return r.continue();
+      sent.push(r.request().postDataJSON().settings);
+      return r.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+    await page.evaluate(() => openModal('settings'));
+    await page.evaluate(() => fillCallSettings({ ...state.system.settings, call_auto_record: 'true', call_apps: 'zoom' }));
+    await until(() => document.querySelectorAll('#call-apps input[data-call-app]').length > 0, 'no call programs in the settings');
+    await page.evaluate(() => document.querySelector('#call-apps input[data-call-app="discord"]').click());
+    for (let i = 0; i < 30 && !sent.some(x => 'call_apps' in x); i++) await sleep(100);
+    const apps = (sent.find(x => 'call_apps' in x) || {}).call_apps;
+    expect(apps === 'zoom,discord', `the tick of a call program was not saved: ${JSON.stringify(sent)}`);
+    const locked = () => page.evaluate(() => [document.querySelector('#call-apps input').disabled, document.getElementById('set-call-preset').disabled,
+      document.getElementById('set-voice-profiles').disabled, document.getElementById('nemotron-box').classList.contains('is-off')]);
+    const on = await locked();
+    await page.evaluate(() => ['set-call-record', 'set-diarization'].forEach(id => document.getElementById(id).click()));
+    const off = await locked();
+    await page.evaluate(() => ['set-call-record', 'set-diarization'].forEach(id => document.getElementById(id).click()));
+    const back = await locked();
+    expect(JSON.stringify([on, off, back]) === JSON.stringify([[false, false, false, false], [true, true, true, true], [false, false, false, false]]),
+      `the rows under a switch turned off: ${JSON.stringify([on, off, back])}`);
+    await page.evaluate(() => document.querySelector('#call-apps input[data-call-app="discord"]').click());
+    await sleep(700);
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.evaluate(() => closeModal('settings')).catch(() => {});
+  }
 });
 
 // «Сегодня» counts the time in meetings so far (asked by the user): the calendar's meetings and the day's recordings,
@@ -2856,6 +3136,95 @@ await step('today counts the time in meetings', async () => {
   });
   expect(Math.abs(r[0] - 50) <= 1, `the minutes in meetings: ${r[0]} (50 expected: 40 overlapping, 10 of the running one)`);
   await until(() => [...document.querySelectorAll('.td-pill')].some(x => /на встречах/.test(x.textContent)), 'no «на встречах» in the head of «Сегодня»');
+  // with a meeting of the calendar today: one pill of the time in meetings, the hours planned in its tip (found in the
+  // audit: «0,8 ч во встречах» and «на встречах 46 мин» side by side)
+  const pills = await page.evaluate(() => {
+    const keep = [home.events, home.calConfigured], now = Date.now();
+    home.events = [{ id: 'g32', title: 'Планёрка', s: new Date(now - 30 * 60e3), e: new Date(now + 15 * 60e3) }];
+    home.calConfigured = true;
+    const html = tdPillsHtml('day');
+    [home.events, home.calConfigured] = keep;
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    return [...box.querySelectorAll('.td-pill')].map(x => [x.textContent, x.title]);
+  });
+  const timed = pills.filter(([text]) => /встреч/.test(text) && /\d/.test(text) && !/^\d+ встреч/.test(text));
+  expect(timed.length === 1 && /^на встречах/.test(timed[0][0]) && /0,8 ч/.test(timed[0][1]), `the time in meetings in the head: ${JSON.stringify(pills)}`);
+});
+
+// «Это другой человек» lists the names in alphabetical order (asked by the user): the speakers of the recording, then
+// the other contacts, without the default names
+await step('replace person names in alphabetical order', async () => {
+  const r = await page.evaluate(async () => {
+    switchAppView('library'); await openMeeting(1);
+    const keep = [state.activeMeeting.speakers, contacts.list, window.loadContacts];
+    state.activeMeeting.speakers = { A: { name: 'Олег' }, B: { name: 'Анна' }, C: { name: 'Участник 3' } };
+    contacts.list = [{ kind: 'person', name: 'Яна' }, { kind: 'person', name: 'Борис' }, { kind: 'person', name: 'анна' }, { kind: 'team', name: 'Отдел' }];
+    window.loadContacts = async () => {};
+    await openReplacePersonMenu('Мария', { left: 100, bottom: 100 });
+    const rows = [...document.querySelectorAll('#text-menu > *')].map(el => el.tagName === 'BUTTON' ? el.textContent.trim() : (el.classList.contains('tm-info') ? 'INFO' : '|'));
+    closeTextMenu();
+    [state.activeMeeting.speakers, contacts.list, window.loadContacts] = keep;
+    return rows;
+  });
+  const names = r.slice(2, -2).join(',');
+  expect(names === 'Анна,Олег,|,Борис,Яна', `the names are not in alphabetical groups: ${JSON.stringify(r)}`);
+});
+
+// Every list of people to pick from is in alphabetical order (asked by the user: «везде по алфавиту»): the case and
+// «ё»/«е» do not separate names, in a Russian interface Cyrillic names come first, then Latin ones (as Intl orders
+// them for ru-RU); the user («Я») stays first where pinned
+await step('people lists in alphabetical order', async () => {
+  const mixed = ['Яна Орлова', 'ёлкин Пётр', 'Zoe Kim', 'Борис Ким', 'Елкин Иван', 'алла Смирнова', 'Anna Lee', 'Ежов Олег'];
+  const abc = 'алла Смирнова,Борис Ким,Ежов Олег,Елкин Иван,ёлкин Пётр,Яна Орлова,Anna Lee,Zoe Kim';
+  // the assignee picker of a task: the people of its recording, then the others, each group in order
+  const pick = await page.evaluate(names => {
+    const keep = TK.data;
+    TK.data = { ...keep, tasks: [{ id: 99001, meeting_id: 99, text: 'Проверка', who: '' }],
+      meetings: { 99: { participants: ['Яна Орлова', 'Борис Ким', 'алла Смирнова'] } },
+      people: names.map((name, i) => ({ name, kind: i % 3 ? 'part' : 'ext', open: i })), directory: [] };
+    try {
+      openTaskAssign(99001, { stopPropagation() {}, currentTarget: document.body });
+      return [...document.querySelectorAll('#tk-pop .tk-pop-group')].map(g => [...g.querySelectorAll('.tk-grow')].map(x => x.textContent.trim()).join(','));
+    } finally { tkClosePop(); TK.data = keep; }
+  }, mixed);
+  expect(pick.join('|') === 'алла Смирнова,Борис Ким,Яна Орлова|Ежов Олег,Елкин Иван,ёлкин Пётр,Anna Lee,Zoe Kim',
+    `the assignee picker: ${JSON.stringify(pick)}`);
+  // «Люди»: the user first, then everyone in order
+  await page.evaluate(() => switchAppView('people'));
+  await until(() => document.querySelectorAll('#pv-list .pv-row').length > 0, '«Люди» did not open');
+  const people = await page.evaluate(names => {
+    const keep = dir.items;
+    dir.items = [...names.map(name => ({ name, kind: 'person', recordings: 1 })), { name: 'Мария Тест', kind: 'person', is_me: true }];
+    try {
+      drawPeopleView();
+      return [...document.querySelectorAll('#pv-list .pv-row-t b')].map(b => b.firstChild.textContent.trim()).join(',');
+    } finally { dir.items = keep; drawPeopleView(); }
+  }, mixed);
+  expect(people === `Мария Тест,${abc}`, `«Люди»: ${people}`);
+  // «Участники» of a recording: the names of the datalist, «Кто был на встрече» and «Сопоставить голоса»
+  await page.evaluate(() => { switchAppView('library'); openRecordTab('speakers'); return selectMeeting(1); });
+  await until(() => spCtx.id === 1 && spCtx.data, 'the people of the recording were not read');
+  const sp = await page.evaluate(names => {
+    const keep = spCtx.data, m = state.activeMeeting;
+    const ctx = { ...keep, names: names.map(name => ({ name, kind: 'person' })), attendees: names, attendees_saved: true, matching: null };
+    try {
+      spCtx.data = ctx;
+      renderSpeakersPanel();
+      const list = [...document.querySelectorAll('#sp-names option')].map(o => o.value).join(',');
+      const fake = { id: m.id, status: 'completed', transcribing: false, speakers: { S1: { name: 'Участник 1' } } };
+      spRenderAttendees(fake, ctx);
+      const match = [...document.querySelectorAll('#sp-attendees .sp-match-row .sp-chip:not(.sp-chip-other)')].map(c => c.textContent.trim()).join(',');
+      spRenderAttendees({ ...fake, transcribing: true }, ctx);
+      // each chip removes its own name: the index it carries is of the list as it was typed
+      const chips = [...document.querySelectorAll('#sp-att-chips .sp-att-chip')].map(c => {
+        const i = JSON.parse(c.querySelector('.sp-att-x').getAttribute('data-click-args'))[0];
+        return c.firstChild.textContent.trim() === names[i] ? c.firstChild.textContent.trim() : `!${i}`;
+      }).join(',');
+      return { list, match, chips };
+    } finally { spCtx.data = keep; renderSpeakersPanel(); }
+  }, mixed);
+  expect(sp.list === abc && sp.match === abc && sp.chips === abc, `«Участники»: ${JSON.stringify(sp)}`);
 });
 
 // «Очередь» as the island of the top strip and the load of the status bar: each opens its window next to it, Escape
@@ -3742,10 +4111,15 @@ await step('refusals are not shown as success', async () => {
       document.getElementById('toast').innerHTML = '';
       state.contextMeetingId = 1;
       ctxOpenReconfigureModal();
-      await submitReconfigure();
-      const open = !document.getElementById('modal-reconfigure').classList.contains('hidden');
+      for (let i = 0; i < 50 && !document.getElementById('recog-dlg'); i++) await new Promise(res => setTimeout(res, 100));
+      document.querySelector('#recog-dlg input[value="one"]').click();
+      document.querySelector('#recog-dlg button[data-a="ok"]').click();
+      for (let i = 0; i < 50 && !document.getElementById('toast').textContent; i++) await new Promise(res => setTimeout(res, 100));
+      const open = !!document.getElementById('recog-dlg');
       const toast1 = document.getElementById('toast').textContent;
-      closeModal('reconfigure');
+      document.querySelector('#recog-dlg button[data-a="no"]')?.click();
+      // the window leaves with its closing animation: waited for, so it stands over no later step
+      for (let i = 0; i < 30 && document.getElementById('recog-dlg'); i++) await new Promise(res => setTimeout(res, 100));
       const before = state.activeMeeting.title;
       document.getElementById('meeting-title-input').value = `${before} (правка)`;
       await saveMeetingTitle();
@@ -3847,20 +4221,20 @@ await step('column dropped on itself stays', async () => {
   expect(r.before === r.after, `the order changed: ${r.before} → ${r.after}`);
 });
 
-// One «Расшифровать заново» in the toolbar of the text; the one with the choices is in «⋯»
+// No recognition button in the toolbar of the text: «Распознать заново…» is in «⋯» (and the panel)
 await step('one transcribe-again button', async () => {
   await page.evaluate(async () => { switchAppView('library'); await openMeeting(1); switchWorkspaceTab('transcript'); });
   await sleep(500);
   const r = await page.evaluate(() => {
-    const shown = [...document.querySelectorAll('#tx-subbar button')].filter(b => b.getClientRects().length && /txRedo|recReconfigure/.test(b.dataset.click || ''));
+    const shown = [...document.querySelectorAll('#tx-subbar button')].filter(b => b.getClientRects().length && /Recog|recReconfigure|merge/i.test(b.dataset.click || ''));
     return shown.map(b => b.dataset.click);
   });
-  expect(r.length === 1, `the buttons: ${r}`);
+  expect(r.length === 0, `the buttons: ${r}`);
   await page.click('#tx-more-btn');
   await sleep(300);
   const menu = (await page.$$eval('#text-menu button', els => els.map(e => e.textContent))).join(' | ');
   await page.keyboard.press('Escape');
-  expect(menu.includes('Расшифровать заново…'), `«Расшифровать заново…» is not in «⋯»: ${menu}`);
+  expect(menu.includes('Распознать заново…'), `«Распознать заново…» is not in «⋯»: ${menu}`);
 });
 
 // The notices stand clear of the player's controls and the assistant's question (the notice of an update covered them)
@@ -4077,6 +4451,275 @@ await step('export menu', async () => {
   await page.setViewportSize({ width: 1300, height: 860 });
 });
 
+// Work modes (asked by the user): «Режим» and its switch in the head of «Сегодня» (an icon each, the name on the one in
+// force), arrows move along it, the strip under the head says what the mode does; the gear opens «Режимы работы», where a
+// change (the transcription, the note and one of its parts, the screen) is saved at once and the strip and the settings
+// follow. The switch stands on the head's row in one height with «День · Неделя · Месяц» (measured, not by eye)
+await step('work modes: switch, editor, strip', async () => {
+  const strip = () => page.evaluate(() => document.getElementById('td-mode').textContent);
+  await page.evaluate(() => { document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(m => m.classList.add('hidden')); dbSave({ span: 'day' }); switchAppView('home'); });
+  await until(() => document.querySelectorAll('#td-modes [role="radio"]').length >= 4 && !document.getElementById('td-mode').classList.contains('hidden'),
+    'the mode switch or its strip is not drawn');
+  const box = await page.evaluate(() => {
+    const r = el => el.getBoundingClientRect();
+    const seg = r(document.getElementById('td-modes')), spans = r(document.getElementById('td-spans')), gear = r(document.getElementById('td-modes-gear'));
+    const btns = [...document.querySelectorAll('#td-modes [role="radio"]')].map(r);
+    const shown = [...document.querySelectorAll('#td-modes .wm-lbl')].filter(x => getComputedStyle(x).display !== 'none').length;
+    return { seg: Math.round(seg.height), spans: Math.round(spans.height), mid: Math.round(seg.top + seg.height / 2), gearMid: Math.round(gear.top + gear.height / 2),
+      tops: [...new Set(btns.map(b => Math.round(b.top)))], heights: [...new Set(btns.map(b => Math.round(b.height)))], shown,
+      titled: [...document.querySelectorAll('#td-modes [role="radio"]')].every(b => b.title) };
+  });
+  expect(box.seg === box.spans && box.tops.length === 1 && box.heights.length === 1 && Math.abs(box.mid - box.gearMid) <= 1 && box.shown === 1 && box.titled,
+    `the mode switch is not aligned: ${JSON.stringify(box)}`);
+  const first = await page.evaluate(() => document.querySelector('#td-modes [aria-checked="true"]').dataset.mode);
+  // a click turns a mode on: its settings written, the strip says what it does
+  await page.click('#td-modes [data-mode="sum"]');
+  await until(() => document.querySelector('#td-modes [data-mode="sum"]').getAttribute('aria-checked') === 'true'
+    && state.system.settings.meet_auto_all === 'true' && state.system.settings.call_auto_record === 'true', '«Запись и итоги» did not turn on');
+  expect((await strip()).includes(await page.evaluate(() => t('wmRec_calendar_calls'))), `the strip: ${await strip()}`);
+  // the arrows move along the switch
+  await page.focus('#td-modes [data-mode="sum"]');
+  await page.keyboard.press('ArrowLeft');
+  await until(() => document.querySelector('#td-modes [data-mode="rec"]').getAttribute('aria-checked') === 'true'
+    && document.activeElement === document.querySelector('#td-modes [data-mode="rec"]') && state.system.settings.call_auto_record === 'false',
+    'ArrowLeft did not move to «Только запись»');
+  // the gear opens the editor on the mode in force
+  await page.click('#td-modes-gear');
+  await until(() => !document.getElementById('modal-modes').classList.contains('hidden') && document.getElementById('wm-name').value === t('wmName_rec'),
+    'the editor did not open on «Только запись»');
+  await page.selectOption('#wm-f-transcribe', 'manual');
+  await until(() => document.getElementById('td-mode').textContent.includes(t('wmTx_manual'))
+    && document.querySelector('#wm-f-summary').closest('.wm-row').hasAttribute('data-dim'), 'the strip did not follow «Расшифровка: вручную»');
+  await page.selectOption('#wm-f-transcribe', 'now');
+  await until(() => !document.querySelector('#wm-f-summary').closest('.wm-row').hasAttribute('data-dim'), 'the summary row stayed dimmed');
+  await page.click(`#wm-body button[role="switch"][aria-label="${await page.evaluate(() => t('wmNote'))}"]`);
+  await until(() => state.system.settings.obsidian_auto === 'true' && document.getElementById('td-mode').textContent.includes(t('wmNoteOn')),
+    'the note switch did not reach the settings and the strip');
+  await page.click('#wm-body input[data-part="stats"]');
+  await until(() => state.system.settings.obsidian_stats === 'false' && !document.querySelector('#wm-body input[data-part="stats"]').checked,
+    'a part of the note did not reach the settings');
+  expect(await page.evaluate(() => fetch('/api/work-modes').then(r => r.json()).then(d => d.modes.find(m => m.id === 'rec').parts.stats === false)),
+    'the part of the note was not saved in the mode');
+  // the screen: the app records it itself; where it cannot (not Windows), the strip says the sound only is recorded
+  await page.selectOption('#wm-f-screen', 'desktop');
+  await until(() => state.system.settings.record_screen === 'desktop'
+    && document.getElementById('td-mode').textContent.includes(WM.data.screen_supported ? t('wmScreenLine_desktop') : t('wmScreenUnsupported')),
+    'the screen of the mode did not reach the strip');
+  // Settings says which rows the mode decides
+  await page.evaluate(() => closeModal('modes'));
+  await page.evaluate(() => openModal('settings', 'general'));
+  await until(() => (document.getElementById('set-analysis-after-meetings').closest('.sx-row').querySelector('.wm-gov') || {}).textContent?.includes(t('wmName_rec')),
+    'the governed row of Settings does not say so');
+  await page.evaluate(() => closeModal('settings'));
+  // back as it was: the mode in force at the start, the mode's fields as they came
+  await page.evaluate(async (first) => {
+    await fetch('/api/work-modes/rec', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { transcribe: 'background', note: false, screen: 'none', parts: { stats: true } } }) });
+    await wmPick(first);
+    switchAppView('home');
+  }, first);
+  await until(() => state.system.settings.meet_auto_all === 'false' && state.system.settings.obsidian_stats === 'true', 'the settings did not come back');
+});
+
+// The screen a mode chose for its recording stays that mode's (found in the audit: after a mode with the whole screen,
+// the Record button in «Без записи» recorded the desktop): with a mode of «Без экрана» in force the list of the Studio
+// goes back to the user's own choice, by the mode's change and by the Record button itself
+await step('work modes: the screen of a mode does not stay', async () => {
+  const got = await page.evaluate(async () => {
+    const sel = document.getElementById('record-video-select');
+    const first = WM.data.effective.id, saved = localStorage.getItem('verbaliox_record_video');
+    localStorage.setItem('verbaliox_record_video', '');
+    sel.value = '';
+    await fetch('/api/work-modes/rec', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { screen: 'desktop' } }) });
+    await wmPick('rec');
+    WM.data.screen_supported = true;  // the app's own capture is on Windows only
+    await wmApplyScreen(true);  // a recording the mode starts: the whole screen
+    const byMode = sel.value;
+    await wmPick('off');  // «Без записи»: no screen
+    const afterSwitch = sel.value;
+    sel.value = 'app_desktop'; WM.screenSet = 'app_desktop';  // left by a mode while the mode changed during a recording
+    await wmApplyScreen(false);  // the Record button
+    const byButton = sel.value;
+    await fetch('/api/work-modes/rec', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { screen: 'none' } }) });
+    await wmPick(first);
+    if (saved === null) localStorage.removeItem('verbaliox_record_video'); else localStorage.setItem('verbaliox_record_video', saved);
+    return { byMode, afterSwitch, byButton };
+  });
+  expect(got.byMode === 'app_desktop' && got.afterSwitch === '' && got.byButton === '', `the screen of the mode stayed: ${JSON.stringify(got)}`);
+});
+
+// A mode picked by hand while a rule is in force holds until the rule's window ends (found in the audit: «Без записи»
+// picked by hand, and a meeting whose own mode records was recorded all the same): a meeting starting in the hold goes
+// by the mode picked by hand, a later one by its own
+await step('work modes: a mode picked by hand holds over a meeting of its own', async () => {
+  const got = await page.evaluate(() => {
+    const keep = WM.data, now = Date.now();
+    const at = min => ({ mode: 'sum', s: new Date(now + min * 60e3) });
+    WM.data = { ...keep, effective: { id: 'off', reason: 'held', title: '', until: now / 1000 + 3600 } };
+    const inHold = wmMeetingRecords(at(10)), later = wmMeetingRecords(at(120));
+    WM.data = { ...keep, effective: { id: 'off', reason: 'hand', title: '', until: 0 } };
+    const byHand = wmMeetingRecords(at(10));
+    WM.data = keep;
+    return { inHold, later, byHand };
+  });
+  expect(got.inHold === null && got.later === true && got.byHand === true, `a meeting's own mode beat the hold: ${JSON.stringify(got)}`);
+});
+
+// The switch, the strip and the captions of Settings are drawn by script: a change of the interface's language draws
+// them again (found in the audit: the strip of «Сегодня» stayed in Russian in the English interface)
+await step('work modes: drawn again in the language of the interface', async () => {
+  const got = await page.evaluate(async () => {
+    await wmLoad();
+    const was = state.uiLang;
+    setUILanguage(was === 'en' ? 'ru' : 'en');
+    const strip = document.getElementById('td-mode').textContent, sw = document.querySelector('#td-modes [data-mode="off"]').title;
+    const ok = strip.includes(t('wmGrpWhen')) && strip.includes(t('wmGrpAfter')) && sw === t('wmName_off');
+    setUILanguage(was);
+    return { ok, strip: strip.slice(0, 80), sw };
+  });
+  expect(got.ok, `the work modes stayed in the other language: ${JSON.stringify(got)}`);
+});
+
+// «Режимы работы» opened from Settings: Esc closes the editor, Settings stay under it (found in the audit: Esc closed
+// Settings and left the editor open over the main screen); a second Esc closes Settings
+await step('work modes: Esc in the editor over Settings', async () => {
+  const shown = id => page.evaluate(id => !document.getElementById(id).classList.contains('hidden'), id);
+  await page.evaluate(() => openModal('settings', 'general'));
+  await until(() => !document.getElementById('modal-settings').classList.contains('hidden'), 'Settings did not open');
+  await page.evaluate(() => openModesEditor());
+  await until(() => !document.getElementById('modal-modes').classList.contains('hidden'), 'the editor did not open');
+  await sleep(150);
+  await page.keyboard.press('Escape');
+  await sleep(200);
+  const after = { modes: await shown('modal-modes'), settings: await shown('modal-settings') };
+  expect(!after.modes && after.settings, `Esc in the editor over Settings: ${JSON.stringify(after)}`);
+  await page.keyboard.press('Escape');
+  await until(() => document.getElementById('modal-settings').classList.contains('hidden'), 'the second Esc did not close Settings');
+});
+
+// The editor of the modes (found in the audit): an answer of the server older than a change saved since never draws over
+// it; drawn again (a change saved, the «work_mode» event), it keeps the focus and the name being typed; a meeting's rule
+// changed reads the meetings of «Сегодня» again (the chip and the recording by itself follow it, not in 5 minutes)
+await step('work modes: the editor keeps up with the server', async () => {
+  // the answer to the first of two changes comes late, after the answer to the second
+  let late = true;
+  await page.route('**/api/work-modes/rec', async route => {
+    const resp = await route.fetch();
+    if (late) { late = false; await new Promise(r => setTimeout(r, 800)); }
+    await route.fulfill({ response: resp });
+  });
+  const got = await page.evaluate(async () => {
+    openModesEditor('rec');
+    await new Promise(r => setTimeout(r, 300));
+    const quiet = wmMode('rec').quiet;
+    const first = wmSave({ quiet: !quiet });
+    await new Promise(r => setTimeout(r, 100));
+    await wmSave({ quiet });
+    await first;
+    await new Promise(r => setTimeout(r, 300));
+    const kept = wmMode('rec').quiet === quiet;
+    // typing a name, then the mode drawn again by another change
+    const name = document.getElementById('wm-name');
+    name.focus();
+    name.value = 'Черновик';
+    await wmSave({ quiet });
+    const field = document.getElementById('wm-name');
+    const typing = document.activeElement === field && field.value === 'Черновик';
+    // a meeting's rule: the meetings of «Сегодня» read again
+    const load = window.hmLoadEvents;
+    let forced = false;
+    window.hmLoadEvents = (force, ...rest) => { if (force) forced = true; return load(force, ...rest); };
+    await wmSave({ rules: { schedule: [], title: ['Демо'], people: [] } });
+    await wmSave({ rules: { schedule: [], title: [], people: [] } });
+    window.hmLoadEvents = load;
+    closeModal('modes');
+    return { kept, typing, forced };
+  });
+  await page.unroute('**/api/work-modes/rec');
+  expect(got.kept && got.typing && got.forced, `the editor: ${JSON.stringify(got)}`);
+});
+
+// The mode in force by a schedule clicked in the switch becomes the mode picked by hand, kept once the schedule ends
+// (found in the audit: the click did nothing, while a click on a mode held by hand was sent for nothing)
+await step('work modes: a click on the mode in force by a schedule', async () => {
+  const put = (rules) => page.evaluate(async rules => {
+    await fetch('/api/work-modes/sub', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { rules } }) });
+    await wmLoad();
+  }, rules);
+  const first = await page.evaluate(async () => { switchAppView('home'); await wmLoad(); return WM.data.hand; });
+  const h = await page.evaluate(() => new Date().getHours());
+  const hh = x => `${String((x + 24) % 24).padStart(2, '0')}:00`;
+  await put({ schedule: [{ days: [0, 1, 2, 3, 4, 5, 6], from: hh(h - 1), to: hh(h + 2) }], title: [], people: [] });
+  await until(() => WM.data.effective.id === 'sub' && WM.data.effective.reason === 'schedule', 'the schedule did not turn «Субтитры и перевод» on');
+  await page.click('#td-modes [data-mode="sub"]');
+  await until(() => WM.data.hand === 'sub', 'the click on the mode in force by a schedule did nothing');
+  await put({ schedule: [], title: [], people: [] });
+  await page.evaluate(async first => { await wmPick(first); }, first);
+  await until(f => WM.data.hand === f && WM.data.effective.id === f, 'the mode by hand did not come back', 5000, first);
+});
+
+// «Распознавание» in one place (reported by the user: on «Сведённая» the settings could not be opened, and the dialog
+// of «Расшифровать заново» offered one model only). The top bar keeps the version and «⋯», no second merge button; the
+// panel's actions are the same and in the same places for every version, unavailable only while a job runs (the tooltip
+// says why); the one dialog opens on the merged text with its models, switches to one model, and dims the rows of the
+// processing that do not apply to the models chosen
+await step('recognition in one place', async () => {
+  await page.evaluate(async () => { switchAppView('library'); await openMeeting(1); switchWorkspaceTab('transcript'); });
+  await until(() => state.activeMeeting?.id === 1 && document.querySelectorAll('#transcript-container .segment-row').length > 0, 'the recording did not open', 8000);
+  const fake = shown => page.evaluate(([shown]) => {
+    for (const id of ['gigaam-v3', 'large-v3', 'parakeet-v3']) { const c = (state.whisperCatalog || []).find(i => i.id === id); if (c) c.installed = true; }
+    const m = state.activeMeeting;
+    const at = { 'gigaam-v3': '2026-11-30 10:00:00', 'large-v3': '2026-11-30 10:01:00', merged: '2026-11-30 10:05:00' };
+    Object.assign(m, { status: 'completed', transcript_model: shown, transcript_at: at[shown], merged_models: shown === 'merged' ? ['gigaam-v3', 'large-v3'] : [],
+      transcript_versions: Object.keys(at).filter(x => x !== shown).map(x => ({ model: x, at: at[x], lines: 10, ...(x === 'merged' ? { models: ['gigaam-v3', 'large-v3'] } : {}) })) });
+    toggleTxModelBar(true);
+  }, [shown]);
+  const acts = () => page.evaluate(() => ['tx-recog-btn', 'tx-resplit-btn', 'tx-delete-version-btn'].map(id => {
+    const b = document.getElementById(id), r = b.getBoundingClientRect();
+    return { id, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), off: b.getAttribute('aria-disabled') === 'true' };
+  }));
+  await fake('merged');
+  const quick = await page.evaluate(() => [...document.querySelectorAll('#tx-quick button')].filter(b => b.getClientRects().length).map(b => b.id));
+  expect(quick.join() === 'tx-model-chip,tx-more-btn', `the top bar: ${quick}`);
+  expect(!/Свести/.test(await page.textContent('#tx-subbar')), 'a merge button in the top bar');
+  const onMerged = await acts();
+  expect(onMerged.every(a => !a.off), `an action is off on «Сведённая»: ${JSON.stringify(onMerged)}`);
+  expect(!(await page.isVisible('#tx-merge-btn')), '«Свести версии» with an up-to-date merged version');
+  await fake('gigaam-v3');
+  const onModel = await acts();
+  expect(JSON.stringify(onModel) === JSON.stringify(onMerged), `the actions moved: ${JSON.stringify(onMerged)} → ${JSON.stringify(onModel)}`);
+  // a model's version newer than the merged one: «Свести версии» comes, the others stay where they were
+  await page.evaluate(() => { state.activeMeeting.transcript_at = '2026-11-30 11:00:00'; renderTxModelBar(); });
+  expect(await page.isVisible('#tx-merge-btn'), 'no «Свести версии» with a version newer than the merged one');
+  expect(JSON.stringify(await acts()) === JSON.stringify(onModel), 'the actions moved with «Свести версии»');
+  // while a job runs: unavailable, the tooltip says why
+  const busy = await page.evaluate(() => { state.activeMeeting.status = 'transcribing'; renderTxModelBar();
+    const b = document.getElementById('tx-recog-btn'); const out = [b.getAttribute('aria-disabled'), b.title];
+    state.activeMeeting.status = 'completed'; renderTxModelBar(); return out; });
+  expect(busy[0] === 'true' && /обрабатывается/.test(busy[1]), `while busy: ${busy}`);
+  // the dialog from «Сведённая»: several models, the merged one's
+  await fake('merged');
+  await page.click('#tx-more-btn');
+  await sleep(200);
+  await page.click('#text-menu button:has-text("Распознать заново…")');
+  await until(() => !!document.querySelector('#recog-dlg .rg-models input'), 'the dialog did not open');
+  const d1 = await page.evaluate(() => ({ several: document.querySelector('#recog-dlg input[value="several"]').checked,
+    models: [...document.querySelectorAll('#recog-dlg .rg-models input:checked')].map(x => x.value).sort().join() }));
+  expect(d1.several && d1.models === 'gigaam-v3,large-v3', `the dialog on «Сведённая»: ${JSON.stringify(d1)}`);
+  await page.check('#recog-dlg input[value="one"]');
+  await page.selectOption('#recog-dlg select[data-rg="one"]', 'gigaam-v3');
+  const dim = () => page.evaluate(() => Object.fromEntries(['leveling', 'vad', 'denoise'].map(k => [k, document.querySelector(`#recog-dlg [data-row="${k}"]`).classList.contains('is-off')])));
+  const d2 = await dim();
+  expect(!(await page.isChecked('#recog-dlg input[value="several"]')) && d2.vad && !d2.leveling && !d2.denoise, `one model, GigaAM: ${JSON.stringify(d2)}`);
+  await page.selectOption('#recog-dlg select[data-rg="one"]', 'large-v3');
+  const d3 = await dim();
+  expect(d3.leveling && !d3.vad, `one model, Whisper: ${JSON.stringify(d3)}`);
+  expect(/Версия Whisper Pro/.test(await page.textContent('#recog-dlg .rg-note')), 'the line of what is replaced');
+  await page.click('#recog-dlg button[data-a="no"]');
+  await until(() => !document.getElementById('recog-dlg'), 'the dialog did not close');
+  await page.evaluate(async () => { toggleTxModelBar(false); await selectMeeting(1, false); });
+});
+
 // The player docked under the other sections (reported by the user: a recording played on after another section was
 // opened, and nothing showed what was playing or where; then asked for the player itself, not a small copy). The same
 // #player-footer element moves into #player-dock with its sizes kept, the section above gets shorter, play / pause
@@ -4241,6 +4884,119 @@ await step('names listed while recognized, voices matched after', async () => {
     await put([]);
     await page.evaluate(mid => { document.querySelectorAll('#toast > *').forEach(x => x.remove()); return selectMeeting(mid, false); }, id).catch(() => {});
     await page.evaluate(() => openRecordTab('transcript')).catch(() => {});
+  }
+});
+
+// A name typed at once after another recording was opened (its list still on its way) goes to that recording's own list:
+// the previous recording's names were taken as its list and saved into it (found by an outside review)
+await step('names typed after a switch of recordings stay with their recording', async () => {
+  const put = (mid, names) => page.evaluate(([i, list]) => fetch(`/api/meetings/${i}/attendees`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names: list }) }).then(r => r.json()), [mid, names]);
+  await put(1, ['Вера Лосева']);
+  await put(3, ['Дана Ким']);
+  const real = {};
+  for (const mid of [1, 3]) real[mid] = await page.evaluate(i => fetch(`/api/meetings/${i}`).then(r => r.json()), mid);
+  const handler = r => {
+    const mid = Number(r.request().url().match(/\/api\/meetings\/(\d+)$/)[1]);
+    return r.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ ...real[mid], status: 'transcribing', progress: 40, transcribing: true }) });
+  };
+  const url = /\/api\/meetings\/[13]$/;
+  // the third recording's list comes late
+  const slow = async r => { await new Promise(res => setTimeout(res, 1500)); return r.continue(); };
+  const slowUrl = /\/api\/meetings\/3\/people$/;
+  const sent = [];
+  const watch = req => { if (req.method() === 'PUT' && /\/api\/meetings\/\d+\/attendees$/.test(req.url())) sent.push([req.url().match(/meetings\/(\d+)/)[1], req.postDataJSON().names]); };
+  await page.route(url, handler);
+  try {
+    await page.evaluate(async () => { switchAppView('library'); await selectMeeting(1); openRecordTab('speakers'); });
+    await until(() => [...document.querySelectorAll('#sp-att-chips .sp-att-chip')].some(c => c.textContent.includes('Вера Лосева')),
+      'the first recording does not show its list', 8000);
+    await page.route(slowUrl, slow);
+    page.on('request', watch);
+    await page.evaluate(async () => { await selectMeeting(3); openRecordTab('speakers'); });
+    await until(() => state.activeMeeting && state.activeMeeting.id === 3 && document.getElementById('sp-att-input'), 'the third recording did not open');
+    await page.fill('#sp-att-input', 'Ник Ветров');
+    await page.press('#sp-att-input', 'Enter');
+    await until(() => [...document.querySelectorAll('#sp-att-chips .sp-att-chip')].some(c => c.textContent.includes('Ник Ветров')),
+      'the name typed did not appear', 6000);
+    await until(() => fetch('/api/meetings/3/people').then(r => r.json()).then(d => d.attendees.includes('Ник Ветров')), 'the name was not saved', 6000);
+    const second = await page.evaluate(() => fetch('/api/meetings/3/people').then(r => r.json()).then(d => d.attendees));
+    expect(JSON.stringify(second) === JSON.stringify(['Дана Ким', 'Ник Ветров']), `the third recording's list: ${JSON.stringify(second)}`);
+    expect(sent.every(([mid, names]) => mid === '3' && !names.includes('Вера Лосева')), `the lists sent: ${JSON.stringify(sent)}`);
+  } finally {
+    page.off('request', watch);
+    await page.unroute(slowUrl, slow).catch(() => {});
+    await page.unroute(url, handler);
+    await put(1, []);
+    await put(3, []);
+    await page.evaluate(() => { document.querySelectorAll('#toast > *').forEach(x => x.remove()); return selectMeeting(1, false); }).catch(() => {});
+    await page.evaluate(() => openRecordTab('transcript')).catch(() => {});
+  }
+});
+
+// A recording being played, deleted or its sound removed: the player lets go of the file before the request goes
+// (Windows does not delete a file being read: the source file stayed on the disk, found by an outside review);
+// a deletion the server refuses loads the sound back
+await step('the player lets go of a file before it is deleted', async () => {
+  await page.evaluate(async () => { switchAppView('library'); await selectMeeting(1); });
+  // the file itself may be gone (the demo recordings share one, deleted with the second recording above): the player's source counts
+  await until(() => /\/api\/meetings\/1\/media/.test(document.getElementById('media-player').getAttribute('src') || ''), 'the sound was not given to the player', 8000);
+  const held = [];
+  const refuse = async r => {
+    if (!['DELETE', 'POST'].includes(r.request().method())) return r.continue();
+    held.push(await page.evaluate(() => !!document.getElementById('media-player').getAttribute('src')));
+    return r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ detail: 'Запись занята' }) });
+  };
+  const url = /\/api\/meetings\/1(\/remove-media)?(\?.*)?$/;
+  await page.route(url, refuse);
+  await page.evaluate(() => { window.__askDel = window.confirmDeleteDialog; window.__ask = window.confirmDialog;
+    window.confirmDeleteDialog = async () => ({ withSource: true }); window.confirmDialog = async () => true; });
+  try {
+    for (const fn of ['ctxDeleteRecording', 'ctxRemoveMedia']) {
+      await page.evaluate(name => { state.contextMeetingId = 1; return window[name](); }, fn);
+      await until(() => /\/api\/meetings\/1\/media/.test(document.getElementById('media-player').getAttribute('src') || ''),
+        `${fn}: the sound was not loaded back after a refusal`);
+    }
+    expect(JSON.stringify(held) === '[false,false]', `the player still held the file when the request went: ${JSON.stringify(held)}`);
+  } finally {
+    await page.unroute(url, refuse);
+    await page.evaluate(() => { window.confirmDeleteDialog = window.__askDel; window.confirmDialog = window.__ask;
+      document.querySelectorAll('#toast > *').forEach(x => x.remove()); });
+  }
+});
+
+// An export saved by itself after its job: its notice changes the folder it goes to (there is no setting for it, and a
+// document saved by the page's «Сохранить как» does not tell the program its folder: found by an outside review)
+await step('the folder of an export waiting for its job', async () => {
+  const pick = r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, folder: 'D:\\Отчёты' }) });
+  await page.route(/\/api\/export-dir\/pick$/, pick);
+  try {
+    await page.evaluate(() => { document.querySelectorAll('#toast > *').forEach(x => x.remove()); exportQueuedToast('translate', 'C:\\Документы'); });
+    await until(() => [...document.querySelectorAll('#toast .toast-text')].some(x => x.textContent.includes('C:\\Документы')), 'no notice of the export');
+    await page.click('#toast .toast-action');
+    await until(() => [...document.querySelectorAll('#toast .toast-text')].some(x => x.textContent.includes('D:\\Отчёты')), 'the folder chosen is not told');
+  } finally {
+    await page.unroute(/\/api\/export-dir\/pick$/, pick);
+    await page.evaluate(() => document.querySelectorAll('#toast > *').forEach(x => x.remove()));
+  }
+});
+
+// «Язык анализа» changed in the settings: the open recording's «Язык» chip tells the language its next analysis
+// is made in at once (it kept the former one until the recording was opened again: an outside review)
+await step('the language of the analysis follows the setting', async () => {
+  await page.evaluate(async () => { switchAppView('library'); await selectMeeting(1); });
+  const pick = code => page.evaluate(c => { const sel = document.getElementById('set-analysis-lang');
+    sel.value = c; sel.dispatchEvent(new Event('change', { bubbles: true })); }, code);
+  await page.evaluate(() => openModal('settings', 'analysis'));
+  try {
+    await pick('de');
+    await until(() => state.activeMeeting && state.activeMeeting.id === 1 && state.activeMeeting.analysis_lang_next === 'de',
+      'the open recording kept the former language of its next analysis', 6000);
+  } finally {
+    await pick('auto');
+    await until(() => state.activeMeeting && state.activeMeeting.analysis_lang_next !== 'de', 'the setting was not put back', 6000).catch(() => {});
+    await page.evaluate(() => closeModal('settings'));
   }
 });
 

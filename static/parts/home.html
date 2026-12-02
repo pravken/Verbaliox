@@ -1,7 +1,8 @@
 <!-- «Сегодня» (docs/pult-plan.md, stage 3; static/js/today.js with static/js/home.js): part of static/parts/workspace.html.
      The head: the date as a calendar sheet, the period shown, its figures in pills, «Календарь» День · Неделя · Месяц.
      The day: the meetings of the working day (recorded by themselves when the user wants) and the cards of the day on
-     the right; a week or a month: the calendar over the width, the cards in a row under it. -->
+     the right; a week or a month: the calendar over the width, the cards in a row under it. The work mode (static/js/modes.js):
+     «Режим» and its switch in the head, the strip under it says what the mode does and why it is on. -->
     <div id="home-view" class="hidden flex-1 min-h-0 overflow-y-auto bg-apple-bg">
       <div class="td-wrap">
         <header class="td-head vx-shead">
@@ -12,6 +13,15 @@
           </div>
           <span id="td-pills" class="td-pills"></span>
           <span class="td-grow"></span>
+          <div class="wm-head hidden">
+            <span class="td-cap" data-i18n="wmCap">Режим</span>
+            <div class="wm-switch">
+              <div id="td-modes" class="tk-seg wm-seg" role="radiogroup" data-i18n-aria="wmSwitchLabel" aria-label="Режим работы" data-keydown="wmSegKey" data-keydown-args='[{"$": "event"}]'></div>
+              <button type="button" id="td-modes-gear" class="wm-gear" data-click="openModesEditor" data-i18n-title="wmSetup" title="Настроить режимы" data-i18n-aria="wmSetup" aria-label="Настроить режимы">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+              </button>
+            </div>
+          </div>
           <div class="td-tools">
           <span id="td-nav" class="td-nav hidden">
             <button class="cal-nav" data-click="tdNav" data-click-args='[-1]' data-i18n-title="calPrev" title="Назад" data-i18n-aria="calPrev" aria-label="Назад">‹</button>
@@ -22,6 +32,7 @@
           <div id="td-spans" class="tk-seg" role="radiogroup" data-i18n-aria="tdCalendar" aria-label="Календарь"></div>
           </div>
         </header>
+        <section id="td-mode" class="wm-plan hidden" aria-live="polite"></section>
         <div id="td-untx"></div>
 
         <div id="td-body" class="td-body">

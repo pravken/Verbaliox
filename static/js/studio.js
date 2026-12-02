@@ -518,11 +518,15 @@ function isRecording() {
 let _recScreenId = null;
 state.screenCapture = { supported: false, windows: [] };
 
+// Only the last read fills the list: the studio's first read, answered after the work mode's own (wmApplyScreen),
+// replaced its choice of the meeting's window by the first window of an older list (found in review)
+let _screenWindowsSeq = 0;
 async function loadScreenWindows() {
-  try {
-    const data = await fetch('/api/record/screen/windows').then(r => r.json());
-    state.screenCapture = { supported: !!data.supported, windows: data.windows || [] };
-  } catch (e) {}
+  const seq = ++_screenWindowsSeq;
+  let data = null;
+  try { data = await fetch('/api/record/screen/windows').then(r => r.json()); } catch (e) {}
+  if (seq !== _screenWindowsSeq) return;
+  if (data) state.screenCapture = { supported: !!data.supported, windows: data.windows || [] };
   document.querySelectorAll('.rec-app-video').forEach(o => o.classList.toggle('hidden', !state.screenCapture.supported));
   const sel = document.getElementById('record-window-select');
   const keep = sel.value;
@@ -548,6 +552,19 @@ async function startAppScreenCapture(target) {
   _recScreenId = data.screen_id;
 }
 
+// The screen recorded by the app did not start (FFmpeg missing, the window closed, renamed or minimized: gdigrab
+// finds no picture): the sound is recorded all the same, and the user is told. The whole screen does not stand in
+// for a window: what else is on it was not chosen to be recorded (found in review: a failed screen took the whole
+// recording of the meeting with it)
+async function startAppScreenOrSound(target) {
+  try {
+    await startAppScreenCapture(target);
+  } catch (e) {
+    _recScreenId = null;
+    showWarning(t('recScreenSoundOnly').replace('{why}', () => serverText((e && e.message) || '') || t('recVideoFailed')));
+  }
+}
+
 // A recording the app started or stopped by itself gets a Windows notification (the tray shows it)
 function autoRecordNotice(started, source, name) {
   fetch('/api/ui/auto-record', {
@@ -560,16 +577,20 @@ state.callRecording = null;
 
 async function handleCallEvent(ev) {
   if (ev.state === 'started') {
-    if (isRecording()) return;  // already recording by hand: that recording is left alone
+    // already recording, or a recording starting (by hand, by the calendar): that recording is left alone (found in
+    // review: the call's start ran into the calendar's, which applied the call's preset half way through it)
+    if (isRecording() || _recStarting || _quickRecBusy) return;
     const s = (state.system && state.system.settings) || {};
     state.callRecording = ev.app;
     showToast(t('callRecordStarted').replace('{app}', () => ev.name || ev.app));
     try {
+      state.recByMode = true;  // the work mode's screen, without the screen picker
       await quickRecord(s.call_preset || defaultRecordPresetId());
     } catch (e) {
       showToast(`${t('callRecordFailed')}: ${mediaErrorText(e)}`);
     }
     // The recording starts asynchronously: wait for it before deciding it did not start
+    state.recByMode = false;
     for (let i = 0; i < 40 && !isRecording(); i++) await new Promise(r => setTimeout(r, 250));
     if (!isRecording()) state.callRecording = null;
     else autoRecordNotice(true, 'call', ev.name || ev.app);
@@ -638,6 +659,8 @@ async function meetingFollowTick() {
         autoRecordNotice(false, 'meeting', mf.base);
         state.recCallApp = state.callRecording || state.recCallApp;
         state.callRecording = null;
+        // ended with its meeting, not by the user; Teams may still hold the microphone: not started again by the call
+        if (typeof hmAutoRecEnded === 'function') hmAutoRecEnded(true);
         await stopAndTranscribeRecording();
       } finally {
         Object.assign(mf, { base: '', cand: '', goneSince: 0, busy: false, since: 0, off: false });
@@ -670,6 +693,8 @@ async function meetingSwitchTo(title) {
   const byCall = state.callRecording;
   try {
     showToast(t('meetingSwitched').replace('{name}', () => title));
+    // the calendar's meeting of the first recording is done: its end in the calendar must not stop the next one
+    if (typeof hmAutoRecEnded === 'function') hmAutoRecEnded(true);
     await stopAndTranscribeRecording();
     for (let i = 0; i < 240 && isRecording(); i++) await new Promise(r => setTimeout(r, 250));
     if (isRecording()) return;
@@ -766,6 +791,7 @@ async function quickRecord(presetId) {
     return;
   }
   await openRecordModal(presetId || defaultRecordPresetId());
+  await wmApplyScreen(!!state.recByMode);  // the work mode's screen (static/js/modes.js)
   await startLiveRecording();
 }
 
@@ -834,7 +860,7 @@ function renderUpcomingMeetings() {
     const day = start.toDateString() === today ? '' : `${start.toLocaleDateString(loc, { weekday: 'short', day: 'numeric', month: 'short' })} · `;
     const live = start <= now && now < end;
     const on = !!e.title && e.title === title;
-    const people = e.attendees.length ? `${escapeHtml(e.attendees.slice(0, 4).join(', '))}${e.attendees.length > 4 ? ` +${e.attendees.length - 4}` : ''}` : '';
+    const people = e.attendees.length ? `${escapeHtml(sortNames(e.attendees).slice(0, 4).join(', '))}${e.attendees.length > 4 ? ` +${e.attendees.length - 4}` : ''}` : '';
     const brief = e.series_id || e.person
       ? `<button data-click="upcomingBrief" data-click-args='[${i}]' class="st-link" title="${escapeHtml(t('tipUpcomingBrief'))}">${escapeHtml(t('briefBtn'))}</button>` : '';
     return `<div class="st-meet ${on ? 'is-on' : ''} ${live ? 'is-live' : ''}">
@@ -892,7 +918,7 @@ function renderStudioPeople() {
   const html = `<div class="st-people-head"><span class="st-sub-title" title="${escapeHtml(t('stPeopleHint'))}">${escapeHtml(t('stPeopleTitle'))}</span>
       <label class="st-people-count">${escapeHtml(t('stPeopleCount'))}
         <select class="st-field" data-change="stPeopleSetCount" data-change-args='[{"$": "value"}]' title="${escapeHtml(t('tipStPeopleCount'))}">${options}</select></label></div>
-    <div class="st-people-chips">${stPeople.names.map((n, i) => `<button type="button" class="lt-chip st-person${counts[n] ? ' is-marked' : ''}"
+    <div class="st-people-chips">${sortNames(stPeople.names.map((n, i) => ({ n, i })), 'n').map(({ n, i }) => `<button type="button" class="lt-chip st-person${counts[n] ? ' is-marked' : ''}"
         ${rec ? '' : 'disabled'} data-click="stPeopleMark" data-click-args='[${i}]'
         title="${escapeHtml(rec ? t('tipStPersonMark') : t('tipStPersonIdle'))}">${escapeHtml(n)}${counts[n] ? `<span class="st-person-n">${counts[n]}</span>` : ''}</button>`).join('')}
       <button type="button" class="lt-chip st-person-add" data-click="stPeopleAdd">${VX_PLUS}${escapeHtml(t('stPeopleAdd'))}</button></div>
@@ -2562,7 +2588,7 @@ async function startLiveRecording() {
     _recDiskWarned = false;
     await recordSound('start');  // before the capture: not in the recording
     recStartGoesOn();
-    if (appTarget) await startAppScreenCapture(appTarget);
+    if (appTarget) await startAppScreenOrSound(appTarget);
     recStartGoesOn();
 
     // System audio: recorded by the app (no prompt); the browser's screen share is only a fallback

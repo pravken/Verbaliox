@@ -150,6 +150,38 @@ class FreshLookTest(unittest.TestCase):
             c.post("/api/settings", json={"settings": {"queue_when": "idle"}})
             now.assert_called_once()  # unchanged: no look
 
+    def test_one_look_at_a_time(self):
+        """The look of the settings saved (settings_changed) while the loop's runs: «always» chosen meanwhile
+        lets go of the tracker's handles (forget) only once the look reading them is over — else a handle was
+        closed twice on Windows."""
+        inside, go = threading.Event(), threading.Event()
+        order = []
+        tracker = mock.Mock()
+        tracker.forget.side_effect = lambda: order.append("forget")
+
+        def sample(settings, now):
+            order.append("look")
+            inside.set()
+            go.wait(5)
+            order.append("look over")
+
+        queue_window._cpu_tracker.append(tracker)
+        self.addCleanup(queue_window._cpu_tracker.clear)
+        with mock.patch("app.queue_window._settings",
+                        side_effect=[dict(SETTINGS), dict(SETTINGS, queue_when="always")]), \
+                mock.patch("app.queue_window.sample", side_effect=sample), \
+                mock.patch("app.queue_window.hold", return_value={}):
+            a = threading.Thread(target=queue_window.tick)
+            a.start()
+            self.assertTrue(inside.wait(5))
+            b = threading.Thread(target=queue_window.tick)
+            b.start()
+            b.join(0.3)  # with the look still reading, the second one waits for it
+            go.set()
+            a.join(5)
+            b.join(5)
+        self.assertEqual(order, ["look", "look over", "forget"])
+
 
 class OwnLoadTest(unittest.TestCase):
     """The program's own processes (this one, ffmpeg and the workers it started, Ollama) are no user's load."""
@@ -210,6 +242,12 @@ class OwnLoadTest(unittest.TestCase):
         """Ollama's server running for hours, found only at this look: its earlier seconds are not this look's."""
         other = self._two_looks({10: (0.0, 1.0)}, {10: (4.0, 1.0), 12: (3600.0, 100.0)}, {10}, {10, 12})
         self.assertAlmostEqual(other, 50.0)
+
+    def test_a_pid_reused_by_a_new_process_is_a_new_process(self):
+        """ffmpeg ended and a new one got its pid (Windows reuses them soon): the new one's seconds are not
+        taken from the old one's (12 s before, 4 s now: nothing was counted as the program's)."""
+        other = self._two_looks({11: (12.0, 100.0)}, {11: (4.0, 5003.0)}, {11}, {11})
+        self.assertAlmostEqual(other, 50.0)  # 60 % in all, 4 of 40 processor-seconds the new ffmpeg's
 
     def test_the_tracker_reads_the_start_of_a_process(self):
         import os
@@ -468,6 +506,28 @@ class HeldIsNotProcessingTest(unittest.TestCase):
         meeting_guard.check(now=10000.0 + meeting_guard.QUIET_SEC + 30)
         self.assertTrue(transcriber.is_job_active(mid))
 
+    def test_an_analysis_queued_while_the_window_opened_for_a_moment_is_parked(self):
+        """The queue looks at the window only between jobs: during a job of the user's the window opened for a
+        moment (the analysis queued), then held again with the same kind — no change of what it said, and the
+        analysis stayed queued as processing for hours."""
+        from app.database import get_meeting
+
+        self.addCleanup(lambda: getattr(transcriber, "_park_due", [False]).__setitem__(0, False))
+        self.window = {"kind": "idle"}
+        transcriber._window_holds()  # held before: said "idle"
+        mid = self._meeting()
+        self.window = {}  # free for a moment, the queue busy with a job meanwhile: not looked at
+        self.assertTrue(transcriber.enqueue_analysis_job(mid))
+        self.assertTrue(next(q for q in transcriber._queue if q["id"] == mid)["auto"])
+        self.window = {"kind": "idle"}  # held again before the job ended
+        self.assertTrue(transcriber._window_holds())
+        for _ in range(150):  # parked on a thread of its own
+            if get_meeting(mid)["stage_text"] == transcriber.WINDOW_ANALYSIS_TEXT:
+                break
+            threading.Event().wait(0.02)
+        self.assertFalse(transcriber.is_job_active(mid))
+        self.assertEqual(get_meeting(mid)["stage_text"], transcriber.WINDOW_ANALYSIS_TEXT)
+
     def test_a_held_transcription_says_what_it_waits_for(self):
         from fastapi import HTTPException
 
@@ -542,6 +602,41 @@ class MixWaitTest(unittest.TestCase):
             self.assertTrue(recording.mix_now(mid))
             t.join(3)
         self.assertIn(mock.call(mid, stage_text="Сведение дорожек: ждёт, пока компьютер свободен, или расписания: с 19:00"),
+                      progress.call_args_list)
+
+    def test_transcribed_at_once_the_mix_is_not_held_by_the_window(self):
+        """The work mode's «Расшифровка: Сразу» (record_transcribe "now"): the mix does not wait for
+        «Фоновая обработка» either, else the recording waited for the schedule before its transcription."""
+        from app import main  # noqa: F401 - the routers are made with the app
+        from app.api import recording
+
+        mid = 424244
+        with recording._mix_lock:
+            recording._mixes[mid] = {"wake": threading.Event()}
+        self.addCleanup(recording._mixes.pop, mid, None)
+        schedule = {"kind": "schedule", "from": "19:00", "until": _at(19), "left": 100}
+        with mock.patch("app.meeting_guard.hold_until", return_value=None), \
+                mock.patch("app.meeting_guard.window_hold", return_value=schedule), \
+                mock.patch("app.api.recording.get_all_settings", return_value={"record_transcribe": "now"}), \
+                mock.patch("app.database.update_meeting_progress") as progress:
+            done = []
+            t = threading.Thread(target=lambda: done.append(recording._wait_for_meeting_end(mid)))
+            t.start()
+            t.join(1.0)
+            if t.is_alive():  # held: let it go, the test fails below
+                recording.mix_now(mid)
+                t.join(3)
+                recording._mixes[mid].pop("now", None)
+        self.assertEqual(progress.call_args_list, [])
+        self.assertEqual(done, [True])
+        # a meeting still holds it
+        with mock.patch("app.meeting_guard.hold_until", side_effect=[_at(12), None]), \
+                mock.patch("app.meeting_guard.window_hold", return_value=schedule), \
+                mock.patch("app.api.recording.get_all_settings", return_value={"record_transcribe": "now"}), \
+                mock.patch("app.database.update_meeting_progress") as progress, \
+                mock.patch.object(recording._mixes[mid]["wake"], "wait"):
+            self.assertTrue(recording._wait_for_meeting_end(mid))
+        self.assertIn(mock.call(mid, stage_text="Сведение дорожек: пауза на случай следующей встречи"),
                       progress.call_args_list)
 
 
