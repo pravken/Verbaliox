@@ -2828,6 +2828,8 @@ async function saveAllSettings() {
   const saved = await readJson(res);
   if (saved?.settings && state.system) state.system.settings = uiSettingsOverlay({ ...(state.system.settings || {}), ...saved.settings });
   if ('live_captions_auto' in changed && typeof studioPrefsFromSettings === 'function') studioPrefsFromSettings();
+  // «Язык анализа»: the open recording's «Язык» chip shows the language its next analysis is made in (read anew)
+  if ('analysis_lang' in changed && state.activeMeeting) selectMeeting(state.activeMeeting.id, false);
 }
 
 function pullCustomOllamaModel() {

@@ -4338,6 +4338,24 @@ await step('the folder of an export waiting for its job', async () => {
   }
 });
 
+// «Язык анализа» changed in the settings: the open recording's «Язык» chip tells the language its next analysis
+// is made in at once (it kept the former one until the recording was opened again: an outside review)
+await step('the language of the analysis follows the setting', async () => {
+  await page.evaluate(async () => { switchAppView('library'); await selectMeeting(1); });
+  const pick = code => page.evaluate(c => { const sel = document.getElementById('set-analysis-lang');
+    sel.value = c; sel.dispatchEvent(new Event('change', { bubbles: true })); }, code);
+  await page.evaluate(() => openModal('settings', 'analysis'));
+  try {
+    await pick('de');
+    await until(() => state.activeMeeting && state.activeMeeting.id === 1 && state.activeMeeting.analysis_lang_next === 'de',
+      'the open recording kept the former language of its next analysis', 6000);
+  } finally {
+    await pick('auto');
+    await until(() => state.activeMeeting && state.activeMeeting.analysis_lang_next !== 'de', 'the setting was not put back', 6000).catch(() => {});
+    await page.evaluate(() => closeModal('settings'));
+  }
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));
