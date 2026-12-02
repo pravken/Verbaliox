@@ -150,6 +150,38 @@ class FreshLookTest(unittest.TestCase):
             c.post("/api/settings", json={"settings": {"queue_when": "idle"}})
             now.assert_called_once()  # unchanged: no look
 
+    def test_one_look_at_a_time(self):
+        """The look of the settings saved (settings_changed) while the loop's runs: «always» chosen meanwhile
+        lets go of the tracker's handles (forget) only once the look reading them is over — else a handle was
+        closed twice on Windows."""
+        inside, go = threading.Event(), threading.Event()
+        order = []
+        tracker = mock.Mock()
+        tracker.forget.side_effect = lambda: order.append("forget")
+
+        def sample(settings, now):
+            order.append("look")
+            inside.set()
+            go.wait(5)
+            order.append("look over")
+
+        queue_window._cpu_tracker.append(tracker)
+        self.addCleanup(queue_window._cpu_tracker.clear)
+        with mock.patch("app.queue_window._settings",
+                        side_effect=[dict(SETTINGS), dict(SETTINGS, queue_when="always")]), \
+                mock.patch("app.queue_window.sample", side_effect=sample), \
+                mock.patch("app.queue_window.hold", return_value={}):
+            a = threading.Thread(target=queue_window.tick)
+            a.start()
+            self.assertTrue(inside.wait(5))
+            b = threading.Thread(target=queue_window.tick)
+            b.start()
+            b.join(0.3)  # with the look still reading, the second one waits for it
+            go.set()
+            a.join(5)
+            b.join(5)
+        self.assertEqual(order, ["look", "look over", "forget"])
+
 
 class OwnLoadTest(unittest.TestCase):
     """The program's own processes (this one, ffmpeg and the workers it started, Ollama) are no user's load."""

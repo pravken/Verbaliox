@@ -39,6 +39,7 @@ _state: Dict[str, Any] = {"cpu": None, "gpu": None, "low_since": 0.0, "measured"
                           "started": False, "sampled_at": 0.0}
 STALE_SEC = 2 * SAMPLE_SEC  # the last look older than this (the computer slept): what it measured holds no more
 _prev: Dict[str, Any] = {"sys": None, "own": {}, "at": 0.0, "wall": 0.0}
+_tick_lock = threading.Lock()  # one look at a time (tick): _prev and the tracker are the look's alone
 
 
 # --- the settings ---
@@ -290,7 +291,14 @@ def status() -> Dict[str, Any]:
 
 
 def tick(now: Optional[float] = None) -> Dict[str, Any]:
-    """One look: the load measured (only when the mode needs it) and the queue woken when it may go on."""
+    """One look: the load measured (only when the mode needs it) and the queue woken when it may go on.
+    One look at a time: the look of the settings saved (settings_changed) and the loop's would share _prev and
+    the tracker's process handles (a handle closed twice on Windows, one opened twice and leaked)."""
+    with _tick_lock:
+        return _tick(now)
+
+
+def _tick(now: Optional[float]) -> Dict[str, Any]:
     settings = _settings()
     if mode(settings) in ("idle", "idle_or_schedule"):
         sample(settings, now)
