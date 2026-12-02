@@ -565,11 +565,13 @@ async function handleCallEvent(ev) {
     state.callRecording = ev.app;
     showToast(t('callRecordStarted').replace('{app}', () => ev.name || ev.app));
     try {
+      state.recByMode = true;  // the work mode's screen, without the screen picker
       await quickRecord(s.call_preset || defaultRecordPresetId());
     } catch (e) {
       showToast(`${t('callRecordFailed')}: ${mediaErrorText(e)}`);
     }
     // The recording starts asynchronously: wait for it before deciding it did not start
+    state.recByMode = false;
     for (let i = 0; i < 40 && !isRecording(); i++) await new Promise(r => setTimeout(r, 250));
     if (!isRecording()) state.callRecording = null;
     else autoRecordNotice(true, 'call', ev.name || ev.app);
@@ -766,6 +768,7 @@ async function quickRecord(presetId) {
     return;
   }
   await openRecordModal(presetId || defaultRecordPresetId());
+  await wmApplyScreen(!!state.recByMode);  // the work mode's screen (static/js/modes.js)
   await startLiveRecording();
 }
 

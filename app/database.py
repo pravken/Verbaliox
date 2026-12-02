@@ -289,6 +289,11 @@ def init_db() -> None:
             "meet_ignore": "[]",  # calendar events that are no meeting: [{id: series, key: one, title}] (calendar_ics.is_meeting)
             "meet_never": "[]",  # calendar meetings never recorded or asked about: [{id: series, title}], JSON
             "meet_overrides": "{}",  # per meeting of the calendar: "rec" (record it) or "skip", JSON
+            # what follows a recording (a work mode decides it, app/work_modes.py): «now» its transcription is not held
+            # by «Фоновая обработка», «background» it is (as before), «manual» it waits for «Расшифровать»
+            "record_transcribe": "background",
+            "auto_summary_extra": "",  # a template made after the automatic protocol: tldr, followup, notes, decisions, tpl:<id>
+            "record_screen": "none",  # the screen recorded with a meeting by itself and the Record button: none, desktop, window
         }
 
         for k, v in default_settings.items():
@@ -840,6 +845,12 @@ def update_settings(new_settings: Dict[str, Any]) -> Dict[str, str]:
         finally:
             _settings_cache = None
             conn.close()
+    try:  # a setting a work mode decides, changed here, goes into the mode in force (app/work_modes.py)
+        from app import work_modes
+
+        work_modes.settings_written(list(new_settings))
+    except ImportError:
+        pass
     return get_all_settings()
 
 

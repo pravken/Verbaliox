@@ -100,16 +100,19 @@ class EconomyTest(unittest.TestCase):
         self.assertEqual(get_all_settings()["economy_until"], "")
 
     def test_the_tray_menu_holds_only_what_is_used(self):
-        """Asked by the user: the tray menu had too much. The window, recording, dictation, the two modes, exit."""
+        """Asked by the user: the tray menu had too much. The window, recording, dictation, the work mode (its
+        submenu, app/work_modes.py), the processing pause, exit."""
         import run
 
         tc = run.TrayController.__new__(run.TrayController)
         tc._status = {"state": "idle", "text": "Готово к работе", "recording": False}
         tc._mf_default, tc._mf_grayed = 0x1000, 0x1
         tc._hotkey_spec, tc._dictation_spec = "Ctrl+Alt+R", "Ctrl+Alt+D"
-        labels = [label for label, _cmd, _f in tc.menu_items() if label]
-        self.assertEqual(labels, ["Открыть Verbaliox", "● Начать запись\tCtrl+Alt+R", "Запись с набором",
-                                  "Диктовка\tCtrl+Alt+D", "Откладывать расшифровку и анализ во время встреч", "Только запись", "Выход"])
+        with mock.patch("app.ui_lang.current", return_value="ru"):
+            labels = [label for label, _cmd, _f in tc.menu_items() if label]
+        self.assertTrue(labels[4].startswith("Режим: "), labels[4])
+        self.assertEqual(labels[:4] + labels[5:], ["Открыть Verbaliox", "● Начать запись\tCtrl+Alt+R", "Запись с набором",
+                                                   "Диктовка\tCtrl+Alt+D", "Пауза обработки", "Выход"])
         presets = next(cmd for label, cmd, _f in tc.menu_items() if label == "Запись с набором")
         self.assertIn(("Созвон  ★", "record:call", 0), presets)  # a submenu
         tc._status = {"state": "busy", "text": "Распознавание 45%", "recording": False}

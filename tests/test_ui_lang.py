@@ -143,8 +143,11 @@ class TrayTest(unittest.TestCase):
     def test_the_menu_is_relabelled_at_its_next_opening(self):
         set_lang("en")
         labels = [label for label, _cmd, _f in self.tc.menu_items() if label]
-        self.assertEqual(labels, ["Open Verbaliox", "● Start recording\tCtrl+Alt+R", "Record with preset",
-                                  "Dictation\tCtrl+Alt+D", "Postpone transcription and analysis during meetings", "Recording only", "Exit"])
+        self.assertTrue(labels[4].startswith("Mode: "), labels[4])  # the work mode's submenu (app/work_modes.py)
+        self.assertEqual(labels[:4] + labels[5:], ["Open Verbaliox", "● Start recording\tCtrl+Alt+R", "Record with preset",
+                                                   "Dictation\tCtrl+Alt+D", "Processing pause", "Exit"])
+        modes = next(cmd for label, cmd, _f in self.tc.menu_items() if label and label.startswith("Mode: "))
+        self.assertIn("Captions and translation", [label for label, _c, _f in modes])
         presets = next(cmd for label, cmd, _f in self.tc.menu_items() if label == "Record with preset")
         self.assertIn(("Call  ★", "record:call", 0), presets)
         set_lang("ru")

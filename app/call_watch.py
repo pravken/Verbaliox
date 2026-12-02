@@ -295,19 +295,28 @@ _started = False
 _lock = threading.Lock()
 
 
+def step(watcher: Optional[CallWatcher] = None, now: Optional[float] = None) -> None:
+    """One look at the microphone. Off (call_auto_record; the work mode «Без записи»): nothing is noticed and
+    nothing is asked. Switched off mid-call (a work mode changed, app/work_modes.py): the call recorded goes on to
+    its end, the recording is not cut."""
+    watcher = watcher or _watcher
+    now = time.time() if now is None else now
+    settings = get_all_settings()
+    if (settings.get("call_auto_record") or "false").lower() != "true" and not watcher.active:
+        watcher.tick(None, now)
+        return
+    in_use = apps_using_microphone()
+    if in_use != _last_seen[0]:  # every change of what holds the microphone, for diagnosing
+        print(f"[calls] microphone in use by: {', '.join(in_use) or 'nobody'}", flush=True)
+        _last_seen[0] = in_use
+    watcher.tick(matching_app(in_use, watched_apps(settings)), now)
+
+
 def _run() -> None:
     while True:
         time.sleep(POLL_SEC)
         try:
-            settings = get_all_settings()
-            if (settings.get("call_auto_record") or "false").lower() != "true":
-                _watcher.tick(None, time.time())  # switched off mid-call: the recording is ended as usual
-                continue
-            in_use = apps_using_microphone()
-            if in_use != _last_seen[0]:  # every change of what holds the microphone, for diagnosing
-                print(f"[calls] microphone in use by: {', '.join(in_use) or 'nobody'}", flush=True)
-                _last_seen[0] = in_use
-            _watcher.tick(matching_app(in_use, watched_apps(settings)), time.time())
+            step()
         except Exception:
             traceback.print_exc()
             time.sleep(10)

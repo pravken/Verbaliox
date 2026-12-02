@@ -166,14 +166,14 @@
         </div>
 
         <!-- «Фоновая обработка»: what holds the automatic work of the queue — the transcription, the analysis and the
-             mix of the tracks — from the widest to the narrowest: «Только запись» (app/economy.py) holds everything,
+             mix of the tracks — from the widest to the narrowest: «Пауза обработки» (app/economy.py) holds everything,
              the meetings (app/meeting_guard.py) hold it while one goes on, and «Обрабатывать очередь»
              (app/queue_window.py) says when it may start otherwise -->
-        <div class="settings-card" data-sx-keys="очередь queue фоновая обработка background расписание schedule простой idle нагрузка load процессор видеокарта ночью только запись recording only экономия economy не мешать на встречах do not disturb откладывать во время встреч postpone meetings">
+        <div class="settings-card" data-sx-keys="очередь queue фоновая обработка background расписание schedule простой idle нагрузка load процессор видеокарта ночью пауза обработки processing pause только запись recording only экономия economy не мешать на встречах do not disturb откладывать во время встреч postpone meetings">
           <div class="sx-head"><h4 class="sx-card-title" data-i18n="queueWhenTitle">Фоновая обработка</h4></div>
           <div class="sx-row">
-            <span class="sx-row-text"><label for="set-economy-for" class="sx-row-label" data-i18n="economyToggle">Режим «Только запись»</label>
-              <span class="sx-row-cap" data-i18n="economyHint">Пока включено, работает только запись; остальное ждёт</span></span>
+            <span class="sx-row-text"><label for="set-economy-for" class="sx-row-label" data-i18n="economyToggle">Пауза обработки</label>
+              <span class="sx-row-cap" data-i18n="economyHint">Пока включена, работает только запись; расшифровка, анализ и субтитры ждут</span></span>
             <div class="sx-row-ctl">
               <select id="set-economy-for" class="sx-select">
                 <option value="off" data-i18n="economyOff">Выключен</option>
@@ -348,7 +348,7 @@
           </label>
           <div class="sx-row">
             <span class="sx-row-text"><label for="set-voice-filter" class="sx-row-label" data-i18n="voiceFilterToggle">Очистка голоса в записи (DeepFilterNet)</label>
-              <span class="sx-row-cap" data-i18n="voiceFilterHint">Меняет файл записи. Не работает в режиме «Только запись»</span>
+              <span class="sx-row-cap" data-i18n="voiceFilterHint">Меняет файл записи. Не работает во время паузы обработки</span>
               <span id="voice-filter-status" class="sx-row-cap"></span></span>
             <div class="sx-row-ctl">
               <button type="button" id="voice-filter-download" class="hidden ui-btn ui-btn-subtle" data-click="installVoiceFilter" data-i18n="voiceFilterDownload">Скачать фильтр</button>

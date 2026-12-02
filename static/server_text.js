@@ -3,6 +3,18 @@
 // message missing here is shown as it is. tests/test_static_ui.py checks that every message of
 // app/ is here.
 const SERVER_TEXT_EN = {
+  "Дополнительные итоги записи...": "Additional summary of the recording...",
+  "Режим не найден": "The mode was not found",
+  "Режим: недопустимое значение": "Mode: value not allowed",
+  "Режим: нужно название": "Mode: a name is needed",
+  "Режим: неверный список слов": "Mode: the list of words is not valid",
+  "Режим: слишком много слов в правиле": "Mode: too many words in the rule",
+  "Режим: время нужно в виде ЧЧ:ММ": "Mode: the time is needed as HH:MM",
+  "Режим: выберите дни расписания": "Mode: choose the days of the schedule",
+  "Режим: начало и конец расписания совпадают": "Mode: the start and the end of the schedule are the same",
+  "Режим: слишком много правил расписания": "Mode: too many schedule rules",
+  "Режимов слишком много": "There are too many modes",
+  "Встроенный режим нельзя удалить": "A built-in mode cannot be deleted",
   "Сведение дорожек: очистка голоса…": "Mixing the tracks: cleaning the voice…",
   "Название фичи пустое": "The feature name is empty",
   "Фича не найдена": "The feature was not found",
@@ -346,7 +358,7 @@ const SERVER_TEXT_EN = {
   "Дополнение заметки в очереди...": "Completing the note: queued...",
   "Дополнение заметки отменено": "Completing the note cancelled",
   "Анализ ждёт модель анализа: она недоступна": "The analysis waits for an analysis model: none is available",
-  "«Только запись»: субтитры во время записи выключены": "«Recording only»: live captions are off",
+  "Пауза обработки: субтитры во время записи выключены": "Processing pause: live captions are off",
   "процесс распознавания завершился": "the recognition process ended",
   "процесс распознавания не отвечает": "the recognition process does not answer",
   "это прямая трансляция: скачать её целиком нельзя": "it is a live stream: it cannot be downloaded whole",

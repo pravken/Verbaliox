@@ -200,7 +200,9 @@ function renderHomeRecent() {
 // on: it will be recorded; ask: it will be asked about first (an in-person meeting); off: not recorded
 function hmMeetingState(ev) {
   if (hmIsIgnored(ev)) return 'ignored';
-  const all = hmOn('meet_auto_all', false), askIn = hmOn('meet_ask_inperson', true);
+  // a meeting a mode's rule gives a mode of its own (static/js/modes.js): that mode says whether it records
+  const own = typeof wmMeetingRecords === 'function' ? wmMeetingRecords(ev) : null;
+  const all = own === null ? hmOn('meet_auto_all', false) : own, askIn = hmOn('meet_ask_inperson', true);
   const ov = hmOverrides()[ev.key];
   if (ov === 'rec') return 'on';
   if (hmIsNever(ev)) return 'never';
@@ -383,7 +385,7 @@ function renderHomeMeetings() {
           <span class="flex items-baseline gap-1.5 min-w-0">${narrow && hpx < 40 ? `<span class="hm-mt-time">${escapeHtml(clock(e.s.getTime()))}</span>` : ''}<span class="hm-mt-title${lines > 1 ? ' hm-mt-wrap' : ''}" style="-webkit-line-clamp: ${lines}">${escapeHtml(title)}</span>${hpx < 34 && !narrow ? `<span class="hm-mt-time">${escapeHtml(time)}</span>` : ''}</span>
           ${hpx >= 34 && !narrow ? `<span class="hm-mt-sub"><span class="hm-mono">${escapeHtml(time)}</span>${live ? liveSub : ` · ${escapeHtml(who)}`}</span>` : ''}
           ${narrow && hpx >= 40 ? `<span class="hm-mt-sub hm-mono">${escapeHtml(time)}</span>` : ''}
-        </span>${join}${narrow ? '' : brief}${action}${narrow ? '' : `<button ${pageCall('click', 'hmMeetingMenu', [e.key, { $: 'el' }])} class="hm-mt-more" title="${escapeHtml(t('hmMeetingMenuTip'))}" aria-label="${escapeHtml(t('hmMeetingMenuTip'))}">⋯</button>`}
+        </span>${join}${narrow ? '' : brief}${action}${narrow ? '' : wmMeetingChip(past ? null : e)}${narrow ? '' : `<button ${pageCall('click', 'hmMeetingMenu', [e.key, { $: 'el' }])} class="hm-mt-more" title="${escapeHtml(t('hmMeetingMenuTip'))}" aria-label="${escapeHtml(t('hmMeetingMenuTip'))}">⋯</button>`}
       </div>`);
   }
   if (!meetings.length) html.push(`<div class="hm-mt-empty">${escapeHtml(t(!home.calConfigured ? 'hmNoRecordingsDay' : view && !other ? 'dbLoading' : 'hmNoMeetings'))}</div>`);
@@ -659,7 +661,8 @@ function hmIsBrowser(app) { return /\.exe$/i.test(app || ''); }
 async function hmStartAuto(e, app) {
   home.started.add(e.key);
   hmAutoRec = { key: e.key, end: e.e.getTime(), title: e.title || '', app, online: !!e.online, seenAt: app ? Date.now() : 0 };
-  await shellQuickRecord();
+  state.recByMode = true;  // the work mode's screen, never the screen picker (static/js/modes.js wmApplyScreen)
+  try { await shellQuickRecord(); } finally { state.recByMode = false; }
   showToast(t('hmAutoStarted').replace('{title}', () => e.title || t('hmUntitled')));
   if (isRecording()) autoRecordNotice(true, 'calendar', e.title || t('hmUntitled'));
 }
