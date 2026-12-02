@@ -2858,6 +2858,25 @@ await step('today counts the time in meetings', async () => {
   await until(() => [...document.querySelectorAll('.td-pill')].some(x => /на встречах/.test(x.textContent)), 'no «на встречах» in the head of «Сегодня»');
 });
 
+// «Это другой человек» lists the names in alphabetical order (asked by the user): the speakers of the recording, then
+// the other contacts, without the default names
+await step('replace person names in alphabetical order', async () => {
+  const r = await page.evaluate(async () => {
+    switchAppView('library'); await openMeeting(1);
+    const keep = [state.activeMeeting.speakers, contacts.list, window.loadContacts];
+    state.activeMeeting.speakers = { A: { name: 'Олег' }, B: { name: 'Анна' }, C: { name: 'Участник 3' } };
+    contacts.list = [{ kind: 'person', name: 'Яна' }, { kind: 'person', name: 'Борис' }, { kind: 'person', name: 'анна' }, { kind: 'team', name: 'Отдел' }];
+    window.loadContacts = async () => {};
+    await openReplacePersonMenu('Мария', { left: 100, bottom: 100 });
+    const rows = [...document.querySelectorAll('#text-menu > *')].map(el => el.tagName === 'BUTTON' ? el.textContent.trim() : (el.classList.contains('tm-info') ? 'INFO' : '|'));
+    closeTextMenu();
+    [state.activeMeeting.speakers, contacts.list, window.loadContacts] = keep;
+    return rows;
+  });
+  const names = r.slice(2, -2).join(',');
+  expect(names === 'Анна,Олег,|,Борис,Яна', `the names are not in alphabetical groups: ${JSON.stringify(r)}`);
+});
+
 // «Очередь» as the island of the top strip and the load of the status bar: each opens its window next to it, Escape
 // and a click outside close it
 await step('queue and load windows', async () => {

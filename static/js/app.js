@@ -2868,12 +2868,16 @@ async function openReplacePersonMenu(name, r) {
   if (!m) return;
   if (typeof loadContacts === 'function') await loadContacts(true);  // the contacts as they are now
   const low = name.toLowerCase();
-  // the participants of the recording first, then the other contacts
-  const here = Object.values(m.speakers || {}).map(sp => sp && sp.name).filter(Boolean);
-  const people = (contacts.list || []).filter(p => p.kind === 'person').map(p => p.name);
-  const names = [...new Set([...here, ...people])].filter(n => n.toLowerCase() !== low && !/^(SPEAKER_|Спикер |Speaker )/i.test(n)).slice(0, 16);
+  // the speakers of the recording first, then the other contacts, each in alphabetical order (asked by the user: the
+  // names stood in no order); the default names («Участник 3») are no one to choose
+  const usable = n => n && n.toLowerCase() !== low && !/^(SPEAKER_|Спикер |Speaker |Участник \d|Participant \d)/i.test(n);
+  const abc = list => [...new Set(list)].filter(usable).sort((a, b) => a.localeCompare(b, hmLocale(), { sensitivity: 'base' }));
+  const here = abc(Object.values(m.speakers || {}).map(sp => sp && sp.name));
+  const seen = new Set(here.map(n => n.toLowerCase()));
+  const others = abc((contacts.list || []).filter(p => p.kind === 'person').map(p => p.name)).filter(n => !seen.has(n.toLowerCase())).slice(0, 40);
+  const pick = n => ({ label: n, run: () => replacePersonInAnalysis(name, n) });
   const items = [{ info: true, label: t('pnReplaceWho').replace('{name}', () => name) }, { sep: true },
-    ...names.map(n => ({ label: n, run: () => replacePersonInAnalysis(name, n) })),
+    ...here.map(pick), ...(here.length && others.length ? [{ sep: true }] : []), ...others.map(pick),
     { sep: true }, { label: t('pnReplaceOther'), run: async () => {
       const typed = await askText(t('pnReplaceAsk').replace('{name}', () => name), '');
       if (typed && typed.trim()) replacePersonInAnalysis(name, typed.trim());
