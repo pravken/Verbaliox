@@ -71,6 +71,24 @@ class WorkModesTest(unittest.TestCase):
         self.assertEqual((mine["record"], mine["summary"], mine["note"], mine["captions"]), ("calendar", "", True, True))
         self.assertEqual(work_modes.apply(mine), {})  # applying it changes nothing
 
+    def test_a_tray_pick_before_the_modes_are_made_keeps_the_users_settings(self):
+        # the tray is up before the server makes the modes (run.py): its menu and a pick made then come first
+        _reset(meet_auto_all="true", call_auto_record="true", auto_summary="true", record_transcribe="now")
+        items = work_modes.tray_items("ru")
+        self.assertIn(("Мои настройки", "mode:mine", 0x8), items)
+        _reset(meet_auto_all="true", call_auto_record="true", auto_summary="true", record_transcribe="now")
+        self.assertEqual(work_modes.tray_label("ru"), "Режим: Мои настройки")
+        _reset(meet_auto_all="true", call_auto_record="true", auto_summary="true", record_transcribe="now")
+        work_modes.pick("off")
+        work_modes.ensure()
+        s = get_all_settings()
+        self.assertEqual((s["work_mode"], s["meet_auto_all"]), ("off", "false"))
+        mine = work_modes.by_id(work_modes.load(s), "mine")
+        self.assertIsNotNone(mine, "the user's settings were lost")
+        self.assertEqual((mine["record"], mine["transcribe"]), ("calendar_calls", "now"))
+        work_modes.pick("mine")
+        self.assertEqual(get_all_settings()["meet_auto_all"], "true")
+
     def test_a_built_in_mode_takes_the_users_note_parts_and_presets(self):
         _reset(obsidian_stats="false", record_default_preset="note")
         work_modes.ensure()

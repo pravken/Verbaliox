@@ -472,6 +472,7 @@ def pick(mode_id: str, now: Optional[float] = None) -> Dict[str, Any]:
     window ends. ValueError for an unknown mode."""
     from app.database import get_all_settings
 
+    ensure()  # the tray answers before the server: a pick before the modes are made would write over the settings
     with _lock:
         settings = get_all_settings()
         modes = load(settings)
@@ -535,6 +536,7 @@ def update(mode_id: str, raw: Dict[str, Any]) -> Dict[str, Any]:
     """A mode changed from the editor (saved at once); applied when it is the one in force."""
     from app.database import get_all_settings
 
+    ensure()
     with _lock:
         settings = get_all_settings()
         modes = load(settings)
@@ -556,6 +558,7 @@ def create(source_id: Optional[str] = None, name: str = "") -> Dict[str, Any]:
     from app.database import get_all_settings
     from app.ui_lang import tr
 
+    ensure()
     with _lock:
         settings = get_all_settings()
         modes = load(settings)
@@ -580,6 +583,7 @@ def delete(mode_id: str) -> None:
     """A mode of the user's removed (a built-in one stays); the mode in force worked out again."""
     from app.database import get_all_settings
 
+    ensure()
     with _lock:
         settings = get_all_settings()
         modes = load(settings)
@@ -622,7 +626,9 @@ def reason_text(eff: Dict[str, Any], lang: Optional[str] = None) -> str:
 
 
 def tray_items(lang: Optional[str] = None) -> List[tuple]:
-    """The «Режим» submenu of the tray: the modes, the one in force checked (MF_CHECKED); why, when not by hand."""
+    """The «Режим» submenu of the tray: the modes, the one in force checked (MF_CHECKED); why, when not by hand.
+    The tray is up before the server: the modes are made first (else it shows «Без записи», not the user's settings)"""
+    ensure()
     eff = effective()
     modes = load()
     lang = lang or _lang()
@@ -635,6 +641,7 @@ def tray_items(lang: Optional[str] = None) -> List[tuple]:
 
 
 def tray_label(lang: Optional[str] = None) -> str:
+    ensure()
     eff = effective()
     mode = by_id(load(), eff["id"])
     lang = lang or _lang()

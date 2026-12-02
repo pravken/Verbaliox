@@ -1474,6 +1474,11 @@ def main() -> None:
                     from app.database import init_db
 
                     init_db()
+                    from app import work_modes
+
+                    # the work modes made from the user's settings before the tray offers them (a pick made
+                    # before that wrote the mode over the settings of a version without modes)
+                    work_modes.ensure()
                 except Exception as e:
                     print(f"[db] {e}", file=sys.stderr)
             server_lock = threading.Lock()
