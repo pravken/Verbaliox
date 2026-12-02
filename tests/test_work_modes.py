@@ -25,7 +25,7 @@ def _reset(**values):
         conn.close()
     forget_settings()
     update_settings({**FRESH, **values})
-    work_modes._state["last"] = None
+    work_modes._state.update(last=None, eff=None, kept=None, kept_ids=set())
 
 
 def _meeting(title, start, minutes=60, attendees=()):
@@ -71,6 +71,32 @@ class WorkModesTest(unittest.TestCase):
         self.assertEqual((mine["record"], mine["summary"], mine["note"], mine["captions"]), ("calendar", "", True, True))
         self.assertEqual(work_modes.apply(mine), {})  # applying it changes nothing
 
+    def test_the_users_mode_is_named_in_the_language_of_the_interface(self):
+        _reset(meet_auto_all="true")
+        with mock.patch("app.ui_lang.current", return_value="en"):
+            work_modes.ensure()
+            modes = work_modes.load()
+            self.assertEqual(work_modes.by_id(modes, "mine")["name"], "My settings")
+            self.assertEqual(work_modes._normalize({"id": "m1", "name": ""}, get_all_settings())["name"], "My mode")
+
+    def test_a_tray_pick_before_the_modes_are_made_keeps_the_users_settings(self):
+        # the tray is up before the server makes the modes (run.py): its menu and a pick made then come first
+        _reset(meet_auto_all="true", call_auto_record="true", auto_summary="true", record_transcribe="now")
+        items = work_modes.tray_items("ru")
+        self.assertIn(("Мои настройки", "mode:mine", 0x8), items)
+        _reset(meet_auto_all="true", call_auto_record="true", auto_summary="true", record_transcribe="now")
+        self.assertEqual(work_modes.tray_label("ru"), "Режим: Мои настройки")
+        _reset(meet_auto_all="true", call_auto_record="true", auto_summary="true", record_transcribe="now")
+        work_modes.pick("off")
+        work_modes.ensure()
+        s = get_all_settings()
+        self.assertEqual((s["work_mode"], s["meet_auto_all"]), ("off", "false"))
+        mine = work_modes.by_id(work_modes.load(s), "mine")
+        self.assertIsNotNone(mine, "the user's settings were lost")
+        self.assertEqual((mine["record"], mine["transcribe"]), ("calendar_calls", "now"))
+        work_modes.pick("mine")
+        self.assertEqual(get_all_settings()["meet_auto_all"], "true")
+
     def test_a_built_in_mode_takes_the_users_note_parts_and_presets(self):
         _reset(obsidian_stats="false", record_default_preset="note")
         work_modes.ensure()
@@ -85,7 +111,13 @@ class WorkModesTest(unittest.TestCase):
                     {"summary": "poem"}, {"rules": {"schedule": [{"days": [], "from": "09:00", "to": "10:00"}]}},
                     {"rules": {"schedule": [{"days": [1], "from": "9", "to": "10:00"}]}},
                     {"rules": {"schedule": [{"days": [1], "from": "10:00", "to": "10:00"}]}},
-                    {"rules": {"title": [f"w{i}" for i in range(30)]}}):
+                    {"rules": {"title": [f"w{i}" for i in range(30)]}},
+                    # found in the audit: an error 500, a raw message of Python, times the page cannot show
+                    {"rules": {"schedule": 123}}, {"rules": {"schedule": [{"days": 1, "from": "09:00", "to": "10:00"}]}},
+                    {"rules": {"schedule": [{"days": ["²"], "from": "09:00", "to": "10:00"}]}},
+                    {"rules": {"schedule": [{"days": [True], "from": "09:00", "to": "10:00"}]}},
+                    {"rules": {"schedule": [{"days": [1], "from": "-0:05", "to": "10:00"}]}},
+                    {"rules": {"schedule": [{"days": [1], "from": "09: 5", "to": "10:00"}]}}):
             with self.assertRaises(ValueError, msg=bad):
                 work_modes.clean(bad, base)
         ok = work_modes.clean({"rules": {"schedule": [{"days": [1, 1, 9], "from": "9:00", "to": "15:00"}],
@@ -184,6 +216,44 @@ class WorkModesTest(unittest.TestCase):
         self.assertEqual(work_modes.refresh(at(16), [])["id"], "off")
         self.assertEqual(get_all_settings()["work_mode_applied"], "off")
 
+    def test_a_meetings_mode_stays_while_its_recording_goes_on(self):
+        # found in the audit: the automatic recording stops after the meeting's end, its mix and transcription read
+        # the settings of the mode after it («Без записи»: never transcribed)
+        from app import app_status
+
+        work_modes.ensure()
+        work_modes.update("sum", {"rules": {"title": ["Демо"]}})
+        work_modes.pick("off")
+        tue = datetime(2026, 12, 1)
+        at = lambda h, m=0: (tue + timedelta(hours=h, minutes=m)).timestamp()  # noqa: E731
+        demo = _meeting("Демо", tue + timedelta(hours=14))
+        ui = dict(app_status._ui)
+        self.addCleanup(lambda: (app_status._ui.clear(), app_status._ui.update(ui), app_status.mixing.discard(42)))
+        self.assertEqual(work_modes.refresh(at(14, 30), [demo])["id"], "sum")
+        app_status._ui.update(recording=True, meeting=True, since=at(13, 58))
+        eff = work_modes.refresh(at(15, 1), [demo])  # the meeting is over, its recording is not
+        self.assertEqual((eff["id"], eff["reason"]), ("sum", "meeting"))
+        self.assertEqual(work_modes.effective(at(15, 1), meetings=[demo])["id"], "sum")  # the page and the tray say so
+        app_status._ui.update(recording=False, since=0.0)
+        app_status.mixing.add(42)  # stopped: its tracks are mixed, then «Расшифровка: сразу»
+        self.assertEqual(work_modes.refresh(at(15, 3), [demo])["id"], "sum")
+        self.assertEqual(get_all_settings()["record_transcribe"], "now")
+        app_status.mixing.discard(42)
+        with mock.patch("app.database.get_meeting", return_value={"status": "transcribing"}):
+            self.assertEqual(work_modes.refresh(at(15, 10), [demo])["id"], "sum")
+        with mock.patch("app.database.get_meeting", return_value={"status": "completed"}):
+            self.assertEqual(work_modes.refresh(at(15, 30), [demo])["id"], "off")  # done: the mode by hand
+        self.assertEqual(get_all_settings()["record_transcribe"], "manual")
+        # no recording at the end of the meeting: its mode ends with it
+        self.assertEqual(work_modes.refresh(at(16, 30), [_meeting("Демо", tue + timedelta(hours=16))])["id"], "sum")
+        self.assertEqual(work_modes.refresh(at(17, 1), [])["id"], "off")
+        # a mode picked by hand ends the keep
+        self.assertEqual(work_modes.refresh(at(18, 30), [_meeting("Демо", tue + timedelta(hours=18))])["id"], "sum")
+        app_status._ui.update(recording=True, meeting=True, since=at(18))
+        self.assertEqual(work_modes.refresh(at(19, 1), [])["id"], "sum")
+        self.assertEqual(work_modes.pick("rec", now=at(19, 2))["id"], "rec")
+        self.assertEqual(work_modes.refresh(at(19, 3), [])["id"], "rec")
+
     def test_picking_a_mode_tells_the_page(self):
         work_modes.ensure()
         with mock.patch("app.events.publish") as pub:
@@ -264,6 +334,20 @@ class WorkModesTest(unittest.TestCase):
         self.assertEqual(work_modes.tray_label("en"), "Mode: Recording only · on by schedule")
 
 
+    def test_the_tray_shows_ampersands_and_tabs_as_text(self):
+        # found in the audit: Windows takes «&» for the underlined key («R&D» showed «RD»), a tab for the shortcut column
+        work_modes.ensure()
+        made = work_modes.create(name="R&D")
+        work_modes.update(made["id"], {"rules": {"title": ["Sales"]}})
+        work_modes.pick(made["id"])
+        self.assertIn(("R&&D", f"mode:{made['id']}", 0x8), work_modes.tray_items("en"))
+        self.assertEqual(work_modes.tray_label("en"), "Mode: R&&D")
+        meeting = _meeting("Sales &\tMarketing", datetime.now() - timedelta(minutes=10))
+        with mock.patch.object(work_modes, "_calendar_meetings", return_value=[meeting]):
+            self.assertEqual(work_modes.tray_label("en"), "Mode: R&&D · for the meeting “Sales && Marketing”")
+            self.assertEqual(work_modes.tray_items("en")[0], ("For the meeting “Sales && Marketing”", None, 0x1))
+
+
 class ScreenTest(unittest.TestCase):
     """Added by the user: a mode records the screen with the meeting, or the call's window, or sound only."""
 
@@ -305,6 +389,10 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(c.post("/api/work-modes/select", json={"id": "nope"}).status_code, 404)
             r = c.put("/api/work-modes/sum", json={"fields": {"transcribe": "later"}})
             self.assertEqual((r.status_code, r.json()["detail"]), (400, "Режим: недопустимое значение"))
+            r = c.put("/api/work-modes/sum", json={"fields": {"rules": {"schedule": 123}}})
+            self.assertEqual((r.status_code, r.json()["detail"]), (400, "Режим: недопустимое значение"))
+            r = c.put("/api/work-modes/sum", json={"fields": {"rules": {"schedule": [{"days": ["²"], "from": "09:00", "to": "10:00"}]}}})
+            self.assertEqual((r.status_code, r.json()["detail"]), (400, "Режим: выберите дни расписания"))
             made = c.post("/api/work-modes", json={"source": None}).json()["made"]
             self.assertEqual(c.delete(f"/api/work-modes/{made}").status_code, 200)
             # the page cannot write the modes as plain settings

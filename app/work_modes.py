@@ -10,7 +10,7 @@ force (settings_written, called by app/database.update_settings), so the mode an
 Four built-in modes and the user's own (work_modes, JSON). The mode in force:
 1. picked by hand while a rule is in force: held until that rule's window ends (work_mode_hold);
 2. a calendar meeting matching a mode's meeting rule (words of its title, text of its participants): that mode,
-   from PREROLL_SEC before the meeting's start to its end;
+   from PREROLL_SEC before the meeting's start to its end, and after it while its recording goes on (_keep_meeting);
 3. a mode's schedule (weekdays and a time range);
 4. the mode picked by hand (work_mode).
 A small loop (TICK_SEC) applies the mode in force when it changes and tells the page («work_mode» event). Changing
@@ -18,6 +18,7 @@ the mode never stops a recording going on: the next recording, the captions and 
 """
 
 import json
+import re
 import threading
 import time
 import traceback
@@ -26,6 +27,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 TICK_SEC = 30.0
 PREROLL_SEC = 3 * 60  # the automatic recording of a meeting starts up to 2 minutes before it (static/js/home.js)
+# A meeting's mode stays in force after the meeting's end while its recording goes on, is mixed and (with
+# «Расшифровка: сразу») transcribed and analysed: what follows the meeting is that mode's. At most this long
+KEEP_MAX_SEC = 3 * 3600
 MAX_MODES = 20
 MAX_WORDS = 20
 
@@ -68,7 +72,9 @@ STORE_KEYS = ("work_modes", "work_mode", "work_mode_hold", "work_mode_applied")
 
 _lock = threading.RLock()
 _local = threading.local()  # .applying: the settings written now are the mode's own (no write back)
-_state: Dict[str, Any] = {"started": False, "last": None}
+# eff: the mode in force at the last step; kept: a meeting's rule kept in force after its end (_keep_meeting) and
+# kept_ids: the recordings mixed meanwhile
+_state: Dict[str, Any] = {"started": False, "last": None, "eff": None, "kept": None, "kept_ids": set()}
 
 
 def _on(v: Any, default: bool = False) -> bool:
@@ -141,13 +147,21 @@ def _time(value: Any) -> str:
     text = str(value or "").strip()
     if len(text) == 4 and text[1] == ":":
         text = "0" + text
-    try:
-        h, m = text.split(":")
-        if len(h) == 2 and len(m) == 2 and 0 <= int(h) < 24 and 0 <= int(m) < 60:
-            return text
-    except ValueError:
-        pass
+    # digits only: int() also took «-0:05» and «09: 5», which the page's time field cannot show
+    if re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", text):
+        return text
     raise ValueError("Режим: время нужно в виде ЧЧ:ММ")
+
+
+def _day(d: Any) -> Optional[int]:
+    """A weekday of a schedule rule (0 Monday … 6 Sunday), a number or its digits; None for another value."""
+    if isinstance(d, int) and not isinstance(d, bool):
+        n = d
+    elif isinstance(d, str) and re.fullmatch(r"[0-9]", d.strip()):
+        n = int(d)
+    else:
+        return None
+    return n if 0 <= n <= 6 else None
 
 
 def clean(raw: Dict[str, Any], base: Dict[str, Any]) -> Dict[str, Any]:
@@ -203,10 +217,13 @@ def _clean_rules(v: Any) -> Dict[str, Any]:
     if not isinstance(v, dict):
         raise ValueError("Режим: недопустимое значение")
     schedule = []
-    for x in v.get("schedule") or []:
-        if not isinstance(x, dict):
+    rules = v.get("schedule") or []
+    if not isinstance(rules, list):  # a number here was an error 500
+        raise ValueError("Режим: недопустимое значение")
+    for x in rules:
+        if not isinstance(x, dict) or not isinstance(x.get("days") or [], list):
             raise ValueError("Режим: недопустимое значение")
-        days = sorted({int(d) for d in x.get("days") or [] if str(d).lstrip("-").isdigit() and 0 <= int(d) <= 6})
+        days = sorted({n for n in map(_day, x.get("days") or []) if n is not None})
         a, b = _time(x.get("from")), _time(x.get("to"))
         if not days:
             raise ValueError("Режим: выберите дни расписания")
@@ -228,7 +245,7 @@ def _normalize(m: Dict[str, Any], settings: Dict[str, str]) -> Optional[Dict[str
         out = clean({k: v for k, v in m.items() if k != "name"}, base)
     except (ValueError, TypeError):
         out = base
-    out["name"] = " ".join(str(m.get("name") or "").split())[:60] or ("" if out["builtin"] else "Мой режим")
+    out["name"] = " ".join(str(m.get("name") or "").split())[:60] or ("" if out["builtin"] else _tr("Мой режим", "My mode"))
     return out
 
 
@@ -303,7 +320,7 @@ def ensure() -> None:
         if found:
             active = found["id"]
         else:
-            own = {**now, "id": "mine", "icon": "custom", "name": "Мои настройки", "builtin": False}
+            own = {**now, "id": "mine", "icon": "custom", "name": _tr("Мои настройки", "My settings"), "builtin": False}
             modes.append(own)
             active = own["id"]
         _store({"work_modes": json.dumps(modes, ensure_ascii=False), "work_mode": active,
@@ -403,9 +420,61 @@ def effective(now: Optional[float] = None, settings: Optional[Dict[str, str]] = 
         return {"id": hold["id"], "reason": "held", "title": "", "until": float(hold["until"])}
     at = datetime.fromtimestamp(now)
     rule = rule_in_force(modes, at, _calendar_meetings(at) if meetings is None else meetings)
+    kept = _state.get("kept")
+    if kept and by_id(modes, kept["id"]) and not (rule and rule["reason"] == "meeting"):
+        return dict(kept)  # the meeting is over, its recording is not (_keep_meeting)
     if rule:
         return rule
     return {"id": hand, "reason": "hand", "title": "", "until": 0.0}
+
+
+def _meeting_work_goes_on(kept: Dict[str, Any], mode: Optional[Dict[str, Any]]) -> bool:
+    """The recording of a meeting whose rule has ended still goes on: recorded, mixed or, with «Сразу», transcribed
+    and analysed now (its transcription, summary and note read the settings of the mode in force then)."""
+    from app import app_status
+
+    ui = app_status._ui
+    ids = _state["kept_ids"]
+    if ui.get("recording") and ui.get("meeting", True) and float(ui.get("since") or 0) < float(kept["until"]):
+        return True
+    if app_status.mixing:
+        ids.update(app_status.mixing)
+        return True
+    if not ids or not mode or mode.get("transcribe") != "now":
+        return False
+    from app.database import get_meeting
+
+    working = ("queued", "extracting_audio", "transcribing", "diarizing", "summarizing")
+    _state["kept_ids"] = {i for i in ids if (get_meeting(i) or {}).get("status") in working}
+    return bool(_state["kept_ids"])
+
+
+def _keep_meeting(eff: Dict[str, Any], now: float, settings: Dict[str, str],
+                  meetings: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
+    """The mode in force once a meeting's rule has ended (found in the audit: the automatic recording stops a
+    minute after the meeting, and its mix, transcription, summary and note took the settings of the mode after
+    it — a meeting of «Запись и итоги» in a day of «Без записи» was never transcribed). The meeting's mode is kept
+    while its recording goes on (_meeting_work_goes_on), up to KEEP_MAX_SEC after the meeting; a mode picked by
+    hand or another meeting's rule ends it."""
+    prev = _state.get("kept") or _state.get("eff")
+
+    def goes_on() -> bool:
+        mode = by_id(load(settings), prev["id"])
+        return bool(mode) and now - float(prev.get("until") or 0) < KEEP_MAX_SEC and _meeting_work_goes_on(prev, mode)
+
+    if eff.get("kept"):
+        if goes_on():
+            return eff
+        _state["kept"], _state["kept_ids"] = None, set()
+        eff = effective(now, settings, meetings)
+    elif prev and prev.get("reason") == "meeting" and eff["reason"] in ("hand", "schedule") and eff["id"] != prev["id"]:
+        _state["kept_ids"] = set()
+        if goes_on():
+            _state["kept"] = {**prev, "kept": True}
+            print(f"[modes] «{prev['id']}» kept after its meeting: its recording goes on", flush=True)
+            return dict(_state["kept"])
+    _state["eff"] = eff
+    return eff
 
 
 # --- Applying ---
@@ -455,7 +524,7 @@ def refresh(now: Optional[float] = None, meetings: Optional[List[Dict[str, Any]]
         if hold and hold["until"] <= now:  # the hand's hold is over: the rules go on
             _store({"work_mode_hold": ""})
             settings = get_all_settings()
-        eff = effective(now, settings, meetings)
+        eff = _keep_meeting(effective(now, settings, meetings), now, settings, meetings)
         mode = by_id(load(settings), eff["id"])
         if mode and (settings.get("work_mode_applied") != mode["id"]):
             apply(mode, settings)
@@ -472,6 +541,7 @@ def pick(mode_id: str, now: Optional[float] = None) -> Dict[str, Any]:
     window ends. ValueError for an unknown mode."""
     from app.database import get_all_settings
 
+    ensure()  # the tray answers before the server: a pick before the modes are made would write over the settings
     with _lock:
         settings = get_all_settings()
         modes = load(settings)
@@ -485,6 +555,7 @@ def pick(mode_id: str, now: Optional[float] = None) -> Dict[str, Any]:
         if rule and rule["id"] != mode_id:
             hold = json.dumps({"id": mode_id, "until": rule["until"]})
         _store({"work_mode": mode_id, "work_mode_hold": hold})
+        _state.update(eff=None, kept=None, kept_ids=set())  # by hand: a meeting's mode is kept no more
         apply(mode)
     return refresh(now)
 
@@ -535,6 +606,7 @@ def update(mode_id: str, raw: Dict[str, Any]) -> Dict[str, Any]:
     """A mode changed from the editor (saved at once); applied when it is the one in force."""
     from app.database import get_all_settings
 
+    ensure()
     with _lock:
         settings = get_all_settings()
         modes = load(settings)
@@ -556,6 +628,7 @@ def create(source_id: Optional[str] = None, name: str = "") -> Dict[str, Any]:
     from app.database import get_all_settings
     from app.ui_lang import tr
 
+    ensure()
     with _lock:
         settings = get_all_settings()
         modes = load(settings)
@@ -580,6 +653,7 @@ def delete(mode_id: str) -> None:
     """A mode of the user's removed (a built-in one stays); the mode in force worked out again."""
     from app.database import get_all_settings
 
+    ensure()
     with _lock:
         settings = get_all_settings()
         modes = load(settings)
@@ -621,20 +695,29 @@ def reason_text(eff: Dict[str, Any], lang: Optional[str] = None) -> str:
     return ""
 
 
+def menu_text(text: str) -> str:
+    """A user's text (a mode's name, a meeting's title, a preset) as an item of the tray's menu shows it: Windows
+    takes «&» for the underlined key («R&D» showed «RD») and a tab for the column of the shortcut."""
+    return " ".join(str(text).replace("&", "&&").split())
+
+
 def tray_items(lang: Optional[str] = None) -> List[tuple]:
-    """The «Режим» submenu of the tray: the modes, the one in force checked (MF_CHECKED); why, when not by hand."""
+    """The «Режим» submenu of the tray: the modes, the one in force checked (MF_CHECKED); why, when not by hand.
+    The tray is up before the server: the modes are made first (else it shows «Без записи», not the user's settings)"""
+    ensure()
     eff = effective()
     modes = load()
     lang = lang or _lang()
     reason = reason_text(eff, lang)
     items: List[tuple] = []
     if reason:
-        items += [(reason[:1].upper() + reason[1:], None, 0x1), (None, None, 0)]  # MF_GRAYED
-    items += [(display_name(m, lang), f"mode:{m['id']}", 0x8 if m["id"] == eff["id"] else 0) for m in modes]
+        items += [(menu_text(reason[:1].upper() + reason[1:]), None, 0x1), (None, None, 0)]  # MF_GRAYED
+    items += [(menu_text(display_name(m, lang)), f"mode:{m['id']}", 0x8 if m["id"] == eff["id"] else 0) for m in modes]
     return items
 
 
 def tray_label(lang: Optional[str] = None) -> str:
+    ensure()
     eff = effective()
     mode = by_id(load(), eff["id"])
     lang = lang or _lang()
@@ -642,13 +725,18 @@ def tray_label(lang: Optional[str] = None) -> str:
     name = display_name(mode, lang) if mode else ""
     label = (f"Mode: {name}" if en else f"Режим: {name}") if name else ("Mode" if en else "Режим")
     reason = reason_text(eff, lang) if eff["reason"] in ("schedule", "meeting") else ""
-    return f"{label} · {reason}" if reason else label
+    return menu_text(f"{label} · {reason}" if reason else label)
 
 
 def _lang() -> str:
     from app.ui_lang import current
 
     return current()
+
+
+def _tr(ru: str, en: str) -> str:
+    """A name the program gives a mode of the user's, in the language of the interface."""
+    return en if _lang() == "en" else ru
 
 
 def state(settings: Optional[Dict[str, str]] = None) -> Dict[str, Any]:

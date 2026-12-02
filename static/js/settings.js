@@ -4037,6 +4037,8 @@ document.addEventListener('keydown', e => {
   const modal = document.getElementById('modal-settings');
   if (!modal || modal.classList.contains('hidden')) return;
   if (document.querySelector('#llm-picker, #first-run-wizard')) return;
+  // a window opened over them («Режимы работы» from «Настроить режим»): its own Esc closes it, Settings stay
+  if ([...document.querySelectorAll('[id^="modal-"].modal-backdrop')].some(m => m !== modal && !m.classList.contains('hidden'))) return;
   e.preventDefault();
   closeModal('settings');
 });

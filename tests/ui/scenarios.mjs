@@ -4237,6 +4237,143 @@ await step('work modes: switch, editor, strip', async () => {
   await until(() => state.system.settings.meet_auto_all === 'false' && state.system.settings.obsidian_stats === 'true', 'the settings did not come back');
 });
 
+// The screen a mode chose for its recording stays that mode's (found in the audit: after a mode with the whole screen,
+// the Record button in «Без записи» recorded the desktop): with a mode of «Без экрана» in force the list of the Studio
+// goes back to the user's own choice, by the mode's change and by the Record button itself
+await step('work modes: the screen of a mode does not stay', async () => {
+  const got = await page.evaluate(async () => {
+    const sel = document.getElementById('record-video-select');
+    const first = WM.data.effective.id, saved = localStorage.getItem('verbaliox_record_video');
+    localStorage.setItem('verbaliox_record_video', '');
+    sel.value = '';
+    await fetch('/api/work-modes/rec', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { screen: 'desktop' } }) });
+    await wmPick('rec');
+    WM.data.screen_supported = true;  // the app's own capture is on Windows only
+    await wmApplyScreen(true);  // a recording the mode starts: the whole screen
+    const byMode = sel.value;
+    await wmPick('off');  // «Без записи»: no screen
+    const afterSwitch = sel.value;
+    sel.value = 'app_desktop'; WM.screenSet = 'app_desktop';  // left by a mode while the mode changed during a recording
+    await wmApplyScreen(false);  // the Record button
+    const byButton = sel.value;
+    await fetch('/api/work-modes/rec', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { screen: 'none' } }) });
+    await wmPick(first);
+    if (saved === null) localStorage.removeItem('verbaliox_record_video'); else localStorage.setItem('verbaliox_record_video', saved);
+    return { byMode, afterSwitch, byButton };
+  });
+  expect(got.byMode === 'app_desktop' && got.afterSwitch === '' && got.byButton === '', `the screen of the mode stayed: ${JSON.stringify(got)}`);
+});
+
+// A mode picked by hand while a rule is in force holds until the rule's window ends (found in the audit: «Без записи»
+// picked by hand, and a meeting whose own mode records was recorded all the same): a meeting starting in the hold goes
+// by the mode picked by hand, a later one by its own
+await step('work modes: a mode picked by hand holds over a meeting of its own', async () => {
+  const got = await page.evaluate(() => {
+    const keep = WM.data, now = Date.now();
+    const at = min => ({ mode: 'sum', s: new Date(now + min * 60e3) });
+    WM.data = { ...keep, effective: { id: 'off', reason: 'held', title: '', until: now / 1000 + 3600 } };
+    const inHold = wmMeetingRecords(at(10)), later = wmMeetingRecords(at(120));
+    WM.data = { ...keep, effective: { id: 'off', reason: 'hand', title: '', until: 0 } };
+    const byHand = wmMeetingRecords(at(10));
+    WM.data = keep;
+    return { inHold, later, byHand };
+  });
+  expect(got.inHold === null && got.later === true && got.byHand === true, `a meeting's own mode beat the hold: ${JSON.stringify(got)}`);
+});
+
+// The switch, the strip and the captions of Settings are drawn by script: a change of the interface's language draws
+// them again (found in the audit: the strip of «Сегодня» stayed in Russian in the English interface)
+await step('work modes: drawn again in the language of the interface', async () => {
+  const got = await page.evaluate(async () => {
+    await wmLoad();
+    const was = state.uiLang;
+    setUILanguage(was === 'en' ? 'ru' : 'en');
+    const strip = document.getElementById('td-mode').textContent, sw = document.querySelector('#td-modes [data-mode="off"]').title;
+    const ok = strip.includes(t('wmGrpWhen')) && strip.includes(t('wmGrpAfter')) && sw === t('wmName_off');
+    setUILanguage(was);
+    return { ok, strip: strip.slice(0, 80), sw };
+  });
+  expect(got.ok, `the work modes stayed in the other language: ${JSON.stringify(got)}`);
+});
+
+// «Режимы работы» opened from Settings: Esc closes the editor, Settings stay under it (found in the audit: Esc closed
+// Settings and left the editor open over the main screen); a second Esc closes Settings
+await step('work modes: Esc in the editor over Settings', async () => {
+  const shown = id => page.evaluate(id => !document.getElementById(id).classList.contains('hidden'), id);
+  await page.evaluate(() => openModal('settings', 'general'));
+  await until(() => !document.getElementById('modal-settings').classList.contains('hidden'), 'Settings did not open');
+  await page.evaluate(() => openModesEditor());
+  await until(() => !document.getElementById('modal-modes').classList.contains('hidden'), 'the editor did not open');
+  await sleep(150);
+  await page.keyboard.press('Escape');
+  await sleep(200);
+  const after = { modes: await shown('modal-modes'), settings: await shown('modal-settings') };
+  expect(!after.modes && after.settings, `Esc in the editor over Settings: ${JSON.stringify(after)}`);
+  await page.keyboard.press('Escape');
+  await until(() => document.getElementById('modal-settings').classList.contains('hidden'), 'the second Esc did not close Settings');
+});
+
+// The editor of the modes (found in the audit): an answer of the server older than a change saved since never draws over
+// it; drawn again (a change saved, the «work_mode» event), it keeps the focus and the name being typed; a meeting's rule
+// changed reads the meetings of «Сегодня» again (the chip and the recording by itself follow it, not in 5 minutes)
+await step('work modes: the editor keeps up with the server', async () => {
+  // the answer to the first of two changes comes late, after the answer to the second
+  let late = true;
+  await page.route('**/api/work-modes/rec', async route => {
+    const resp = await route.fetch();
+    if (late) { late = false; await new Promise(r => setTimeout(r, 800)); }
+    await route.fulfill({ response: resp });
+  });
+  const got = await page.evaluate(async () => {
+    openModesEditor('rec');
+    await new Promise(r => setTimeout(r, 300));
+    const quiet = wmMode('rec').quiet;
+    const first = wmSave({ quiet: !quiet });
+    await new Promise(r => setTimeout(r, 100));
+    await wmSave({ quiet });
+    await first;
+    await new Promise(r => setTimeout(r, 300));
+    const kept = wmMode('rec').quiet === quiet;
+    // typing a name, then the mode drawn again by another change
+    const name = document.getElementById('wm-name');
+    name.focus();
+    name.value = 'Черновик';
+    await wmSave({ quiet });
+    const field = document.getElementById('wm-name');
+    const typing = document.activeElement === field && field.value === 'Черновик';
+    // a meeting's rule: the meetings of «Сегодня» read again
+    const load = window.hmLoadEvents;
+    let forced = false;
+    window.hmLoadEvents = (force, ...rest) => { if (force) forced = true; return load(force, ...rest); };
+    await wmSave({ rules: { schedule: [], title: ['Демо'], people: [] } });
+    await wmSave({ rules: { schedule: [], title: [], people: [] } });
+    window.hmLoadEvents = load;
+    closeModal('modes');
+    return { kept, typing, forced };
+  });
+  await page.unroute('**/api/work-modes/rec');
+  expect(got.kept && got.typing && got.forced, `the editor: ${JSON.stringify(got)}`);
+});
+
+// The mode in force by a schedule clicked in the switch becomes the mode picked by hand, kept once the schedule ends
+// (found in the audit: the click did nothing, while a click on a mode held by hand was sent for nothing)
+await step('work modes: a click on the mode in force by a schedule', async () => {
+  const put = (rules) => page.evaluate(async rules => {
+    await fetch('/api/work-modes/sub', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { rules } }) });
+    await wmLoad();
+  }, rules);
+  const first = await page.evaluate(async () => { switchAppView('home'); await wmLoad(); return WM.data.hand; });
+  const h = await page.evaluate(() => new Date().getHours());
+  const hh = x => `${String((x + 24) % 24).padStart(2, '0')}:00`;
+  await put({ schedule: [{ days: [0, 1, 2, 3, 4, 5, 6], from: hh(h - 1), to: hh(h + 2) }], title: [], people: [] });
+  await until(() => WM.data.effective.id === 'sub' && WM.data.effective.reason === 'schedule', 'the schedule did not turn «Субтитры и перевод» on');
+  await page.click('#td-modes [data-mode="sub"]');
+  await until(() => WM.data.hand === 'sub', 'the click on the mode in force by a schedule did nothing');
+  await put({ schedule: [], title: [], people: [] });
+  await page.evaluate(async first => { await wmPick(first); }, first);
+  await until(f => WM.data.hand === f && WM.data.effective.id === f, 'the mode by hand did not come back', 5000, first);
+});
+
 // The player docked under the other sections (reported by the user: a recording played on after another section was
 // opened, and nothing showed what was playing or where; then asked for the player itself, not a small copy). The same
 // #player-footer element moves into #player-dock with its sizes kept, the section above gets shorter, play / pause

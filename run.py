@@ -982,6 +982,7 @@ class TrayController:
         import json
 
         from app.database import get_all_settings
+        from app.work_modes import menu_text
 
         settings = get_all_settings()
         presets = [("call", tr("Созвон", "Call")), ("note", tr("Голосовая заметка", "Voice note")),
@@ -992,7 +993,7 @@ class TrayController:
         except ValueError:
             pass
         default = settings.get("record_default_preset") or "call"
-        return [(tr("Запись с набором", "Record with preset"), [(name + ("  ★" if pid == default else ""), f"record:{pid}", 0)
+        return [(tr("Запись с набором", "Record with preset"), [(menu_text(name) + ("  ★" if pid == default else ""), f"record:{pid}", 0)
                                           for pid, name in presets[:12]], 0)]
 
     def on_command(self, cmd: str) -> None:
@@ -1474,6 +1475,11 @@ def main() -> None:
                     from app.database import init_db
 
                     init_db()
+                    from app import work_modes
+
+                    # the work modes made from the user's settings before the tray offers them (a pick made
+                    # before that wrote the mode over the settings of a version without modes)
+                    work_modes.ensure()
                 except Exception as e:
                     print(f"[db] {e}", file=sys.stderr)
             server_lock = threading.Lock()
