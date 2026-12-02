@@ -1,0 +1,313 @@
+import tests  # noqa: F401 - keeps the real user data out of reach (see tests/__init__.py)
+import json
+import time
+import unittest
+from datetime import datetime, timedelta
+from unittest import mock
+
+from app import call_watch, screen_capture, work_modes
+from app.database import _db_lock, forget_settings, get_all_settings, get_connection, init_db, update_settings
+
+# What a new install holds for the settings a mode decides (app/database.py)
+FRESH = {"meet_auto_all": "false", "call_auto_record": "false", "record_default_preset": "call", "call_preset": "call",
+         "record_screen": "none", "live_captions_auto": "false", "live_translate_to": "", "analysis_after_meetings": "true",
+         "record_transcribe": "background", "auto_summary": "true", "auto_summary_extra": "", "obsidian_auto": "false",
+         **{f"obsidian_{p}": "true" for p in work_modes.PARTS}}
+
+
+def _reset(**values):
+    """No modes yet, the settings as given (an update to the version with modes)."""
+    with _db_lock:
+        conn = get_connection()
+        conn.execute(f"DELETE FROM settings WHERE key IN ({','.join('?' * len(work_modes.STORE_KEYS))})",
+                     work_modes.STORE_KEYS)
+        conn.commit()
+        conn.close()
+    forget_settings()
+    update_settings({**FRESH, **values})
+    work_modes._state["last"] = None
+
+
+def _meeting(title, start, minutes=60, attendees=()):
+    return {"title": title, "start": start, "end": start + timedelta(minutes=minutes), "attendees": list(attendees)}
+
+
+class WorkModesTest(unittest.TestCase):
+    """Asked by the user: a mode is a saved scenario — when to record, what runs during a meeting, what after."""
+
+    def setUp(self):
+        init_db()
+        _reset()
+        self.no_calendar = mock.patch.object(work_modes, "_calendar_meetings", return_value=[])
+        self.no_calendar.start()
+        self.addCleanup(self.no_calendar.stop)
+
+    def tearDown(self):
+        _reset()
+
+    # --- the modes made ---
+    def test_four_built_in_modes_and_nothing_changes_by_the_update(self):
+        work_modes.ensure()
+        s = get_all_settings()
+        modes = work_modes.load(s)
+        self.assertEqual([m["id"] for m in modes], ["off", "rec", "sum", "sub"])
+        self.assertEqual([work_modes.display_name(m, "ru") for m in modes],
+                         ["Без записи", "Только запись", "Запись и итоги", "Субтитры и перевод"])
+        self.assertEqual(s["work_mode"], "off")  # a new install records nothing by itself: «Без записи»
+        self.assertTrue(all(m["screen"] == "none" for m in modes))  # «Без экрана» in every built-in mode
+        for k, v in FRESH.items():
+            self.assertEqual(s[k], v, k)
+
+    def test_settings_no_mode_holds_become_a_mode_of_the_users(self):
+        _reset(meet_auto_all="true", auto_summary="false", obsidian_auto="true", live_captions_auto="true")
+        work_modes.ensure()
+        s = get_all_settings()
+        self.assertEqual(s["work_mode"], "mine")
+        mine = work_modes.by_id(work_modes.load(s), "mine")
+        self.assertEqual(mine["name"], "Мои настройки")
+        self.assertEqual((mine["record"], mine["summary"], mine["note"], mine["captions"]), ("calendar", "", True, True))
+        self.assertEqual(work_modes.apply(mine), {})  # applying it changes nothing
+
+    def test_a_built_in_mode_takes_the_users_note_parts_and_presets(self):
+        _reset(obsidian_stats="false", record_default_preset="note")
+        work_modes.ensure()
+        sub = work_modes.by_id(work_modes.load(), "sub")
+        self.assertFalse(sub["parts"]["stats"])
+        self.assertEqual(sub["preset"], "note")
+
+    # --- validation ---
+    def test_validation(self):
+        base = work_modes.builtin("rec", FRESH)
+        for bad in ({"record": "always"}, {"transcribe": "later"}, {"screen": "tab"}, {"translate": "xx"},
+                    {"summary": "poem"}, {"rules": {"schedule": [{"days": [], "from": "09:00", "to": "10:00"}]}},
+                    {"rules": {"schedule": [{"days": [1], "from": "9", "to": "10:00"}]}},
+                    {"rules": {"schedule": [{"days": [1], "from": "10:00", "to": "10:00"}]}},
+                    {"rules": {"title": [f"w{i}" for i in range(30)]}}):
+            with self.assertRaises(ValueError, msg=bad):
+                work_modes.clean(bad, base)
+        ok = work_modes.clean({"rules": {"schedule": [{"days": [1, 1, 9], "from": "9:00", "to": "15:00"}],
+                                         "title": "Демо, демо; Ретро", "people": ["@example.com"]},
+                               "parts": {"stats": False}, "summary": "tpl:12", "translate": "en"}, base)
+        self.assertEqual(ok["rules"], {"schedule": [{"days": [1], "from": "09:00", "to": "15:00"}],
+                                       "title": ["Демо", "Ретро"], "people": ["@example.com"]})
+        self.assertFalse(ok["parts"]["stats"])
+        self.assertTrue(ok["parts"]["transcript"])
+        with self.assertRaises(ValueError):
+            work_modes.clean({"name": "  "}, {**base, "builtin": False})
+
+    # --- applying ---
+    def test_applying_a_mode_writes_its_settings(self):
+        work_modes.ensure()
+        work_modes.pick("sum")
+        s = get_all_settings()
+        self.assertEqual((s["meet_auto_all"], s["call_auto_record"], s["analysis_after_meetings"], s["record_transcribe"],
+                          s["auto_summary"], s["obsidian_auto"], s["work_mode"], s["work_mode_applied"]),
+                         ("true", "true", "false", "now", "true", "true", "sum", "sum"))
+        work_modes.pick("sub")
+        s = get_all_settings()
+        self.assertEqual((s["meet_auto_all"], s["call_auto_record"], s["live_captions_auto"], s["live_translate_to"],
+                          s["auto_summary_extra"]), ("true", "false", "true", "ru", "tldr"))
+        work_modes.update("sub", {"screen": "window", "parts": {"transcript": False}})  # the editor, saved at once
+        s = get_all_settings()
+        self.assertEqual((s["record_screen"], s["obsidian_transcript"]), ("window", "false"))
+        work_modes.update("rec", {"screen": "desktop"})  # not the mode in force: its settings wait
+        self.assertEqual(get_all_settings()["record_screen"], "window")
+
+    def test_a_setting_changed_elsewhere_goes_into_the_mode_in_force(self):
+        work_modes.ensure()
+        work_modes.pick("rec")
+        update_settings({"live_captions_auto": "true", "obsidian_stats": "false", "meet_auto_all": "false",
+                         "call_preset": "system"})
+        rec = work_modes.by_id(work_modes.load(), "rec")
+        self.assertEqual((rec["captions"], rec["parts"]["stats"], rec["record"], rec["call_preset"]),
+                         (True, False, "manual", "system"))
+        self.assertFalse(work_modes.by_id(work_modes.load(), "sub")["parts"]["stats"] is False)  # the others keep theirs
+        update_settings({"auto_summary": "false"})
+        self.assertEqual(work_modes.by_id(work_modes.load(), "rec")["summary"], "")
+        # «Без записи» stays itself when the settings say «nothing by itself» again
+        work_modes.pick("off")
+        update_settings({"meet_auto_all": "false"})
+        self.assertEqual(work_modes.by_id(work_modes.load(), "off")["record"], "none")
+
+    # --- the rules ---
+    def _rules(self):
+        work_modes.ensure()
+        work_modes.update("rec", {"rules": {"schedule": [{"days": [1], "from": "13:00", "to": "15:00"}]}})  # Tuesday
+        work_modes.update("sub", {"rules": {"title": ["Lisbon"], "people": ["@partner.example"]}})
+        work_modes.pick("sum")
+
+    def test_meeting_rule_beats_schedule_beats_hand(self):
+        self._rules()
+        tue = datetime(2026, 12, 1)  # a Tuesday
+        s = get_all_settings()
+        at = lambda h, m=0: (tue + timedelta(hours=h, minutes=m)).timestamp()  # noqa: E731
+        self.assertEqual(work_modes.effective(at(10), s, [])["id"], "sum")  # by hand
+        eff = work_modes.effective(at(13, 30), s, [])
+        self.assertEqual((eff["id"], eff["reason"]), ("rec", "schedule"))
+        self.assertEqual(eff["until"], at(15))
+        call = _meeting("Созвон с партнёрами", tue + timedelta(hours=14), attendees=["anna@partner.example"])
+        eff = work_modes.effective(at(13, 58), s, [call])  # its pre-roll: before the start
+        self.assertEqual((eff["id"], eff["reason"], eff["title"]), ("sub", "meeting", "Созвон с партнёрами"))
+        self.assertEqual(work_modes.effective(at(13, 50), s, [call])["id"], "rec")  # before the pre-roll
+        self.assertEqual(work_modes.effective(at(15, 30), s, [_meeting("Lisbon sync", tue + timedelta(hours=15))])["id"], "sub")
+        self.assertEqual(work_modes.reason_text(work_modes.effective(at(13, 30), s, []), "ru"), "включён по расписанию")
+        self.assertEqual(work_modes.reason_text(eff, "ru"), "для встречи «Созвон с партнёрами»")
+        self.assertEqual(work_modes.meeting_mode(work_modes.load(s), "Daily", ["x@partner.example"])["id"], "sub")
+
+    def test_schedule_past_midnight(self):
+        rule = {"days": [0], "from": "22:00", "to": "06:00"}
+        mon = datetime(2026, 11, 30)  # a Monday
+        self.assertIsNotNone(work_modes.schedule_window(rule, mon + timedelta(hours=23)))
+        self.assertIsNotNone(work_modes.schedule_window(rule, mon + timedelta(days=1, hours=5)))  # Tuesday morning
+        self.assertIsNone(work_modes.schedule_window(rule, mon + timedelta(days=1, hours=7)))
+        self.assertIsNone(work_modes.schedule_window(rule, mon + timedelta(hours=5)))  # Sunday's night is not its
+
+    def test_a_hand_pick_holds_until_the_rule_window_ends(self):
+        self._rules()
+        tue = datetime(2026, 12, 1)
+        at = lambda h, m=0: (tue + timedelta(hours=h, minutes=m)).timestamp()  # noqa: E731
+        self.assertEqual(work_modes.refresh(at(13, 30), [])["id"], "rec")  # the schedule applies «Только запись»
+        self.assertEqual(get_all_settings()["work_mode_applied"], "rec")
+        work_modes.pick("off", now=at(13, 40))  # by hand while the schedule is in force
+        eff = work_modes.refresh(at(14), [])
+        self.assertEqual((eff["id"], eff["reason"], eff["until"]), ("off", "held", at(15)))
+        self.assertEqual(get_all_settings()["call_auto_record"], "false")
+        # a meeting rule inside the held window does not take it back
+        call = _meeting("Lisbon", tue + timedelta(hours=14, minutes=30))
+        self.assertEqual(work_modes.refresh(at(14, 30), [call])["id"], "off")
+        # the window is over: the rules go on (the meeting still runs), then the hand's mode
+        self.assertEqual(work_modes.refresh(at(15, 1), [call])["id"], "sub")
+        self.assertEqual(get_all_settings()["work_mode_hold"], "")
+        self.assertEqual(work_modes.refresh(at(16), [])["id"], "off")
+        self.assertEqual(get_all_settings()["work_mode_applied"], "off")
+
+    def test_picking_a_mode_tells_the_page(self):
+        work_modes.ensure()
+        with mock.patch("app.events.publish") as pub:
+            work_modes.pick("sum")
+        self.assertIn({"type": "work_mode"}, [c.args[0] for c in pub.call_args_list])
+
+    # --- «Без записи»: the calls the program notices pass silently ---
+    def test_no_recording_keeps_the_call_watcher_silent(self):
+        work_modes.ensure()
+        work_modes.pick("off")
+        seen = []
+        w = call_watch.CallWatcher(publish=seen.append)
+        with mock.patch.object(call_watch, "apps_using_microphone", return_value=["zoom.exe"]) as mic:
+            for t in range(0, 60, 2):
+                call_watch.step(w, now=1000.0 + t)
+        self.assertEqual(seen, [])
+        mic.assert_not_called()  # not even looked at
+
+    def test_a_mode_change_mid_call_does_not_cut_the_recording(self):
+        work_modes.ensure()
+        work_modes.pick("sum")  # calls are recorded
+        seen = []
+        w = call_watch.CallWatcher(publish=seen.append)
+        with mock.patch.object(call_watch, "apps_using_microphone", return_value=["zoom.exe"]):
+            for t in range(0, 12, 2):
+                call_watch.step(w, now=1000.0 + t)
+            self.assertEqual([e["state"] for e in seen], ["started"])
+            work_modes.pick("off")
+            for t in range(12, 80, 2):
+                call_watch.step(w, now=1000.0 + t)
+        self.assertEqual([e["state"] for e in seen], ["started"])  # still recording while the call goes on
+        with mock.patch.object(call_watch, "apps_using_microphone", return_value=[]):
+            for t in range(80, 120, 2):
+                call_watch.step(w, now=1000.0 + t)
+        self.assertEqual([e["state"] for e in seen], ["started", "ended"])  # the call's end stops it
+        self.assertIsNone(w.active)
+
+    # --- the user's modes ---
+    def test_new_duplicate_and_delete(self):
+        work_modes.ensure()
+        made = work_modes.create("sub")
+        self.assertEqual((made["record"], made["captions"], made["builtin"], made["name"]),
+                         ("calendar", True, False, "Субтитры и перевод (копия)"))
+        work_modes.update(made["id"], {"name": "Партнёры"})
+        work_modes.pick(made["id"])
+        work_modes.delete(made["id"])
+        s = get_all_settings()
+        self.assertIsNone(work_modes.by_id(work_modes.load(s), made["id"]))
+        self.assertEqual((s["work_mode"], s["work_mode_applied"]), ("off", "off"))
+        with self.assertRaises(ValueError):
+            work_modes.delete("sum")
+
+    # --- the tray ---
+    def test_tray_menu(self):
+        import run
+
+        work_modes.ensure()
+        work_modes.pick("rec")
+        items = work_modes.tray_items("ru")
+        self.assertEqual(items, [("Без записи", "mode:off", 0), ("Только запись", "mode:rec", 0x8),
+                                 ("Запись и итоги", "mode:sum", 0), ("Субтитры и перевод", "mode:sub", 0)])
+        tc = run.TrayController.__new__(run.TrayController)
+        tc._status = {"state": "idle", "text": "", "recording": False}
+        tc._mf_default, tc._mf_grayed = 0x1000, 0x1
+        tc._hotkey_spec, tc._dictation_spec = "", ""
+        with mock.patch("app.ui_lang.current", return_value="ru"):
+            menu = tc.menu_items()
+            mode = next(x for x in menu if x[0] and x[0].startswith("Режим"))
+            self.assertEqual(mode[0], "Режим: Только запись")
+            tc.on_command("mode:sum")  # the same way as the page
+        self.assertEqual(get_all_settings()["work_mode_applied"], "sum")
+        # in force by a schedule: said why, above the modes
+        work_modes.update("rec", {"rules": {"schedule": [{"days": list(range(7)), "from": "00:00", "to": "23:59"}]}})
+        items = work_modes.tray_items("en")
+        self.assertEqual(items[0], ("On by schedule", None, 0x1))
+        self.assertIn(("Recording only", "mode:rec", 0x8), items)
+        self.assertEqual(work_modes.tray_label("en"), "Mode: Recording only · on by schedule")
+
+
+class ScreenTest(unittest.TestCase):
+    """Added by the user: a mode records the screen with the meeting, or the call's window, or sound only."""
+
+    def test_the_call_window_among_the_windows(self):
+        teams = [(1, "Чат | Анна | Microsoft Teams"), (2, "Планёрка | Microsoft Teams")]
+        self.assertEqual(screen_capture.meeting_window_title(teams, []), "Планёрка | Microsoft Teams")
+        self.assertEqual(screen_capture.meeting_window_title([(1, "Календарь | Microsoft Teams")], ["Zoom Workplace", "Zoom Meeting"]),
+                         "Zoom Meeting")
+        self.assertEqual(screen_capture.meeting_window_title([], ["Zoom Workplace"]), "")
+
+    def test_the_screen_is_a_setting_of_the_mode(self):
+        init_db()
+        _reset()
+        with mock.patch.object(work_modes, "_calendar_meetings", return_value=[]):
+            work_modes.ensure()
+            work_modes.update("rec", {"screen": "desktop"})
+            work_modes.pick("rec")
+            self.assertEqual(get_all_settings()["record_screen"], "desktop")
+            work_modes.pick("off")
+            self.assertEqual(get_all_settings()["record_screen"], "none")
+        _reset()
+
+
+class ApiTest(unittest.TestCase):
+    def test_routes(self):
+        from fastapi.testclient import TestClient
+
+        from app import main
+
+        init_db()
+        _reset()
+        c = TestClient(main.app, base_url="http://127.0.0.1:8790")  # without "with": no start-up loops
+        c.get(f"/?token={main.SESSION_TOKEN}")
+        with mock.patch.object(work_modes, "_calendar_meetings", return_value=[]):
+            st = c.get("/api/work-modes").json()
+            self.assertEqual([m["id"] for m in st["modes"]], ["off", "rec", "sum", "sub"])
+            st = c.post("/api/work-modes/select", json={"id": "sum"}).json()
+            self.assertEqual((st["effective"]["id"], st["governed"]["meet_auto_all"]), ("sum", "true"))
+            self.assertEqual(c.post("/api/work-modes/select", json={"id": "nope"}).status_code, 404)
+            r = c.put("/api/work-modes/sum", json={"fields": {"transcribe": "later"}})
+            self.assertEqual((r.status_code, r.json()["detail"]), (400, "Режим: недопустимое значение"))
+            made = c.post("/api/work-modes", json={"source": None}).json()["made"]
+            self.assertEqual(c.delete(f"/api/work-modes/{made}").status_code, 200)
+            # the page cannot write the modes as plain settings
+            c.post("/api/settings", json={"settings": {"work_mode": "sub"}})
+            self.assertEqual(get_all_settings()["work_mode"], "sum")
+        _reset()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1806,11 +1806,47 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
                     merge_summaries(meeting_id, {"chapters": chapters_md})
                 except Exception as ch_err:
                     print(f"[chapters] meeting {meeting_id}: {ch_err}", flush=True)
+            _extra_summary(meeting_id, settings, merged_segments, speakers_meta, detected_lang, part_notes, roster, summaries)
         except Exception as sum_err:
             # a cancel, or a meeting that began (app/meeting_guard.py), broke the request off: not an error
             if not _cancel_wanted(meeting_id) and not meeting_guard.interrupted(meeting_id):
                 summaries["error"] = str(sum_err)
                 merge_summaries(meeting_id, {"error": str(sum_err)})
+
+
+def _extra_summary(meeting_id: int, settings: Dict[str, str], segments: List[Dict[str, Any]], speakers: Dict[str, Any],
+                   detected_lang: str, part_notes: Dict[str, Any], roster: List[str], summaries: Dict[str, Any]) -> None:
+    """The work mode's «Итоги» beyond the protocol (auto_summary_extra, app/work_modes.py): a short summary, the
+    follow-up letter, the synopsis, the decisions or a template of the user's, made right after the protocol. A
+    failure is written to the log: the protocol is there."""
+    key = (settings.get("auto_summary_extra") or "").strip()
+    if not key or key == "protocol":
+        return
+    from app.analysis_lang import for_meeting as analysis_lang_for
+    from app.database import summary_templates
+    from app.grounding import maybe_ground
+
+    template_prompt = ""
+    if key.startswith("tpl:"):
+        tpl = next((x for x in summary_templates() if f"tpl:{x['id']}" == key), None)
+        if not tpl:
+            return
+        template_prompt = tpl["prompt"]
+    try:
+        update_meeting_progress(meeting_id, stage_text="Дополнительные итоги записи...")
+        m = get_meeting(meeting_id) or {}
+        md = generate_meeting_summary(
+            segments=segments, speakers=speakers, template_key=key, template_prompt=template_prompt,
+            user_notes=m.get("user_notes") or "", mfu=m.get("mfu") or "",
+            answer_lang=analysis_lang_for(meeting_id, detected_lang, settings), part_notes=part_notes,
+            participants=roster)
+        md = maybe_ground(md, key, m)
+        summaries[key] = md
+        merge_summaries(meeting_id, {key: md})
+    except Exception as e:
+        if _cancel_wanted(meeting_id):
+            raise
+        print(f"[summary] meeting {meeting_id}, {key}: {e}", flush=True)
 
 
 def _after_transcription(

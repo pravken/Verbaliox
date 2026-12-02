@@ -141,6 +141,13 @@ def api_screen_windows() -> Dict[str, Any]:
 
     return {"supported": screen_capture.supported(), "windows": screen_capture.list_windows()}
 
+@router.get("/api/record/screen/meeting-window")
+def api_screen_meeting_window() -> Dict[str, Any]:
+    """The window of the call going on (a work mode's «Окно встречи»): its exact title, or "" (the whole screen)."""
+    from app import screen_capture
+
+    return {"supported": screen_capture.supported(), "title": screen_capture.meeting_window()}
+
 @router.post("/api/record/screen/start")
 def api_screen_start(payload: ScreenStartPayload) -> Dict[str, Any]:
     from app import screen_capture
@@ -855,9 +862,16 @@ def _mix_in_background(meeting_id: int, payload: RecordFinishPayload, page: Opti
         with _mix_lock:  # a deletion asked until now is done below; from now on it is an ordinary one
             if (_mixes.get(meeting_id) or {}).get("delete") is None:
                 app_status.mixing.discard(meeting_id)
-                update_meeting_progress(meeting_id, status="queued", progress=0, stage_text="В очереди на распознавание")
                 # «Свести сейчас»: its transcription is not held by «Фоновая обработка» either (a meeting still holds it)
-                enqueue_meeting_job(meeting_id, manual=bool((_mixes.get(meeting_id) or {}).get("now")))
+                asked_now = bool((_mixes.get(meeting_id) or {}).get("now"))
+                # the work mode's «Расшифровка» (app/work_modes.py): «Сразу» is not held by «Фоновая обработка»,
+                # «Вручную» leaves the recording added, for «Расшифровать»
+                how = get_all_settings().get("record_transcribe") or "background"
+                if how == "manual" and not asked_now:
+                    update_meeting_progress(meeting_id, status="added", progress=0, stage_text="")
+                else:
+                    update_meeting_progress(meeting_id, status="queued", progress=0, stage_text="В очереди на распознавание")
+                    enqueue_meeting_job(meeting_id, manual=asked_now or how == "now")
     except Exception as e:
         traceback.print_exc()
         if not (done and done.get("dest") and (get_meeting(meeting_id) or {}).get("media_path")):
@@ -987,7 +1001,7 @@ def api_live_start(payload: LiveStartPayload) -> Dict[str, Any]:
     from app.live import start_session
 
     if economy.on():
-        raise HTTPException(status_code=409, detail="«Только запись»: субтитры во время записи выключены")
+        raise HTTPException(status_code=409, detail="Пауза обработки: субтитры во время записи выключены")
     target, pair = _live_target(payload.translate_to, payload.pair)
     s = start_session(payload.lang, target, payload.capture_id, payload.speed, pair)
     s.draft = payload.draft
