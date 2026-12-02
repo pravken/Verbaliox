@@ -6,6 +6,47 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 Описание каждой версии берётся отсюда в страницу релиза (раздел с её номером): сначала английский, затем
 русский. Бета-версии (`vX.Y.Z-beta.N`) показывают раздел своей будущей версии.
 
+## 0.9.8 — English
+
+### Work modes
+
+- **A mode for the day on «Today» and in the tray menu**: «No recording», «Recording only», «Record and summarize»,
+  «Captions and translation», and modes of your own. A strip under the head shows what happens before, during and
+  after a meeting, and why the mode is on.
+- **Each mode sets** when to record (calendar meetings, calls, by hand), its recording preset, the screen (none, the
+  whole screen, the meeting's window), captions and their translation, transcription (at once, in the background, by
+  hand), the summary and what goes into the note.
+- **Modes switch by themselves**: by a schedule, or for meetings with given words in the title or given participants
+  (names, addresses, domains). A meeting's rule comes before the schedule, the schedule before the mode picked by hand.
+- **In «No recording»** calls pass silently. Settings show which rows a mode decides. Nothing changes on the update: the
+  current settings become «My settings» when they match no mode. The tray's former «Recording only» is now
+  «Processing pause».
+
+### Recordings, people, export
+
+- **Group by the day recorded or by the day added**: a batch imported today stays together.
+- **Names in alphabetical order** in every list where a person is picked.
+- **«Today»**: one pill «in meetings» in the head, the planned hours in its tip.
+- **«Clean sound» keeps the first and last seconds**: speech from 0:00 and up to the end is no longer faded out; the
+  same in the cleanup before recognition.
+- **Export**: a document gives the date the recording was made; the folder of an export waiting for its job is changed
+  in its notice.
+
+### Fixes from an external code audit
+
+- A mode without the screen no longer records the desktop left by an earlier mode; picking a mode in the tray right
+  after the update keeps the settings.
+- A meeting and a call no longer stop each other's recording; a minimized Teams window or a failed screen capture
+  leaves a recording of the sound.
+- «Who was in the meeting» no longer moves to another recording and reaches the analysis, the tasks and the note.
+- A placeholder date in a file's metadata no longer fails an import on Windows.
+- A summary in English or in several languages gets no Russian sections; tasks are written in the analysis language.
+- A deleted recording that was playing leaves no file behind on Windows.
+- «Transcription: at once» no longer waits for «Background processing»; an automatic analysis no longer stays queued
+  for hours; several queue races closed.
+- Settings: the call programs ticked are saved, rows under a switch turned off are locked, Esc closes the window on
+  top. Delete no longer acts under an open window; «Show in text» from the docked player opens the text.
+
 ## 0.9.7 — English
 
 
@@ -1526,6 +1567,44 @@ Everything of the 0.6.0 betas (Python 3.11, the audit fixes, the new look), and:
   Speech synthesis. The one GPL package (pykakasi) has left the environment.
 - The synthesis settings have one «Reference adherence» (1–3) instead of Chatterbox's expressiveness and CFG.
 - Dubbing environment: transformers 5.22 closes four vulnerability advisories.
+
+## 0.9.8
+
+### Режимы работы
+
+- **Режим дня на «Сегодня» и в меню трея**: «Без записи», «Только запись», «Запись и итоги», «Субтитры и перевод» и
+  свои режимы. Полоса под шапкой показывает, что произойдёт до, во время и после встречи и почему включён режим.
+- **В каждом режиме** задаются: когда записывать (встречи из календаря, звонки, вручную), набор записи, экран (без
+  экрана, весь экран, окно встречи), субтитры и их перевод, расшифровка (сразу, в фоне, вручную), итоги и содержимое
+  заметки.
+- **Режимы включаются сами**: по расписанию или для встреч со словами в названии и с нужными участниками (имена, почта,
+  домен). Правило встречи важнее расписания, расписание — режима, выбранного вручную.
+- **В «Без записи»** звонки проходят молча. В «Настройках» видно, какие пункты задаёт режим. Обновление ничего не
+  меняет: если настройки не совпадают ни с одним режимом, из них создаётся «Мои настройки». Прежний переключатель
+  «Только запись» в трее теперь называется «Пауза обработки».
+
+### Записи, люди, экспорт
+
+- **Группировка по дням записи или по дням добавления**: пачка, добавленная сегодня, остаётся вместе.
+- **Имена по алфавиту** во всех списках выбора человека.
+- **«Сегодня»**: в шапке одна плашка «на встречах», запланированное время — в её подсказке.
+- **«Чистый звук» сохраняет первые и последние секунды**: речь с 0:00 и до самого конца больше не приглушается; то же
+  в подготовке звука перед распознаванием.
+- **Экспорт**: в документе дата записи; папку отложенного экспорта можно сменить в его уведомлении.
+
+### Исправления по внешнему аудиту кода
+
+- Режим без экрана больше не записывает рабочий стол, оставшийся от прежнего режима; выбор режима в трее сразу после
+  обновления сохраняет настройки.
+- Встреча и звонок больше не останавливают запись друг друга; свёрнутое окно Teams или сбой захвата экрана оставляют
+  запись звука.
+- «Кто был на встрече» больше не переносится в другую запись и попадает в анализ, задачи и заметку.
+- Дата-заглушка в метаданных файла больше не обрывает импорт на Windows.
+- Итоги на английском или на нескольких языках больше не получают русских разделов; задачи пишутся на языке анализа.
+- Удалённая во время воспроизведения запись не оставляет файл на Windows.
+- «Расшифровка: сразу» не ждёт «Фоновую обработку»; автоанализ не застревает в очереди; закрыто несколько гонок очереди.
+- Настройки: отмеченные программы звонков сохраняются, строки под выключенным переключателем блокируются, Esc закрывает
+  верхнее окно. Delete не срабатывает под открытым окном; «Показать в тексте» из плеера открывает текст.
 
 ## 0.9.7
 
