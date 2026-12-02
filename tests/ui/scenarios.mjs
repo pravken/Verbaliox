@@ -4296,6 +4296,23 @@ await step('work modes: drawn again in the language of the interface', async () 
   expect(got.ok, `the work modes stayed in the other language: ${JSON.stringify(got)}`);
 });
 
+// «Режимы работы» opened from Settings: Esc closes the editor, Settings stay under it (found in the audit: Esc closed
+// Settings and left the editor open over the main screen); a second Esc closes Settings
+await step('work modes: Esc in the editor over Settings', async () => {
+  const shown = id => page.evaluate(id => !document.getElementById(id).classList.contains('hidden'), id);
+  await page.evaluate(() => openModal('settings', 'general'));
+  await until(() => !document.getElementById('modal-settings').classList.contains('hidden'), 'Settings did not open');
+  await page.evaluate(() => openModesEditor());
+  await until(() => !document.getElementById('modal-modes').classList.contains('hidden'), 'the editor did not open');
+  await sleep(150);
+  await page.keyboard.press('Escape');
+  await sleep(200);
+  const after = { modes: await shown('modal-modes'), settings: await shown('modal-settings') };
+  expect(!after.modes && after.settings, `Esc in the editor over Settings: ${JSON.stringify(after)}`);
+  await page.keyboard.press('Escape');
+  await until(() => document.getElementById('modal-settings').classList.contains('hidden'), 'the second Esc did not close Settings');
+});
+
 // The player docked under the other sections (reported by the user: a recording played on after another section was
 // opened, and nothing showed what was playing or where; then asked for the player itself, not a small copy). The same
 // #player-footer element moves into #player-dock with its sizes kept, the section above gets shorter, play / pause
