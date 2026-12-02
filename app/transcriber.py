@@ -276,6 +276,10 @@ def meeting_holds() -> bool:
 
 
 _window_said: List[str] = [""]  # what «Фоновая обработка» holds the automatic jobs for: "idle", "schedule" or ""
+# an automatic analysis was queued since the last parking: the queue looks at the window only between jobs, so one
+# queued while the window was open for a moment (a job of the user's running) finds it held again under the same
+# kind, with no change of _window_said to park it — it would stay queued as processing for hours
+_park_due: List[bool] = [False]
 
 
 def _window_holds() -> bool:
@@ -285,13 +289,15 @@ def _window_holds() -> bool:
         kind = str(meeting_guard.window_hold().get("kind") or "")
     except Exception:
         kind = ""
-    if kind != _window_said[0]:
-        was = _window_said[0]
+    was = _window_said[0]
+    if kind != was:
         _window_said[0] = kind
         print(f"[queue] {'the automatic jobs wait: ' + kind if kind else 'the automatic jobs may start'}", flush=True)
         _publish_queue_changed()
-        if kind and not was:  # called under the queue's lock: the analyses waiting are parked on a thread of their own
-            threading.Thread(target=park_window_analyses, daemon=True, name="queue_park").start()
+    if kind and (not was or _park_due[0]):
+        _park_due[0] = False
+        # called under the queue's lock: the analyses waiting are parked on a thread of their own
+        threading.Thread(target=park_window_analyses, daemon=True, name="queue_park").start()
     return bool(kind)
 
 
@@ -819,8 +825,10 @@ def _run_dub_job(meeting_id: int, target_lang: str, back: str = "completed", tok
         _run_pending_exports(meeting_id)
 
 
-def _enqueue_side_job(meeting_id: int, kind: str, lang: str, status: str, queued_text: str, runner, *args) -> bool:
-    """Queues a job that works on a finished transcript (translation, subtitle rendering)."""
+def _enqueue_side_job(meeting_id: int, kind: str, lang: str, status: str, queued_text: str, runner, *args,
+                      auto: bool = False) -> bool:
+    """Queues a job that works on a finished transcript (translation, subtitle rendering); auto: an automatic
+    analysis, marked in its queue entry before the executor has it (park_window_analyses looks for the mark)."""
     back = _status_to_return(meeting_id)
     with _jobs_lock:
         if meeting_id in _active_jobs:
@@ -828,6 +836,8 @@ def _enqueue_side_job(meeting_id: int, kind: str, lang: str, status: str, queued
         _active_jobs.add(meeting_id)
         _cancel_requested.discard(meeting_id)
         token = _queue_add(meeting_id, kind, lang, back)
+        if auto:
+            _queue[-1]["auto"] = True  # «Фоновая обработка» holds it (_waits_for_window)
     update_meeting_progress(meeting_id, status=status, progress=0, stage_text=queued_text, error_message="", return_status=back)
     _submit_job(token, _run_side_job, meeting_id, back, runner, *args)
     _publish_queue_changed()
@@ -1235,12 +1245,11 @@ def enqueue_analysis_job(meeting_id: int, asked: bool = False) -> bool:
         if meeting_guard.window_hold():
             meeting_guard.defer(meeting_id)
             return False
-    if not _enqueue_side_job(meeting_id, "analysis", "", "summarizing", "Анализ в очереди...", _analysis_runner, asked):
+    if not _enqueue_side_job(meeting_id, "analysis", "", "summarizing", "Анализ в очереди...", _analysis_runner, asked,
+                             auto=not asked):
         return False
-    with _jobs_lock:
-        for q in _queue:
-            if q["id"] == meeting_id and q["kind"] == "analysis":
-                q["auto"] = not asked  # «Фоновая обработка» holds it (_waits_for_window)
+    if not asked:
+        _park_due[0] = True  # held by the window when the queue next looks: parked even if its kind is unchanged
     return True
 
 

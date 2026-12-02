@@ -506,6 +506,28 @@ class HeldIsNotProcessingTest(unittest.TestCase):
         meeting_guard.check(now=10000.0 + meeting_guard.QUIET_SEC + 30)
         self.assertTrue(transcriber.is_job_active(mid))
 
+    def test_an_analysis_queued_while_the_window_opened_for_a_moment_is_parked(self):
+        """The queue looks at the window only between jobs: during a job of the user's the window opened for a
+        moment (the analysis queued), then held again with the same kind — no change of what it said, and the
+        analysis stayed queued as processing for hours."""
+        from app.database import get_meeting
+
+        self.addCleanup(lambda: getattr(transcriber, "_park_due", [False]).__setitem__(0, False))
+        self.window = {"kind": "idle"}
+        transcriber._window_holds()  # held before: said "idle"
+        mid = self._meeting()
+        self.window = {}  # free for a moment, the queue busy with a job meanwhile: not looked at
+        self.assertTrue(transcriber.enqueue_analysis_job(mid))
+        self.assertTrue(next(q for q in transcriber._queue if q["id"] == mid)["auto"])
+        self.window = {"kind": "idle"}  # held again before the job ended
+        self.assertTrue(transcriber._window_holds())
+        for _ in range(150):  # parked on a thread of its own
+            if get_meeting(mid)["stage_text"] == transcriber.WINDOW_ANALYSIS_TEXT:
+                break
+            threading.Event().wait(0.02)
+        self.assertFalse(transcriber.is_job_active(mid))
+        self.assertEqual(get_meeting(mid)["stage_text"], transcriber.WINDOW_ANALYSIS_TEXT)
+
     def test_a_held_transcription_says_what_it_waits_for(self):
         from fastapi import HTTPException
 
