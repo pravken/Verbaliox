@@ -121,6 +121,48 @@ class ChainTest(unittest.TestCase):
                 mock.patch("app.grounding.maybe_ground", side_effect=lambda md, k, m: md):
             self.assertEqual(analysis_chain.run(self.mid), german)
 
+    def test_several_languages_or_one_without_headings_keep_the_models_sections(self):
+        """A recording in several languages or in Polish: no Russian sections in its protocol (an outside review)."""
+        self.assertEqual(analysis_chain._lang("mixed"), None)
+        self.assertEqual(analysis_chain._lang("pl"), None)
+        self.assertEqual(analysis_chain._lang("en-US"), "en")
+        self.assertEqual(analysis_chain._lang(None), "ru")
+        polish = "## Podsumowanie\n- A\n\n## Następne kroki\n- B"
+
+        def fake_summary(template_key, **_):
+            return "## Decyzje\n- A" if template_key == "decisions" else polish
+
+        for lang in ("mixed", "pl", "tr"):
+            with mock.patch("app.ollama_client.generate_meeting_summary", side_effect=fake_summary), \
+                    mock.patch("app.commitments.extract", return_value=[]), \
+                    mock.patch("app.grounding.maybe_ground", side_effect=lambda md, k, m: md):
+                self.assertEqual(analysis_chain.run(self.mid, answer_lang=lang), polish, lang)
+
+    def test_several_languages_take_the_language_the_model_wrote_its_headings_in(self):
+        english = "## Summary\nx\n\n## Decisions\n- Something else\n\n## Open questions\n- Other\n\n## Discussion\n- y"
+
+        def fake_summary(template_key, **_):
+            return "## Decisions\n- Run the survey\n\n## Open questions\nNo open questions" if template_key == "decisions" else english
+
+        with mock.patch("app.ollama_client.generate_meeting_summary", side_effect=fake_summary), \
+                mock.patch("app.commitments.extract", return_value=[]), \
+                mock.patch("app.grounding.maybe_ground", side_effect=lambda md, k, m: md):
+            out = analysis_chain.run(self.mid, answer_lang="mixed", find_tasks=False)
+        self.assertIn("## Decisions\n- Run the survey\n", out)
+        self.assertIn("## Open questions\nNo open questions", out)
+        self.assertNotRegex(out, "[а-яё]")
+
+    def test_a_task_found_later_is_written_in_the_protocols_language(self):
+        """The due date of a task added to an English protocol of a Russian recording: «due», not «срок»."""
+        from app.database import update_meeting_fields
+
+        update_meeting_fields(self.mid, language="ru")
+        merge_summaries(self.mid, {"protocol": "## Next steps\n- Olga: call the agency\n\n## Discussion\n- x"}, lang="en")
+        commitments.create("order the banners", "Igor", "part", "2026-12-01", self.mid)
+        self.assertEqual(analysis_chain.sync_next_steps(self.mid), 1)
+        steps = protocol_points(get_meeting(self.mid)["summaries"]["protocol"])["next"]
+        self.assertEqual(steps[-1], "Igor: order the banners (due: 2026-12-01)")
+
     def test_the_steps_run_in_order_and_the_protocol_holds_their_lists(self):
         calls = []
         decisions = "## Решения\n- Провести обход [00:01]\n\n## Открытые вопросы\n- Кто платит за баннеры"
