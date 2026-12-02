@@ -1342,7 +1342,9 @@ await step('today open a day', async () => {
   const date = await page.evaluate(k => new Date(`${k}T12:00`).toLocaleDateString(hmLocale(), { day: 'numeric', month: 'long' }), key);
   expect(shown.view === key, `«День» shows ${shown.view}, not ${key}`);
   expect(shown.title.includes(date) && shown.card.includes(date), `the head or the card does not name the day: ${shown.title} / ${shown.card}`);
-  expect(shown.meetings.some(x => x.includes('Ежедневная встреча')), `the meetings of the day are missing: ${shown.meetings}`);
+  // the day's meetings are read after it opens (home.days): waited for, a loaded machine reads them later
+  await until(() => [...document.querySelectorAll('#hm-timeline .hm-mt')].some(x => x.textContent.includes('Ежедневная встреча')),
+    `the meetings of the day are missing: ${shown.meetings}`, 8000);
   expect(!shown.now && shown.nav, 'the line of now on another day, or no ‹ Сегодня ›');
   // ‹: the day before
   await page.click('#td-nav button >> nth=0');
