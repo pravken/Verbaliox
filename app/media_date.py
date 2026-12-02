@@ -116,7 +116,7 @@ def probe(path: Path, timeout: float = PROBE_TIMEOUT) -> Optional[str]:
         return None
     try:
         proc = subprocess.run(
-            [tool, "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", str(path)],
+            [tool, "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", "-i", str(path)],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )

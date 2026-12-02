@@ -74,6 +74,15 @@ class CreationTimeTest(unittest.TestCase):
                 self.assertEqual(media_date.recorded_time(Path("x.mp4"), "2025-02-02 09:00:00"), ("2025-02-02 09:00:00", "file"))
                 self.assertEqual(media_date.recorded_time(Path("x.mp4")), ("", "added"))
 
+    def test_the_path_is_given_as_the_input_not_as_an_option(self):
+        """A file whose name starts with «-» (a relative path) is read as a file, not taken by ffprobe for an option."""
+        done = subprocess.CompletedProcess([], 0, stdout="{}", stderr="")
+        with mock.patch("app.ffmpeg_manager.find_tool", return_value="ffprobe"), \
+                mock.patch.object(media_date.subprocess, "run", return_value=done) as run:
+            media_date.probe(Path("-report.m4a"))
+        args = run.call_args.args[0]
+        self.assertEqual(args[-2:], ["-i", "-report.m4a"])
+
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "no ffmpeg on PATH")
     def test_a_real_file_read_with_ffprobe(self):
         with tempfile.TemporaryDirectory() as d:
