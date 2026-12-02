@@ -770,7 +770,7 @@ class TrayController:
         else:
             title = tr("Пауза обработки выключена", "Processing pause is off")
             text = tr("Расшифровка и анализ продолжаются", "Transcription and analysis resume")
-        self.tray.notify(title, text, target="")
+        self._notify(title, text)  # silent in the quiet mode, as every tray notification but a recording's
 
     # ---- the work modes (app/work_modes.py): the mode in force checked, why it is on (a schedule, a meeting) above
     # them; a pick goes the way of the page's switch

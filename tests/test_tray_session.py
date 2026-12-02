@@ -224,3 +224,17 @@ class QuietModeNoticesTest(unittest.TestCase):
 
     def test_without_quiet_mode_all_are_shown(self):
         self.assertEqual(len(self._shown(quiet=False)), 4)
+
+    def test_the_processing_pause_is_silent_in_quiet_mode(self):
+        """The tray's «Пауза обработки» said so through the quiet mode (it called the tray directly)."""
+        import run
+
+        app = run.TrayController.__new__(run.TrayController)
+        app.tray = mock.Mock()
+        for quiet, shown in ((True, 0), (False, 1)):
+            app.tray.notify.reset_mock()
+            with mock.patch.object(run.TrayController, "_quiet", return_value=quiet), \
+                    mock.patch("app.economy.set_mode", return_value=True), \
+                    mock.patch("app.economy.until", return_value=0):
+                app._set_economy("30")
+            self.assertEqual(app.tray.notify.call_count, shown, quiet)
