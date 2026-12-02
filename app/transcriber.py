@@ -154,7 +154,9 @@ def run_now(meeting_id: int) -> bool:
         if meeting_id not in _active_jobs:
             return False
         # held by a meeting, or by «Фоновая обработка»: it goes now; else it was the captions it waited for
-        meeting_first = (_held_said[0] or bool(_window_said[0])) and int(meeting_id) not in _forced
+        # (one asked by hand is not held by «Фоновая обработка», _waits_for_window)
+        window = bool(_window_said[0]) and int(meeting_id) not in _manual
+        meeting_first = (_held_said[0] or window) and int(meeting_id) not in _forced
         _forced.add(int(meeting_id))
         if not meeting_first:
             _forced_captions.add(int(meeting_id))

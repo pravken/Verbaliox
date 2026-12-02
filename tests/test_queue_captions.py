@@ -113,6 +113,21 @@ class CaptionsHoldTest(unittest.TestCase):
         self.assertTrue(transcriber.run_now(mid))
         self.assertFalse(transcriber.waits_for_captions(mid))
 
+    def test_run_now_of_one_asked_by_hand_lets_go_of_the_captions_under_the_window(self):
+        """«Фоновая обработка» holds the automatic jobs, not one asked by hand: «Начать сейчас» of the latter
+        lets go of the captions it waits for (it took the window for what held it, and the job went on waiting)."""
+        mid = _meeting("parakeet-v3")
+        with transcriber._jobs_lock:
+            transcriber._active_jobs.add(mid)
+            transcriber._manual.add(mid)
+        self.addCleanup(transcriber._active_jobs.discard, mid)
+        self.addCleanup(transcriber._manual.discard, mid)
+        transcriber._window_said[0] = "idle"
+        self.addCleanup(transcriber._window_said.__setitem__, 0, "")
+        self.assertTrue(transcriber.waits_for_captions(mid))
+        self.assertTrue(transcriber.run_now(mid))
+        self.assertFalse(transcriber.waits_for_captions(mid))
+
     def test_the_queue_window_says_why_it_waits(self):
         mid = _meeting("parakeet-v3")
         with transcriber._jobs_lock:
