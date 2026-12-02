@@ -675,9 +675,11 @@ def clean_meeting_transcript(meeting_id: int) -> Dict[str, Any]:
     return {"meeting": updated, "removed_count": removed_box[0]}
 
 
-def enqueue_meeting_job(meeting_id: int, manual: bool = False) -> bool:
+def enqueue_meeting_job(meeting_id: int, manual: bool = False, progress: Optional[Dict[str, Any]] = None) -> bool:
     """Queues a job unless the same recording is already queued or being processed. manual: the user asked for
-    it (the import window, «Повторить»): «Фоновая обработка» does not hold it."""
+    it (the import window, «Повторить»): «Фоновая обработка» does not hold it. progress: the recording's status
+    once the job is its own and before it can start (update_meeting_progress) — set before, it overwrote the
+    status of a job queued meanwhile by another way."""
     with _jobs_lock:
         if meeting_id in _active_jobs:
             return False
@@ -688,6 +690,8 @@ def enqueue_meeting_job(meeting_id: int, manual: bool = False) -> bool:
         else:
             _manual.discard(int(meeting_id))
         token = _queue_add(meeting_id, "transcribe")
+    if progress:
+        update_meeting_progress(meeting_id, **progress)
     _submit_job(token, _run_job, meeting_id)
     _publish_queue_changed()
     return True
