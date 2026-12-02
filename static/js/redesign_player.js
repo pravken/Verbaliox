@@ -636,7 +636,8 @@ function rpScrubKey(e) {
 function rpJumpToText(t) {
   const p = rpPlayer();
   if (p) p.currentTime = t;
-  if (state.activeWorkspaceTab !== 'transcript' && !state.theatre && typeof openRecordTab === 'function') openRecordTab('transcript');
+  // from the player docked under another page too (found in the audit: the text tab was open behind it, nothing moved)
+  if ((state.appView !== 'library' || state.activeWorkspaceTab !== 'transcript') && !state.theatre && typeof openRecordTab === 'function') openRecordTab('transcript');
   const segs = rpSegments();
   const i = rpSegIndexAt(t);
   const seg = segs[Math.max(0, i)];

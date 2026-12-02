@@ -2862,6 +2862,16 @@ await step('delete from the open recording', async () => {
   expect(await page.evaluate(() => state.meetings.some(m => m.id === 1)), 'the recording was deleted by a cancel');
 });
 
+// «Показать в тексте» of the player docked under another page goes back to the text of the recording (found in the
+// audit: with the tab of the text open behind, the page stayed)
+await step('show in the text from the docked player', async () => {
+  await page.evaluate(async () => { switchAppView('library'); await openMeeting(1); openRecordTab('transcript'); switchAppView('home'); });
+  await until(() => state.appView === 'home', '«Сегодня» did not open');
+  await page.evaluate(() => rpJumpToText((rpSegments()[1] || rpSegments()[0] || { start: 0 }).start));
+  await until(() => state.appView === 'library' && state.activeWorkspaceTab === 'transcript', 'the text of the recording did not open');
+  await page.evaluate(() => switchAppView('home'));
+});
+
 // Settings, «Автоматическая запись»: a tick of a call program is saved at once (found in the audit: never saved); the
 // programs and the preset of calls are locked while calls are not recorded, Nemotron and the voices while the
 // speakers are not separated. The answers of the server are stubbed: its settings stay as they are
