@@ -1015,7 +1015,42 @@ await step('studio options rail', async () => {
 });
 
 // First-run wizard: a set is chosen and its settings are written; nothing is really downloaded here
+// the calls (Windows only) asked as the computer answers: a step of their own in the wizard. Said here, so the steps
+// are the same on every computer (found in the audit: the scenario failed on Windows)
+const callsStatus = supported => page.route('**/api/calls/status', r => r.fulfill({ status: 200, contentType: 'application/json',
+  body: JSON.stringify({ supported, running: supported, mic_now: [] }) }));
+// what a wizard step routed and left open is undone even when it failed (it stood over the later steps)
+const wizardDone = async () => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.evaluate(() => document.getElementById('first-run-wizard')?.remove()).catch(() => {});
+};
+
+// Windows: the step of the calls is counted in the head from the first step on, not added on the second
+await step('first run wizard counts the calls step', async () => {
+  try {
+    await callsStatus(true);
+    await page.route('**/api/settings', r => (r.request().method() === 'POST' ? r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }) : r.continue()));
+    await page.evaluate(() => openFirstRunWizard(state.system));
+    const stepOf = () => page.evaluate(() => {
+      const m = document.querySelector('#first-run-wizard .frw-step')?.textContent.match(/(\d+)\D+(\d+)/);
+      return m ? [+m[1], +m[2], document.querySelectorAll('#first-run-wizard .frw-dot').length] : null;
+    });
+    await until(() => /\D5\D*$/.test(document.querySelector('#first-run-wizard .frw-step')?.textContent || ''), 'the first step does not count five steps');
+    const s1 = await stepOf();
+    await page.click('#first-run-wizard button[data-pick="ai:none"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    const s3 = await stepOf();
+    expect(JSON.stringify([s1, s3]) === '[[1,5,5],[3,5,5]]', `the steps with the calls: ${JSON.stringify([s1, s3])}`);
+    expect(await page.isVisible('#first-run-wizard input[data-auto="calls"]'), 'the third step is not the one of the calls');
+  } finally {
+    await wizardDone();
+  }
+});
+
 await step('first run wizard', async () => {
+  try {
+  await callsStatus(false);
   const sent = [];
   const stub = r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
   await page.route('**/api/settings', r => {
@@ -1075,6 +1110,9 @@ await step('first run wizard', async () => {
   expect(!('calendar_ics' in first), 'the calendar went with the other settings: a refused address would lose them all');
   const cal = sent.find(x => 'calendar_ics' in x) || {};
   expect(cal.calendar_ics === 'https://example.com/basic.ics' && cal.meet_auto_all === 'true', `the calendar not saved: ${JSON.stringify(sent)}`);
+  } finally {
+    await wizardDone();
+  }
 });
 
 // After an update: ONE window — the settings a new version asks answered in place (amber «Нужен ответ», then
@@ -1210,23 +1248,27 @@ await step('own days off', async () => {
 // The choice without analysis keeps the speech settings (no stub here: the real server must accept the
 // request); there is no cloud choice any more
 await step('first run wizard, no analysis', async () => {
-  for (const url of ['**/api/models/setup', '**/api/onnx-models/**', '**/api/ffmpeg/install', '**/api/ollama/**']) {
-    await page.route(url, r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
-  }
   let status = 0;
   const watch = r => { if (r.url().endsWith('/api/settings') && r.request().method() === 'POST' && !status) status = r.status(); };
-  page.on('response', watch);
-  await page.evaluate(() => openFirstRunWizard(state.system));
-  await sleep(300);
-  expect(!(await page.$('#first-run-wizard button[data-pick="ai:cloud"]')), 'the cloud choice is still offered');
-  await page.click('#first-run-wizard button[data-pick="ai:none"]');
-  await page.click('#first-run-wizard button[data-a="next"]');
-  await page.click('#first-run-wizard button[data-a="next"]');
-  await page.click('#first-run-wizard button[data-a="next"]');
-  await page.click('#first-run-wizard button[data-a="next"]');
-  await sleep(800);
-  page.off('response', watch);
-  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  try {
+    await callsStatus(false);
+    for (const url of ['**/api/models/setup', '**/api/onnx-models/**', '**/api/ffmpeg/install', '**/api/ollama/**']) {
+      await page.route(url, r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    }
+    page.on('response', watch);
+    await page.evaluate(() => openFirstRunWizard(state.system));
+    await sleep(300);
+    expect(!(await page.$('#first-run-wizard button[data-pick="ai:cloud"]')), 'the cloud choice is still offered');
+    await page.click('#first-run-wizard button[data-pick="ai:none"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await sleep(800);
+  } finally {
+    page.off('response', watch);
+    await wizardDone();
+  }
   expect(status === 200, `the settings were refused (HTTP ${status})`);
   const v = await page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
   expect(v.speech_model_ru === 'gigaam-v3', `Russian model not saved: ${v.speech_model_ru}`);

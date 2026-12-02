@@ -1140,12 +1140,19 @@ function openFirstRunWizard(data) {
   };
   // What this computer offers (Windows only: calls, Outlook; the filter may be there already), asked once
   const env = { calls: false, outlook: false, filter: null };
+  // the calls on their own (Outlook can take its time): the head counts their step from the first step on, written in
+  // place on that step so its focus stays (found in the audit: «1 из 4», then «2 из 5» on Windows)
+  fetch('/api/calls/status').then(r => r.json()).catch(() => null).then(calls => {
+    env.calls = !!(calls && calls.supported);
+    if (!document.body.contains(wrap) || !env.calls) return;
+    const head = wrap.querySelector('.frw-dots');
+    if (st.page === 'ai' && head) head.innerHTML = stepHead();
+    else draw();
+  });
   Promise.all([
-    fetch('/api/calls/status').then(r => r.json()).catch(() => null),
     fetch('/api/calendar/upcoming').then(r => r.json()).catch(() => null),
     fetch('/api/voice-filter/status').then(r => (r.ok ? r.json() : null)).catch(() => null),
-  ]).then(([calls, cal, filter]) => {
-    env.calls = !!(calls && calls.supported);
+  ]).then(([cal, filter]) => {
     env.outlook = !!(cal && cal.outlook);
     if (env.outlook && !st.calSource) st.calSource = 'outlook';
     env.filter = filter && (filter.installed || filter.can_download) ? filter : null;
@@ -1175,6 +1182,12 @@ function openFirstRunWizard(data) {
   const autoNames = () => [st.calls && env.calls && t('frwShortCalls'), st.cal && st.calSource.trim() && t('frwShortCal'),
     st.cal && st.calSource.trim() && st.allMeet && t('frwShortAll'), st.teams && env.calls && t('frwShortTeams')].filter(Boolean);
   const SOURCES = [['both', 'sourceBoth'], ['mic', 'sourceMic'], ['system', 'sourceSystem']];
+  // «Шаг 2 из 5» and a dot a step
+  const stepHead = () => {
+    const list = pages(), at = list.indexOf(st.page);
+    return `<span class="frw-step">${escapeHtml(t('frwStepOf').replace('{n}', () => at + 1).replace('{m}', () => list.length))}</span>`
+      + `<span class="frw-dots-row" aria-hidden="true">${list.map((_, i) => `<span class="frw-dot${i === at ? ' is-on' : ''}"></span>`).join('')}</span>`;
+  };
   const draw = () => {
     let title, sub, body, extra = '';
     if (st.page === 'sound') {
@@ -1249,11 +1262,10 @@ function openFirstRunWizard(data) {
         <div class="frw-autos frw-after">${sw('startup', st.startup, t('frwStartup'), t('frwStartupD'))}</div>
         <p class="frw-after frw-note">${escapeHtml(t('frwProgress'))}</p>`;
     }
-    const list = pages(), at = list.indexOf(st.page);
-    const dots = list.map((_, i) => `<span class="frw-dot${i === at ? ' is-on' : ''}"></span>`).join('');
+    const at = pages().indexOf(st.page);
     vxRedraw(wrap);
     wrap.innerHTML = `<div class="frw" id="first-run-dialog">
-      <div class="frw-head"><span class="vx-head-ic" aria-hidden="true">${pultIcon(FRW_IC[st.page] || 'set')}</span><h2 class="frw-title">${escapeHtml(title)}</h2><span class="frw-dots"><span class="frw-step">${escapeHtml(t('frwStepOf').replace('{n}', () => at + 1).replace('{m}', () => list.length))}</span><span class="frw-dots-row" aria-hidden="true">${dots}</span></span></div>
+      <div class="frw-head"><span class="vx-head-ic" aria-hidden="true">${pultIcon(FRW_IC[st.page] || 'set')}</span><h2 class="frw-title">${escapeHtml(title)}</h2><span class="frw-dots">${stepHead()}</span></div>
       <p class="frw-sub">${escapeHtml(sub)}</p>${extra}
       <div class="frw-body">${body}</div>
       <div class="frw-foot">
