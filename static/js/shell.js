@@ -396,10 +396,12 @@ async function shellRecordStart() {
   updateRecordButtonState();  // «Запуск…» at once: the microphone can take seconds to answer
   try {
     state.quickRecStay = true;  // startLiveRecording leaves the view as it is
-    // In the open Studio it records what the Studio shows; from another view, with the chosen preset
+    // In the open Studio it records what the Studio shows; from another view, with the chosen preset. A recording
+    // the program starts by the work mode takes the mode's preset (record_default_preset), not the one the studio
+    // was left with (found in review: the preset of a mode was ignored once the studio had been opened)
     if (state.appView === 'studio' && !state.recByMode) await prepareStudio();
     else {
-      await prepareStudio(state.recPresetId || defaultRecordPresetId());
+      await prepareStudio(state.recByMode ? defaultRecordPresetId() : state.recPresetId || defaultRecordPresetId());
       await wmApplyScreen(!!state.recByMode);  // the work mode's screen: the whole screen, the call's window or none
     }
     await startLiveRecording();

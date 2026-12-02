@@ -2381,14 +2381,14 @@ await step('an automatic start leaves a starting recording alone', async () => {
     window.__ar = { saved: { rec: isRecording, load: hmLoadEvents, st: hmMeetingState, note: autoRecordNotice, prep: prepareStudio,
       scr: wmApplyScreen, live: startLiveRecording, stop: stopAndTranscribeRecording, toast: showToast, quick: quickRecord,
       modal: openRecordModal, events: home.events, started: new Set(home.started), warned: new Set(home.warned),
-      title: document.getElementById('record-title-input').value },
+      title: document.getElementById('record-title-input').value, preset: state.recPresetId },
       on: false, prepared: 0, starts: 0, stops: 0, quick: 0, toasts: [] };
     const ar = window.__ar;
     isRecording = () => ar.on;
     hmLoadEvents = async () => {};
     hmMeetingState = () => 'on';
     autoRecordNotice = () => {};
-    prepareStudio = async () => { ar.prepared++; };
+    prepareStudio = async (id) => { ar.prepared++; ar.preset = id; };
     wmApplyScreen = async () => {};
     openRecordModal = async () => {};
     startLiveRecording = async () => { ar.starts++; if (!_recStarting) ar.on = !ar.fail; };
@@ -2412,15 +2412,17 @@ await step('an automatic start leaves a starting recording alone', async () => {
       return [ar.prepared, ar.stops, ar.quick, !!hmAutoRec, home.started.has('scenario|race'), started];
     });
     expect(race.join() === '0,0,0,false,false,false', `a start ran into the recording starting: ${race}`);
-    // the start did not take (the microphone refused): no «Запись началась», nothing kept for the meeting
+    // the start did not take (the microphone refused): no «Запись началась», nothing kept for the meeting. It was
+    // asked with the work mode's preset, not the one the studio was left with
     const failed = await page.evaluate(async () => {
       const ar = window.__ar;
       ar.fail = true; ar.toasts = [];
+      state.recPresetId = defaultRecordPresetId() === 'note' ? 'system' : 'note';
       await hmStartAuto(home.events[0], 'teams');
       ar.fail = false;
-      return [ar.starts, ar.toasts.length, !!hmAutoRec];
+      return [ar.starts, ar.toasts.length, !!hmAutoRec, ar.preset === defaultRecordPresetId()];
     });
-    expect(failed.join() === '1,0,false', `a start that did not take was reported or kept: ${failed}`);
+    expect(failed.join() === '1,0,false,true', `a start that did not take was reported or kept, or not with the mode's preset: ${failed}`);
     // «Записать» on an online meeting: kept online; a recording stopped by hand a moment ago does not hold it
     const now = await page.evaluate(async () => {
       const ar = window.__ar;
@@ -2447,6 +2449,7 @@ await step('an automatic start leaves a starting recording alone', async () => {
       Object.assign(meetingFollow, { base: '', cand: '', goneSince: 0, busy: false, since: 0, off: false });
       state.callRecording = null;
       document.getElementById('record-title-input').value = s.title;
+      state.recPresetId = s.preset;
     });
   }
 });
