@@ -166,8 +166,18 @@ def meeting_window() -> str:
         from app import meeting_watch
 
         meeting = meeting_watch.current().get("title") or ""  # a chat window titled like a meeting is no call
-        teams = [w for w in meeting_watch.teams_windows() if meeting and meeting_watch.meeting_title([w[1]]) == meeting]
+        # a minimized window has no picture for gdigrab (FFmpeg ends at once): as for Zoom, it is not the call's
+        # window, the whole screen is recorded (found in review)
+        teams = [w for w in meeting_watch.teams_windows()
+                 if meeting and meeting_watch.meeting_title([w[1]]) == meeting and not _minimized(w[0])]
         zoom = [w["title"] for w in list_windows() if "zoom" in w["title"].lower() and not w.get("minimized")]
         return meeting_window_title(teams, zoom)
     except Exception:
         return ""
+
+
+def _minimized(hwnd: int) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    return bool(ctypes.windll.user32.IsIconic(wintypes.HWND(hwnd)))

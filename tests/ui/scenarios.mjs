@@ -2454,6 +2454,44 @@ await step('an automatic start leaves a starting recording alone', async () => {
   }
 });
 
+// The screen of a recording (G-23 of the review): the list of windows is filled by its last read only (an older read
+// answered later put another window in place of the meeting's), and a screen that does not start leaves the sound
+// recording with a word to the user instead of ending the whole recording
+await step('the screen of a recording: the last list of windows, the sound without a screen', async () => {
+  let n = 0;
+  await page.route('**/api/record/screen/windows', async r => {
+    const first = ++n === 1;
+    if (first) await sleep(600);  // the older read answers last
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ supported: true,
+      windows: first ? [{ title: 'Блокнот' }] : [{ title: 'Блокнот' }, { title: 'Планёрка | Microsoft Teams' }] }) });
+  });
+  try {
+    const picked = await page.evaluate(async () => {
+      const older = loadScreenWindows();
+      await loadScreenWindows();
+      document.getElementById('record-window-select').value = 'Планёрка | Microsoft Teams';
+      await older;
+      return document.getElementById('record-window-select').value;
+    });
+    expect(picked === 'Планёрка | Microsoft Teams', `an older list of windows replaced the meeting's window: «${picked}»`);
+    const sound = await page.evaluate(async () => {
+      const saved = { cap: startAppScreenCapture, warn: showWarning };
+      const said = [];
+      startAppScreenCapture = async () => { throw new Error('Не удалось начать запись экрана: Could not find window'); };
+      showWarning = text => said.push(String(text));
+      let threw = false;
+      try { await startAppScreenOrSound('Планёрка | Microsoft Teams'); } catch (e) { threw = true; } finally {
+        startAppScreenCapture = saved.cap; showWarning = saved.warn;
+      }
+      return [threw, _recScreenId, said.join(' / ')];
+    });
+    expect(!sound[0] && !sound[1] && /только звук|only the sound/.test(sound[2]), `a screen that did not start ended the recording: ${sound}`);
+  } finally {
+    await page.unroute('**/api/record/screen/windows');
+    await page.evaluate(() => loadScreenWindows());
+  }
+});
+
 // A studio choice still on its way to the server is not undone by the settings read meanwhile (found in review:
 // fillSystemInfo replaced the settings with the server's, the old «Качество» came back)
 await step('a choice in flight survives a settings read', async () => {
