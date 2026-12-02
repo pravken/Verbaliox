@@ -4174,7 +4174,7 @@ await step('export menu', async () => {
 await step('work modes: switch, editor, strip', async () => {
   const strip = () => page.evaluate(() => document.getElementById('td-mode').textContent);
   await page.evaluate(() => { document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(m => m.classList.add('hidden')); dbSave({ span: 'day' }); switchAppView('home'); });
-  await until(() => document.querySelectorAll('#td-modes [role="radio"]').length === 4 && !document.getElementById('td-mode').classList.contains('hidden'),
+  await until(() => document.querySelectorAll('#td-modes [role="radio"]').length >= 4 && !document.getElementById('td-mode').classList.contains('hidden'),
     'the mode switch or its strip is not drawn');
   const box = await page.evaluate(() => {
     const r = el => el.getBoundingClientRect();
@@ -4187,6 +4187,7 @@ await step('work modes: switch, editor, strip', async () => {
   });
   expect(box.seg === box.spans && box.tops.length === 1 && box.heights.length === 1 && Math.abs(box.mid - box.gearMid) <= 1 && box.shown === 1 && box.titled,
     `the mode switch is not aligned: ${JSON.stringify(box)}`);
+  const first = await page.evaluate(() => document.querySelector('#td-modes [aria-checked="true"]').dataset.mode);
   // a click turns a mode on: its settings written, the strip says what it does
   await page.click('#td-modes [data-mode="sum"]');
   await until(() => document.querySelector('#td-modes [data-mode="sum"]').getAttribute('aria-checked') === 'true'
@@ -4226,13 +4227,13 @@ await step('work modes: switch, editor, strip', async () => {
   await until(() => (document.getElementById('set-analysis-after-meetings').closest('.sx-row').querySelector('.wm-gov') || {}).textContent?.includes(t('wmName_rec')),
     'the governed row of Settings does not say so');
   await page.evaluate(() => closeModal('settings'));
-  // back as it was: «Без записи», the mode's fields as they came
-  await page.evaluate(async () => {
+  // back as it was: the mode in force at the start, the mode's fields as they came
+  await page.evaluate(async (first) => {
     await fetch('/api/work-modes/rec', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fields: { transcribe: 'background', note: false, screen: 'none', parts: { stats: true } } }) });
-    await wmPick('off');
+    await wmPick(first);
     switchAppView('home');
-  });
+  }, first);
   await until(() => state.system.settings.meet_auto_all === 'false' && state.system.settings.obsidian_stats === 'true', 'the settings did not come back');
 });
 

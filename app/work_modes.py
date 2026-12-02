@@ -48,7 +48,7 @@ BUILTIN_NAMES = {"off": ("Без записи", "No recording"), "rec": ("Тол
 # user's own (taken from the settings when the modes are made)
 BUILTINS: List[Dict[str, Any]] = [
     {"id": "off", "icon": "off", "record": "none", "screen": "none", "captions": False, "translate": "", "quiet": True,
-     "transcribe": "background", "summary": "protocol", "note": False},
+     "transcribe": "manual", "summary": "", "note": False},  # as the user's mockup: nothing works by itself
     {"id": "rec", "icon": "rec", "record": "calendar", "screen": "none", "captions": False, "translate": "", "quiet": True,
      "transcribe": "background", "summary": "", "note": False},
     {"id": "sum", "icon": "sum", "record": "calendar_calls", "screen": "none", "captions": False, "translate": "",

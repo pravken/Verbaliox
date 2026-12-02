@@ -50,10 +50,13 @@ class WorkModesTest(unittest.TestCase):
         work_modes.ensure()
         s = get_all_settings()
         modes = work_modes.load(s)
-        self.assertEqual([m["id"] for m in modes], ["off", "rec", "sum", "sub"])
+        self.assertEqual([m["id"] for m in modes], ["off", "rec", "sum", "sub", "mine"])
         self.assertEqual([work_modes.display_name(m, "ru") for m in modes],
-                         ["Без записи", "Только запись", "Запись и итоги", "Субтитры и перевод"])
-        self.assertEqual(s["work_mode"], "off")  # a new install records nothing by itself: «Без записи»
+                         ["Без записи", "Только запись", "Запись и итоги", "Субтитры и перевод", "Мои настройки"])
+        # a new install: «Без записи» leaves the transcription to the user (as the mockup), a new install's settings
+        # transcribe in the background, so they become «Мои настройки» and nothing changes by itself
+        self.assertEqual(s["work_mode"], "mine")
+        self.assertEqual(work_modes.apply(work_modes.by_id(modes, "mine")), {})
         self.assertTrue(all(m["screen"] == "none" for m in modes))  # «Без экрана» in every built-in mode
         for k, v in FRESH.items():
             self.assertEqual(s[k], v, k)
@@ -241,7 +244,8 @@ class WorkModesTest(unittest.TestCase):
         work_modes.pick("rec")
         items = work_modes.tray_items("ru")
         self.assertEqual(items, [("Без записи", "mode:off", 0), ("Только запись", "mode:rec", 0x8),
-                                 ("Запись и итоги", "mode:sum", 0), ("Субтитры и перевод", "mode:sub", 0)])
+                                 ("Запись и итоги", "mode:sum", 0), ("Субтитры и перевод", "mode:sub", 0),
+                                 ("Мои настройки", "mode:mine", 0)])
         tc = run.TrayController.__new__(run.TrayController)
         tc._status = {"state": "idle", "text": "", "recording": False}
         tc._mf_default, tc._mf_grayed = 0x1000, 0x1
@@ -295,7 +299,7 @@ class ApiTest(unittest.TestCase):
         c.get(f"/?token={main.SESSION_TOKEN}")
         with mock.patch.object(work_modes, "_calendar_meetings", return_value=[]):
             st = c.get("/api/work-modes").json()
-            self.assertEqual([m["id"] for m in st["modes"]], ["off", "rec", "sum", "sub"])
+            self.assertEqual([m["id"] for m in st["modes"]], ["off", "rec", "sum", "sub", "mine"])
             st = c.post("/api/work-modes/select", json={"id": "sum"}).json()
             self.assertEqual((st["effective"]["id"], st["governed"]["meet_auto_all"]), ("sum", "true"))
             self.assertEqual(c.post("/api/work-modes/select", json={"id": "nope"}).status_code, 404)
