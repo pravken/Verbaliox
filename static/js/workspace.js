@@ -1316,7 +1316,7 @@ async function startDub() {
         body: JSON.stringify({ ...pending, lang: document.getElementById('dub-lang').value }),
       });
       const d = await r.json().catch(() => ({}));
-      showToast(r.ok && d.status === 'queued' ? t('exportQueued').replace('{what}', () => t('exportWaiting_dub')).replace('{dir}', () => d.folder || '') : t('dubQueued'));
+      if (r.ok && d.status === 'queued') exportQueuedToast('dub', d.folder); else showToast(t('dubQueued'));
     } catch (e) {
       showToast(t('dubQueued'));
     }

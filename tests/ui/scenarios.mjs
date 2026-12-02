@@ -4322,6 +4322,22 @@ await step('the player lets go of a file before it is deleted', async () => {
   }
 });
 
+// An export saved by itself after its job: its notice changes the folder it goes to (there is no setting for it, and a
+// document saved by the page's «Сохранить как» does not tell the program its folder: found by an outside review)
+await step('the folder of an export waiting for its job', async () => {
+  const pick = r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, folder: 'D:\\Отчёты' }) });
+  await page.route(/\/api\/export-dir\/pick$/, pick);
+  try {
+    await page.evaluate(() => { document.querySelectorAll('#toast > *').forEach(x => x.remove()); exportQueuedToast('translate', 'C:\\Документы'); });
+    await until(() => [...document.querySelectorAll('#toast .toast-text')].some(x => x.textContent.includes('C:\\Документы')), 'no notice of the export');
+    await page.click('#toast .toast-action');
+    await until(() => [...document.querySelectorAll('#toast .toast-text')].some(x => x.textContent.includes('D:\\Отчёты')), 'the folder chosen is not told');
+  } finally {
+    await page.unroute(/\/api\/export-dir\/pick$/, pick);
+    await page.evaluate(() => document.querySelectorAll('#toast > *').forEach(x => x.remove()));
+  }
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));

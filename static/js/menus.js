@@ -275,8 +275,7 @@ async function runExport(item) {
     return;
   }
   if (data.status === 'queued') {
-    const what = t(`exportWaiting_${data.waiting_for}`) || '';
-    showToast(t('exportQueued').replace('{what}', () => what).replace('{dir}', () => data.folder || ''), { label: t('showInFolder'), onClick: () => revealPath(data.folder) });
+    exportQueuedToast(data.waiting_for, data.folder);
     await loadMeetingsList();
     return;
   }
@@ -285,6 +284,21 @@ async function runExport(item) {
   else if (item.kind === 'video_soft' || item.kind === 'video_burn') await requestVideoSubtitles(item.lang || '', item.variant || 'translated', item.kind === 'video_soft' ? 'soft' : 'burn', true);
   else if (item.kind === 'dub_media') await saveDubFile(item.lang, 'media');
   else if (item.kind === 'dub_srt') await saveDubFile(item.lang, 'srt');
+}
+
+// An export saved by itself once its job is done: where it goes, and «Изменить папку» (a document saved by the
+// page's own «Сохранить как» does not tell the program its folder, and there is no setting for it: an outside review)
+function exportQueuedToast(waitingFor, folder) {
+  const what = t(`exportWaiting_${waitingFor}`) || '';
+  showToast(t('exportQueued').replace('{what}', () => what).replace('{dir}', () => folder || ''),
+    { label: t('exportChangeFolder'), onClick: pickQueuedExportDir });
+}
+
+async function pickQueuedExportDir() {
+  const res = await fetch('/api/export-dir/pick', { method: 'POST' }).catch(() => null);
+  const data = res ? await readJson(res) : {};
+  if (!res || !res.ok) { showError(serverText(data.detail)); return; }
+  if (data.ok) showToast(t('exportFolderChanged').replace('{dir}', () => data.folder || ''), { label: t('showInFolder'), onClick: () => revealPath(data.folder) });
 }
 
 async function exportToObsidian(id) {
