@@ -15,6 +15,8 @@ async function loadSpeakersContext(force) {
   if (!m) return null;
   if (!force && spCtx.id === m.id && spCtx.data) return spCtx.data;
   if (!force && spCtx.id === m.id && spCtx.loading) return spCtx.loading;
+  // another recording: what was read for the previous one is not this one's (its names were saved into this one)
+  if (spCtx.id !== m.id) spCtx.data = null;
   spCtx.id = m.id;
   spCtx.busy = spTranscribing(m);
   const ver = spAttQ.ver;
@@ -24,7 +26,7 @@ async function loadSpeakersContext(force) {
   if (spCtx.id === m.id) {
     let d = data || { calendar: [], mentions: [], names: [], attendees: [], matching: null };
     // the list of names changed while this was read (a save on its way or done since): the list typed stays
-    if ((spAttQ.busy || spAttQ.next || spAttQ.ver !== ver) && spCtx.data && spCtx.data.attendees) {
+    if ((spAttQ.busy || spAttQ.next.has(m.id) || spAttQ.ver !== ver) && spCtx.data && spCtx.data.attendees) {
       d = { ...d, attendees: spCtx.data.attendees, attendees_saved: true };
     }
     spCtx.data = d;
@@ -130,44 +132,57 @@ function spAttKey(ev) {
   if (ev.key === 'Enter') { ev.preventDefault(); spAttAdd(); }
 }
 
-function spAttAdd() {
+// The list of the open recording as the server has it (and the changes since): read first when it is not yet
+// (a name typed at once after the recording was opened is added to its own list, not to the previous one's)
+async function spAttCurrent(m) {
+  if (!(spCtx.id === m.id && spCtx.data)) await loadSpeakersContext();
+  return state.activeMeeting === m && spCtx.id === m.id && spCtx.data ? [...spAttendees(spCtx.data)] : null;
+}
+
+async function spAttAdd() {
   const input = document.getElementById('sp-att-input');
-  if (!input) return;
+  const m = state.activeMeeting;
+  if (!input || !m) return;
   // a few at once: «Анна, Борис» pasted from a letter
   const typed = String(input.value || '').split(/[,;\n]/).map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean);
   input.value = '';
   input.focus();
   if (!typed.length) return;
-  const names = [...spAttendees(spCtx.data)];
+  const names = await spAttCurrent(m);
+  if (!names) return;
   for (const n of typed) if (!names.some(x => x.toLowerCase() === n.toLowerCase())) names.push(n);
-  spAttSave(names);
+  spAttSave(names, m);
 }
 
-function spAttRemove(i) {
-  const names = [...spAttendees(spCtx.data)];
+async function spAttRemove(i) {
+  const m = state.activeMeeting;
+  if (!m) return;
+  const names = await spAttCurrent(m);
+  if (!names) return;
   names.splice(i, 1);
-  spAttSave(names);
+  spAttSave(names, m);
 }
 
 // The saves go one after another and only the latest list is sent (found by a scenario: two names added quickly, the
-// answer to the first came after the second and put the list back to one name; the server could keep the older one too)
-const spAttQ = { busy: false, next: null, ver: 0 };
-async function spAttSave(names) {
-  const m = state.activeMeeting;
+// answer to the first came after the second and put the list back to one name; the server could keep the older one too).
+// next: the latest list waiting per recording (a change of one recording does not take the place of another's)
+const spAttQ = { busy: false, next: new Map(), ver: 0 };
+async function spAttSave(names, m = state.activeMeeting) {
   if (!m) return;
   if (spCtx.id === m.id && spCtx.data) {  // shown at once; the server's list (cleaned) comes after
     spCtx.data = { ...spCtx.data, attendees: names, attendees_saved: true };
-    spRenderAttendees(m, spCtx.data);
+    if (state.activeMeeting === m) spRenderAttendees(m, spCtx.data);
   }
   spAttQ.ver++;
-  spAttQ.next = { id: m.id, names };
+  spAttQ.next.delete(m.id);  // the latest list goes last
+  spAttQ.next.set(m.id, names);
   if (spAttQ.busy) return;
   spAttQ.busy = true;
   try {
-    while (spAttQ.next) {
-      const job = spAttQ.next;
-      spAttQ.next = null;
-      await spAttSend(job.id, job.names);
+    while (spAttQ.next.size) {
+      const [id, list] = spAttQ.next.entries().next().value;
+      spAttQ.next.delete(id);
+      await spAttSend(id, list);
     }
   } finally { spAttQ.busy = false; }
 }
@@ -177,14 +192,28 @@ async function spAttSend(id, names) {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names }),
   }).catch(() => null);
   const data = res ? await readJson(res) : {};
-  if (!res || !res.ok) { showError(serverText(data.detail) || t('tkSaveFailed')); return; }
-  if (spAttQ.next && spAttQ.next.id === id) return;  // a newer list is on its way: this answer is not shown
+  if (!res || !res.ok) {
+    showError(serverText(data.detail) || t('tkSaveFailed'));
+    // the names shown at once were not saved: the list the server keeps instead (unless a newer one is on its way)
+    if (!spAttQ.next.has(id)) spAttReload(id);
+    return;
+  }
+  if (spAttQ.next.has(id)) return;  // a newer list is on its way: this answer is not shown
   const m = state.activeMeeting;
   if (m && m.id === id) {
     spCtx.id = m.id;
     spCtx.data = data;
     spRenderAttendees(state.activeMeeting, data);
   }
+}
+
+async function spAttReload(id) {
+  const ver = spAttQ.ver;
+  const data = await fetch(`/api/meetings/${id}/people`).then(r => r.ok ? r.json() : null).catch(() => null);
+  const m = state.activeMeeting;
+  if (!data || !m || m.id !== id || spCtx.id !== id || spAttQ.ver !== ver || spAttQ.next.has(id)) return;
+  spCtx.data = data;
+  spRenderAttendees(m, data);
 }
 
 // A rename tried while the recording is recognized (the server refuses it): the list of names instead

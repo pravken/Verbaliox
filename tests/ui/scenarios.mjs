@@ -4244,6 +4244,54 @@ await step('names listed while recognized, voices matched after', async () => {
   }
 });
 
+// A name typed at once after another recording was opened (its list still on its way) goes to that recording's own list:
+// the previous recording's names were taken as its list and saved into it (found by an outside review)
+await step('names typed after a switch of recordings stay with their recording', async () => {
+  const put = (mid, names) => page.evaluate(([i, list]) => fetch(`/api/meetings/${i}/attendees`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names: list }) }).then(r => r.json()), [mid, names]);
+  await put(1, ['Вера Лосева']);
+  await put(2, ['Дана Ким']);
+  const real = {};
+  for (const mid of [1, 2]) real[mid] = await page.evaluate(i => fetch(`/api/meetings/${i}`).then(r => r.json()), mid);
+  const handler = r => {
+    const mid = Number(r.request().url().match(/\/api\/meetings\/(\d+)$/)[1]);
+    return r.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ ...real[mid], status: 'transcribing', progress: 40, transcribing: true }) });
+  };
+  const url = /\/api\/meetings\/[12]$/;
+  // the second recording's list comes late
+  const slow = async r => { await new Promise(res => setTimeout(res, 1500)); return r.continue(); };
+  const slowUrl = /\/api\/meetings\/2\/people$/;
+  const sent = [];
+  const watch = req => { if (req.method() === 'PUT' && /\/api\/meetings\/\d+\/attendees$/.test(req.url())) sent.push([req.url().match(/meetings\/(\d+)/)[1], req.postDataJSON().names]); };
+  await page.route(url, handler);
+  try {
+    await page.evaluate(async () => { switchAppView('library'); await selectMeeting(1); openRecordTab('speakers'); });
+    await until(() => [...document.querySelectorAll('#sp-att-chips .sp-att-chip')].some(c => c.textContent.includes('Вера Лосева')),
+      'the first recording does not show its list', 8000);
+    await page.route(slowUrl, slow);
+    page.on('request', watch);
+    await page.evaluate(async () => { await selectMeeting(2); openRecordTab('speakers'); });
+    await until(() => state.activeMeeting && state.activeMeeting.id === 2 && document.getElementById('sp-att-input'), 'the second recording did not open');
+    await page.fill('#sp-att-input', 'Ник Ветров');
+    await page.press('#sp-att-input', 'Enter');
+    await until(() => [...document.querySelectorAll('#sp-att-chips .sp-att-chip')].some(c => c.textContent.includes('Ник Ветров')),
+      'the name typed did not appear', 6000);
+    await until(() => fetch('/api/meetings/2/people').then(r => r.json()).then(d => d.attendees.includes('Ник Ветров')), 'the name was not saved', 6000);
+    const second = await page.evaluate(() => fetch('/api/meetings/2/people').then(r => r.json()).then(d => d.attendees));
+    expect(JSON.stringify(second) === JSON.stringify(['Дана Ким', 'Ник Ветров']), `the second recording's list: ${JSON.stringify(second)}`);
+    expect(sent.every(([mid, names]) => mid === '2' && !names.includes('Вера Лосева')), `the lists sent: ${JSON.stringify(sent)}`);
+  } finally {
+    page.off('request', watch);
+    await page.unroute(slowUrl, slow).catch(() => {});
+    await page.unroute(url, handler);
+    await put(1, []);
+    await put(2, []);
+    await page.evaluate(() => { document.querySelectorAll('#toast > *').forEach(x => x.remove()); return selectMeeting(1, false); }).catch(() => {});
+    await page.evaluate(() => openRecordTab('transcript')).catch(() => {});
+  }
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));
