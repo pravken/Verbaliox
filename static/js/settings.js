@@ -1783,7 +1783,8 @@ function renderNemotron(st) {
   const label = document.getElementById('nemotron-status');
   if (!label) return;
   document.getElementById('set-nemotron').checked = !!st.chosen;
-  document.getElementById('set-nemotron').disabled = !st.library && !st.chosen;  // nothing to run it with
+  document.getElementById('set-nemotron').dataset.noRun = !st.library && !st.chosen ? '1' : '';  // nothing to run it with
+  syncVoiceProfilesToggle();  // and locked while the speakers are not separated
   label.className = 'text-[11.5px] ' + (st.error ? 'text-apple-amber' : st.installed && st.chosen ? 'text-apple-green' : 'text-apple-secondary');
   label.textContent = st.installing ? t('nemotronInstalling')
     : st.error ? serverText(st.error)
@@ -1927,9 +1928,10 @@ async function refreshCallMicNow() {
 
 setInterval(refreshCallMicNow, 3000);
 
+// the programs and the preset of calls matter only while calls are recorded: dimmed and locked, as the other sx-dep rows
 function renderCallSettings() {
-  const off = !document.getElementById('set-call-record').checked;
-  for (const id of ['call-record-options', 'call-preset-row']) document.getElementById(id)?.classList.toggle('opacity-50', off);
+  syncDepRows('set-call-record', ['call-record-options', 'call-preset-row']);
+  document.getElementById('call-record-options')?.classList.toggle('opacity-50', !document.getElementById('set-call-record').checked);
 }
 
 function callSettingsPayload() {
@@ -2780,6 +2782,7 @@ function syncSettingsFormFromState() {
   if (model && s.whisper_model && (!model.options || [...model.options].some(o => o.value === s.whisper_model))) model.value = s.whisper_model;
   const check = (id, on) => { const el = document.getElementById(id); if (el) el.checked = on; };
   check('set-diarization', s.diarization_enabled !== 'false');
+  syncVoiceProfilesToggle();
   check('set-vad', s.vad_filter !== 'false');
   const sound = (key) => (s[key] ? s[key] !== 'false' : s.audio_enhance !== 'false');
   check('set-proc-denoise', sound('proc_denoise'));
@@ -3285,12 +3288,12 @@ function trChoiceValue(id, key) {
   return v.startsWith(CAP_DL) ? (((state.system && state.system.settings) || {})[key] || '') : v;
 }
 
-// The controls of the payload of saveAllSettings: their ids start with "set-" (and the list of call apps)
-const SETTINGS_AUTOSAVE_EXTRA = new Set(['call-apps']);
+// The controls of the payload of saveAllSettings: their ids start with "set-", and the boxes of the call apps
+// (no id: found in the audit, a tick there was never saved)
 document.addEventListener('change', (e) => {
   const el = e.target;
-  if (!el?.id || !el.closest?.('#modal-settings')) return;
-  if (!el.id.startsWith('set-') && !SETTINGS_AUTOSAVE_EXTRA.has(el.id)) return;
+  if (!el?.closest?.('#modal-settings')) return;
+  if (!el.id?.startsWith('set-') && !el.matches?.('#call-apps input[data-call-app]')) return;
   if (el.id === 'set-workday-start' || el.id === 'set-workday-end') syncWorkdayHint();
   scheduleSettingsSave();
 });

@@ -981,9 +981,13 @@ function openModal(name, tab) {
     nextFrame(() => drawIdleSoundCloudBars('settings-waveform-canvas'));
   }
 }
-// Voice profiles only work with speaker separation: dimmed while it is off
+// Voice profiles and Nemotron only work with speaker separation: dimmed and locked while it is off (found in
+// the audit: the switch of Nemotron stayed open); Nemotron is locked as well with nothing to run it (renderNemotron)
 function syncVoiceProfilesToggle() {
   const on = document.getElementById('set-diarization')?.checked !== false;
+  const nemo = document.getElementById('set-nemotron');
+  if (nemo) nemo.disabled = !on || nemo.dataset.noRun === '1';
+  document.getElementById('nemotron-box')?.classList.toggle('is-off', !on);
   const box = document.getElementById('voice-profiles-box');
   if (!box) return;
   box.style.opacity = on ? '' : '0.45';

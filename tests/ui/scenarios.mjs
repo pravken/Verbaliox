@@ -2852,6 +2852,42 @@ await step('delete from the open recording', async () => {
   expect(await page.evaluate(() => state.meetings.some(m => m.id === 1)), 'the recording was deleted by a cancel');
 });
 
+// Settings, «Автоматическая запись»: a tick of a call program is saved at once (found in the audit: never saved); the
+// programs and the preset of calls are locked while calls are not recorded, Nemotron and the voices while the
+// speakers are not separated. The answers of the server are stubbed: its settings stay as they are
+await step('call programs saved, dependent rows locked', async () => {
+  const sent = [];
+  try {
+    await page.route('**/api/calls/status', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ supported: true, running: true, mic_now: [] }) }));
+    await page.route('**/api/settings', r => {
+      if (r.request().method() !== 'POST') return r.continue();
+      sent.push(r.request().postDataJSON().settings);
+      return r.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+    await page.evaluate(() => openModal('settings'));
+    await page.evaluate(() => fillCallSettings({ ...state.system.settings, call_auto_record: 'true', call_apps: 'zoom' }));
+    await until(() => document.querySelectorAll('#call-apps input[data-call-app]').length > 0, 'no call programs in the settings');
+    await page.evaluate(() => document.querySelector('#call-apps input[data-call-app="discord"]').click());
+    for (let i = 0; i < 30 && !sent.some(x => 'call_apps' in x); i++) await sleep(100);
+    const apps = (sent.find(x => 'call_apps' in x) || {}).call_apps;
+    expect(apps === 'zoom,discord', `the tick of a call program was not saved: ${JSON.stringify(sent)}`);
+    const locked = () => page.evaluate(() => [document.querySelector('#call-apps input').disabled, document.getElementById('set-call-preset').disabled,
+      document.getElementById('set-voice-profiles').disabled, document.getElementById('nemotron-box').classList.contains('is-off')]);
+    const on = await locked();
+    await page.evaluate(() => ['set-call-record', 'set-diarization'].forEach(id => document.getElementById(id).click()));
+    const off = await locked();
+    await page.evaluate(() => ['set-call-record', 'set-diarization'].forEach(id => document.getElementById(id).click()));
+    const back = await locked();
+    expect(JSON.stringify([on, off, back]) === JSON.stringify([[false, false, false, false], [true, true, true, true], [false, false, false, false]]),
+      `the rows under a switch turned off: ${JSON.stringify([on, off, back])}`);
+    await page.evaluate(() => document.querySelector('#call-apps input[data-call-app="discord"]').click());
+    await sleep(700);
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.evaluate(() => closeModal('settings')).catch(() => {});
+  }
+});
+
 // «Сегодня» counts the time in meetings so far (asked by the user): the calendar's meetings and the day's recordings,
 // overlaps once, only the time gone by
 await step('today counts the time in meetings', async () => {
