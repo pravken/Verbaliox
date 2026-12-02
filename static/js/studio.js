@@ -560,7 +560,9 @@ state.callRecording = null;
 
 async function handleCallEvent(ev) {
   if (ev.state === 'started') {
-    if (isRecording()) return;  // already recording by hand: that recording is left alone
+    // already recording, or a recording starting (by hand, by the calendar): that recording is left alone (found in
+    // review: the call's start ran into the calendar's, which applied the call's preset half way through it)
+    if (isRecording() || _recStarting || _quickRecBusy) return;
     const s = (state.system && state.system.settings) || {};
     state.callRecording = ev.app;
     showToast(t('callRecordStarted').replace('{app}', () => ev.name || ev.app));
@@ -640,6 +642,8 @@ async function meetingFollowTick() {
         autoRecordNotice(false, 'meeting', mf.base);
         state.recCallApp = state.callRecording || state.recCallApp;
         state.callRecording = null;
+        // ended with its meeting, not by the user; Teams may still hold the microphone: not started again by the call
+        if (typeof hmAutoRecEnded === 'function') hmAutoRecEnded(true);
         await stopAndTranscribeRecording();
       } finally {
         Object.assign(mf, { base: '', cand: '', goneSince: 0, busy: false, since: 0, off: false });
@@ -672,6 +676,8 @@ async function meetingSwitchTo(title) {
   const byCall = state.callRecording;
   try {
     showToast(t('meetingSwitched').replace('{name}', () => title));
+    // the calendar's meeting of the first recording is done: its end in the calendar must not stop the next one
+    if (typeof hmAutoRecEnded === 'function') hmAutoRecEnded(true);
     await stopAndTranscribeRecording();
     for (let i = 0; i < 240 && isRecording(); i++) await new Promise(r => setTimeout(r, 250));
     if (isRecording()) return;

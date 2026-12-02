@@ -374,18 +374,27 @@ let _quickRecHideTimer = null;
 
 let _quickRecBusy = false;  // starting or saving: a second press waits for it
 
+// The red button and «Стоп» of the top bar: one press starts or stops
 async function shellQuickRecord() {
   if (_quickRecBusy) return;
+  if (isRecording()) await shellRecordStop();
+  else await shellRecordStart();
+}
+
+// A recording going on, starting (by any way: a call, the studio, the calendar) or saving
+function recordingBusy() {
+  return isRecording() || _recStarting || _quickRecBusy;
+}
+
+// The calendar and the strip start and stop their recordings by these two, never by the toggle: a start pressed by
+// the program while a call's recording was still starting stopped that recording (found in review). A start does
+// nothing while another recording is going on or starting; it returns whether a recording goes on after it
+async function shellRecordStart() {
+  if (recordingBusy()) return false;
   _quickRecBusy = true;
   hideQuickRecDone();
   updateRecordButtonState();  // «Запуск…» at once: the microphone can take seconds to answer
   try {
-    if (isRecording()) {
-      const clock = document.getElementById('studio-timer').textContent;
-      const first = await stopAndTranscribeRecording({ quiet: true });
-      if (first !== undefined) showQuickRecDone(first, clock);
-      return;
-    }
     state.quickRecStay = true;  // startLiveRecording leaves the view as it is
     // In the open Studio it records what the Studio shows; from another view, with the chosen preset
     if (state.appView === 'studio' && !state.recByMode) await prepareStudio();
@@ -396,6 +405,23 @@ async function shellQuickRecord() {
     await startLiveRecording();
   } finally {
     state.quickRecStay = false;
+    _quickRecBusy = false;
+    updateRecordButtonState();
+  }
+  return isRecording();
+}
+
+// Stops the recording going on (nothing while none is, or while another press is starting or saving one)
+async function shellRecordStop() {
+  if (_quickRecBusy || !isRecording()) return;
+  _quickRecBusy = true;
+  hideQuickRecDone();
+  updateRecordButtonState();
+  try {
+    const clock = document.getElementById('studio-timer').textContent;
+    const first = await stopAndTranscribeRecording({ quiet: true });
+    if (first !== undefined) showQuickRecDone(first, clock);
+  } finally {
     _quickRecBusy = false;
     updateRecordButtonState();
   }
