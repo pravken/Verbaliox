@@ -155,6 +155,52 @@ class ImportPathsTest(unittest.TestCase):
         self.assertEqual((row["recorded_at"], row["recorded_from"]), ("2023-12-31 23:00:00", "meta"))
 
 
+class _WinDatetime(datetime):
+    """datetime as on Windows, whose C library knows local time only from 1970 to 3000: outside them
+    astimezone() of a naive time and fromtimestamp() raise OSError [Errno 22] (found by an outside review)."""
+
+    def astimezone(self, tz=None):
+        if self.tzinfo is None and not 1970 < self.year < 3001:
+            raise OSError(22, "Invalid argument")
+        return super().astimezone(tz)
+
+    def timestamp(self):
+        if self.tzinfo is None and not 1970 < self.year < 3001:
+            raise OSError(22, "Invalid argument")
+        return super().timestamp()
+
+    @classmethod
+    def fromtimestamp(cls, t, tz=None):
+        if not 0 <= t <= 32536799999:
+            raise OSError(22, "Invalid argument")
+        return super().fromtimestamp(t, tz)
+
+
+class WindowsClockTest(unittest.TestCase):
+    """Dates a file can carry that Windows cannot put in local time: no date, not an error of the import."""
+
+    def setUp(self):
+        patcher = mock.patch.object(media_date, "datetime", _WinDatetime)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_placeholder_and_far_dates_are_no_date(self):
+        for tag in ("date", "date_recorded", "creation_date", "com.apple.quicktime.creationdate"):
+            for v in ("1970-01-01", "1904-01-01", "9999-12-31", "1970-01-01T00:00:00", "1950-06-01 10:00:00", "3500-01-01T00:00:00"):
+                self.assertEqual(media_date.creation_time(_fmt(**{tag: v})), "", f"{tag}={v}")
+
+    def test_a_good_date_after_a_bad_one_is_still_taken(self):
+        info = {"format": {"tags": {"date": "1970-01-01"}}, "streams": [{"tags": {"date": "2024-05-06"}}]}
+        self.assertEqual(media_date.creation_time(info), "2024-05-06 12:00:00")
+
+    def test_probe_of_such_a_file_is_read_with_no_date(self):
+        done = subprocess.CompletedProcess([], 0, stdout='{"format": {"tags": {"date": "1904-01-01"}}}', stderr="")
+        with mock.patch("app.ffmpeg_manager.find_tool", return_value="ffprobe"), \
+                mock.patch.object(media_date.subprocess, "run", return_value=done):
+            self.assertEqual(media_date.probe(Path("x.m4a")), "")
+            self.assertEqual(media_date.recorded_time(Path("x.m4a"), "2025-02-02 09:00:00"), ("2025-02-02 09:00:00", "file"))
+
+
 @unittest.skipIf(main is None, "app dependencies not installed")
 class BackfillTest(unittest.TestCase):
     def setUp(self):
@@ -209,6 +255,21 @@ class BackfillTest(unittest.TestCase):
             self.assertEqual(media_date.backfill_once(pause=0), 0)
         self.assertEqual(calls, [])
         pub.assert_not_called()
+
+    def test_one_file_that_fails_does_not_stop_the_others(self):
+        bad, p1 = self._old("g.mp4")
+        good, p2 = self._old("h.mp4")
+
+        def fake(path, timeout=5.0):
+            if str(path) == str(p1):
+                raise OSError(22, "Invalid argument")
+            return "2024-01-02 03:04:05"
+
+        with mock.patch.object(media_date, "probe", side_effect=fake), mock.patch("app.events.publish"), \
+                mock.patch("traceback.print_exc"):
+            media_date.backfill_once(pause=0)
+        self.assertEqual(get_meeting(good)["recorded_from"], "meta")
+        self.assertEqual(get_meeting(bad)["recorded_from"], "")  # read again at the next start
 
     def test_without_ffprobe_nothing_is_marked(self):
         mid, _ = self._old("f.mp4")
