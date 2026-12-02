@@ -1239,10 +1239,11 @@ def transcript_versions(conn: sqlite3.Connection, meeting_id: int) -> List[Dict[
     # read by SQLite itself: each version is the whole transcript with its words (MB for a long
     # recording), and every look at a recording asked for this list
     try:
-        rows = conn.execute("SELECT model, json_extract(data, '$.at') AS at, json_array_length(data, '$.segments') AS n "
+        rows = conn.execute("SELECT model, json_extract(data, '$.at') AS at, json_array_length(data, '$.segments') AS n, "
+                            "json_extract(data, '$.merged_models') AS mm "
                             "FROM transcript_versions WHERE meeting_id = ? AND json_valid(data) ORDER BY model",
                             (meeting_id,)).fetchall()
-        return [{"model": r["model"], "at": r["at"] or "", "lines": int(r["n"] or 0)} for r in rows]
+        return [_version_row(r["model"], r["at"], int(r["n"] or 0), _loads_list(r["mm"])) for r in rows]
     except sqlite3.OperationalError:  # an SQLite without JSON functions
         pass
     out = []
@@ -1251,8 +1252,17 @@ def transcript_versions(conn: sqlite3.Connection, meeting_id: int) -> List[Dict[
             data = json.loads(r["data"])
         except ValueError:
             continue
-        out.append({"model": r["model"], "at": data.get("at") or "", "lines": len(data.get("segments") or [])})
+        out.append(_version_row(r["model"], data.get("at"), len(data.get("segments") or []), data.get("merged_models") or []))
     return out
+
+
+def _version_row(model: str, at: Optional[str], lines: int, merged_models: Any) -> Dict[str, Any]:
+    """One stored version for the page; a merged one names the models it was made from (the dialog
+    «Распознать заново» starts from them)."""
+    row: Dict[str, Any] = {"model": model, "at": at or "", "lines": lines}
+    if model == "merged":
+        row["models"] = [str(x) for x in (merged_models if isinstance(merged_models, list) else []) if isinstance(x, str)]
+    return row
 
 
 def all_transcripts(meeting_id: int) -> Dict[str, Dict[str, Any]]:
@@ -2367,7 +2377,10 @@ PROCESSING_KEYS = ("denoise", "loudnorm", "leveling", "vad", "diarization", "sum
                    "transcribe")  # transcribe: false — the import window's «add without recognition»
 
 
-def effective_processing(stored: Optional[Dict[str, Any]], settings: Optional[Dict[str, str]] = None) -> Dict[str, bool]:
+ENSEMBLE_MODELS_KEY = "ensemble_models"  # the models of the precise mode for one recording (a list, checked by the API)
+
+
+def effective_processing(stored: Optional[Dict[str, Any]], settings: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     s = settings if settings is not None else get_all_settings()
     on = lambda key: (s.get(key) or "true").lower() == "true"  # noqa: E731
     # proc_*: one switch each, saved by the import window; without them both follow audio_enhance
@@ -2383,6 +2396,10 @@ def effective_processing(stored: Optional[Dict[str, Any]], settings: Optional[Di
         "ensemble": (s.get("asr_ensemble") or "false").lower() == "true",
     }
     out.update({k: bool(v) for k, v in (stored or {}).items() if k in PROCESSING_KEYS})
+    # the models of the precise mode chosen for this recording («Распознать заново»); none: the settings'
+    models = (stored or {}).get(ENSEMBLE_MODELS_KEY)
+    if out["ensemble"] and isinstance(models, list) and models:
+        out[ENSEMBLE_MODELS_KEY] = [str(x) for x in models]
     return out
 
 
@@ -2394,7 +2411,12 @@ def _flag(v: Any) -> bool:
 
 
 def set_meeting_processing(meeting_id: int, processing: Dict[str, Any]) -> None:
-    clean = {k: _flag(v) for k, v in (processing or {}).items() if k in PROCESSING_KEYS}
+    clean: Dict[str, Any] = {k: _flag(v) for k, v in (processing or {}).items() if k in PROCESSING_KEYS}
+    models = (processing or {}).get(ENSEMBLE_MODELS_KEY)
+    if clean.get("ensemble") and isinstance(models, list):
+        picked = list(dict.fromkeys(str(x).strip() for x in models if str(x).strip()))[:8]
+        if picked:
+            clean[ENSEMBLE_MODELS_KEY] = picked
     with _db_lock:
         conn = get_connection()
         conn.execute("UPDATE meetings SET processing_json = ? WHERE id = ?", (json.dumps(clean), meeting_id))

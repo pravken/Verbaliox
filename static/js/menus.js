@@ -761,40 +761,10 @@ async function ctxRenameRecording() {
   }
 }
 
+// «Распознать заново…» of the recording's menu: the one dialog of recognition (static/js/workspace.js openRecogDialog)
 function ctxOpenReconfigureModal() {
   hideContextMenu();
-  const m = state.meetings.find(x => x.id === state.contextMeetingId);
-  if (!m) return;
-
-  document.getElementById('reconfig-recording-name').textContent = m.title;
-  const modelSel = document.getElementById('reconfig-model');
-  modelSel.value = m.model_name || 'large-v3-turbo';
-  if (!modelSel.value && modelSel.options.length) modelSel.selectedIndex = 0;  // a removed model
-  renderModelHints();
-  document.getElementById('reconfig-language').value = m.language || 'auto';
-  document.getElementById('reconfig-speakers').value = String(m.num_speakers_hint || 0);
-  openModal('reconfigure');
-}
-
-async function submitReconfigure() {
-  const id = state.contextMeetingId;
-  if (!id) return;
-  const res = await fetch(`/api/meetings/${id}/reconfigure`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model_name: document.getElementById('reconfig-model').value,
-      language: document.getElementById('reconfig-language').value,
-      num_speakers_hint: Number(document.getElementById('reconfig-speakers').value || 0),
-    })
-  }).catch(() => null);
-  // refused (the recording is busy, no model): said, and the window stays with its choices (it said «Запущена
-  // повторная обработка» whatever the answer: audit)
-  if (!res || !res.ok) { showError(res ? errorText(await readJson(res), res) : t('errorGeneric')); return; }
-  closeModal('reconfigure');
-  await loadMeetingsList();
-  await selectMeeting(id, false);
-  showToast(t('uiReProcessingStarted'));
+  if (state.contextMeetingId) openRecogDialog(state.contextMeetingId);
 }
 
 async function ctxCancelProcessing() {

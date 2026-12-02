@@ -274,7 +274,6 @@ input[type="range"].volume-slider::-webkit-slider-thumb:hover {
 .tx-section-label { font-size: var(--fs-label); line-height: 1.35; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hc-dim, #8E8E93);
   flex-shrink: 0; min-width: 104px; }
 .tx-section-label-text { padding-left: 9px; }  /* in line with the label of the panel above */
-.tx-model-status { font-size: var(--fs-label); line-height: 1.35; flex: 1 1 14rem; min-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* A place of a merged transcript the models heard differently (app/transcript_merge.py) */
 .word-disputed {
@@ -2590,8 +2589,6 @@ input[type="range"].rp-volume::-webkit-slider-thumb { -webkit-appearance: none; 
 .tx-quick.hidden { display: none; }
 .tx-quick .tx-model-chip:disabled { opacity: 0.4; }
 .tx-quick .tx-more { width: 30px; padding: 0; justify-content: center; font-size: 15px; }
-.tx-quick-status { color: var(--hc-dim, #8E8E93); font-size: var(--fs-caption); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tx-quick-status:empty { display: none; }
 #text-menu .tm-danger { color: #FF6B60; }
 #clean-fillers-btn[hidden], #autoscroll-btn[hidden] { display: none; }
 /* the speaker of a line: its name opens the choice (no arrow on every line) */
@@ -2767,7 +2764,6 @@ button.cal-item:hover { background: rgba(255, 255, 255, 0.12); }
 .tx-chip.is-done .tx-chip-mark { color: #30D158; }
 .tx-chip.is-none .tx-chip-mark, .tx-chip.is-missing .tx-chip-mark { color: #8E8E93; }
 .tx-chip.is-missing { border-style: dashed; color: #AEAEB2; }
-.tx-chip-size { font-size: 11px; color: #8E8E93; font-family: var(--font-mono); }
 .tx-chip.is-picked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 /* a model the merged text shown was made from */
 .tx-chip-all { border-style: dashed; }
@@ -5036,13 +5032,50 @@ button.sc-at:hover { color: var(--accent-text); }
 .tx-rc-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .tx-rc-label { flex: none; min-width: 56px; font-size: var(--fs-caption); font-weight: 500; color: var(--hc-dim, #AEAEB2); }
 .tx-rc-foot { justify-content: flex-end; padding-top: 14px; border-top: 1px solid var(--line); }
-.tx-rc-foot .tx-model-status { flex: 1 1 12rem; min-width: 0; margin-right: auto; font-size: var(--fs-caption); }
-.tx-rc-foot .tx-model-status:empty { display: none; }
 .tx-rc .ui-btn { height: var(--ctl-h, 32px); padding: 0 12px; border-radius: var(--ctl-r, 8px); font-size: var(--fs-ui); font-weight: 500; gap: 6px; }
 .tx-rc .ui-btn-subtle { border: 1px solid var(--line); background: var(--elevated); color: #E6E7EA; }
 .tx-rc .ui-btn-subtle:hover { background: #34373B; color: #FFFFFF; }
 .tx-rc .ui-btn-primary { border-color: transparent; background: var(--fill-bg); color: var(--fill-fg); font-weight: 600; }
 .tx-rc .ui-btn-primary:hover { background: var(--fill-bg-hover); }
+/* the actions: «Удалить версию» quiet on the left, the others on the right; unavailable ones keep their tooltip */
+.tx-rc-gap { flex: 1 1 auto; }
+.tx-rc .tx-rc-danger { color: #FF8A80; }
+.tx-rc .tx-rc-danger:hover:not([aria-disabled="true"]) { background: rgba(255, 69, 58, 0.12); color: #FFB4AB; }
+.tx-rc .ui-btn[aria-disabled="true"] { opacity: 0.45; cursor: help; }
+.tx-rc .ui-btn[aria-disabled="true"]:hover { background: var(--elevated); }
+.tx-rc .ui-btn-primary[aria-disabled="true"]:hover { background: var(--fill-bg); }
+
+/* «Распознать заново»: how (one model or several merged), the language and the speakers, the processing */
+.rg-dlg { width: 580px; gap: 16px; overflow-y: auto; }
+.rg-dlg input[type="radio"], .rg-dlg input[type="checkbox"] { accent-color: var(--accent); flex: none; }
+.rg-sec { display: flex; flex-direction: column; gap: 8px; }
+.rg-h { margin: 0; font-size: var(--fs-ui); font-weight: 600; color: #E6E7EA; }
+.rg-how { display: flex; align-items: center; gap: 10px; min-height: 34px; font-size: var(--fs-ui); color: #E6E7EA; cursor: pointer; }
+.rg-how-t { flex: none; }
+.rg-dlg select.an-fld { height: 36px; padding-top: 0; padding-bottom: 0; }
+.rg-how .rg-sel { flex: 1 1 auto; min-width: 0; width: auto; }
+.rg-how .rg-sel.is-off { opacity: 0.55; }
+.rg-how.is-off { opacity: 0.45; cursor: default; }
+.rg-models { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-left: 23px; }
+.rg-models:empty { display: none; }
+.rg-models.is-off { opacity: 0.55; }
+.rg-chk { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-ui); color: #E6E7EA; cursor: pointer; }
+.rg-ok { font-size: 11px; color: #30D158; }
+.rg-hint { margin: 0; padding-left: 23px; font-size: var(--fs-caption); line-height: 1.45; color: var(--hc-dim, #8E8E93); }
+.rg-hint:empty { display: none; }
+.rg-hint.is-warn { color: #FF9F0A; }
+.rg-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 6px; }
+.rg-proc { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; }
+.rg-row { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.rg-row input { margin-top: 3px; }
+.rg-row-t { display: block; font-size: var(--fs-ui); color: #E6E7EA; }
+.rg-row-h { display: block; font-size: var(--fs-caption); line-height: 1.4; color: var(--hc-dim, #8E8E93); }
+.rg-row.is-off { opacity: 0.45; cursor: default; }
+.rg-note { margin: 0; font-size: var(--fs-caption); line-height: 1.45; color: var(--hc-dim, #AEAEB2); }
+.rg-note:empty { display: none; }
+.rg-link { font-size: var(--fs-caption); color: var(--accent-text); }
+.rg-link:hover { text-decoration: underline; }
+@media (max-width: 640px) { .rg-proc, .rg-two { grid-template-columns: 1fr; } }
 /* the model: one segmented control, 32px like the buttons; a long list scrolls inside it instead of wrapping */
 .tx-seg { display: inline-flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; height: var(--ctl-h, 32px); box-sizing: border-box;
   padding: 2px; gap: 2px; border: 1px solid var(--line); border-radius: var(--ctl-r, 8px); background: var(--bg-deep, #0E0F12); }
@@ -5056,7 +5089,6 @@ button.sc-at:hover { color: var(--accent-text); }
 .tx-seg-btn.is-busy:disabled, .tx-seg-btn.is-picked:disabled { opacity: 1; }
 .tx-seg-btn.is-in-merge { color: var(--accent-text); }
 .tx-seg-ok { font-size: 11px; line-height: 1; color: #30D158; }
-.tx-seg-btn .tx-chip-size { font-weight: 400; }
 /* at work: one bar of the whole job (the shared look of a progress bar), the percent, the time, «Отменить» */
 .tx-rc-prog { display: flex; flex-direction: column; gap: 10px; }
 .tx-rc-track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
@@ -5184,7 +5216,6 @@ button.sc-at:hover { color: var(--accent-text); }
 #tx-subbar #speaker-pills-container { flex: none; min-width: 0; }
 #tx-subbar .tx-toolbar #tx-tools { margin-left: auto; }
 #tx-subbar .tx-toolbar { justify-content: flex-start; }
-.tx-toolbar.tx-compact #tx-quick-status { display: none; }
 .tx-toolbar.tx-compact #tx-tools .relative.w-40 { width: 7.5rem; }
 
 

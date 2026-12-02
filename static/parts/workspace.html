@@ -687,21 +687,13 @@
         <!-- Contextual Transcript Sub-Toolbar: Speaker Pills on Left + Transcript Action Buttons & Search on Right -->
         <div id="tx-subbar" class="border-b apple-border bg-apple-bg/95 px-6 py-2 shrink-0">
           <div class="tx-toolbar max-w-6xl mx-auto flex items-center justify-between gap-3">
-            <!-- With a text there, recognition is one short row (asked by the user, variant B): the version (a menu of
-                 the models), «Расшифровать заново», «⋯» with the rare actions, and when the text was made -->
+            <!-- With a text there, recognition is two controls: the version shown («Текст: … ▾», a menu of the versions)
+                 and «⋯» with the actions of the «Распознавание» panel (the panel is the one place of them) -->
             <div id="tx-quick" class="tx-quick hidden">
               <button id="tx-model-chip" data-click="openTxVersionMenu" data-click-args='[{"$": "el"}]' class="tx-model-chip" aria-haspopup="menu"
-                data-i18n-title="tipTxModelChip" title="Версия текста: модель, которой он расшифрован. Выбрать другую"></button>
-              <button id="tx-redo-btn" data-click="txRedo" class="tx-model-chip" data-i18n-title="tipTxTranscribeAgain" title="Расшифровать запись заново той же моделью">
-                <span aria-hidden="true">↻</span><span class="tx-tool-label" data-i18n="txTranscribeAgain">Расшифровать заново</span></button>
-              <!-- «Свести всё» in sight while it applies (two versions, or two downloaded models) -->
-              <button id="tx-quick-merge" data-click="mergeAllTranscripts" class="tx-model-chip hidden"
-                data-i18n-title="tipTxMergeAll" title="Один текст из всех моделей: недостающие модели распознают запись по очереди, затем версии сводятся — где модели согласны, их слово, спорные места выбирает модель анализа">
-                <svg class="tb-ai" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2l1.9 5.6 5.6 1.9-5.6 1.9L10 17l-1.9-5.6-5.6-1.9 5.6-1.9z"/><path d="M18.5 13l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg>
-                <span class="tx-tool-label" data-i18n="txMergeAll">Свести всё</span></button>
+                data-i18n-title="tipTxModelChip" title="Версия текста: модель, которой он распознан. Показать другую"></button>
               <button id="tx-more-btn" data-click="openTxMoreMenu" data-click-args='[{"$": "el"}]' class="tx-model-chip tx-more" aria-haspopup="menu"
-                data-i18n-title="txMoreTip" title="Ещё: голоса, параметры, удаление версии" data-i18n-aria="txMoreTip" aria-label="Ещё">⋯</button>
-              <span id="tx-quick-status" class="tx-quick-status"></span>
+                data-i18n-title="txMoreTip" title="Распознавание: распознать заново, голоса, версии" data-i18n-aria="txMoreTip" aria-label="Распознавание: распознать заново, голоса, версии">⋯</button>
             </div>
                         <!-- Left: Speaker Filter Pills (they wrap within their part; the tools stay on one line) -->
             <div class="flex-1 min-w-0 flex items-center gap-1.5 flex-wrap min-h-[28px]" id="speaker-pills-container">
@@ -710,10 +702,6 @@
 
             <!-- Right: Transcript Editing, Auto-Scroll & Search Tools -->
             <div id="tx-tools" class="flex items-center gap-1.5 shrink-0 ml-auto">
-              <!-- Again, with the choice of the model, the language and the number of speakers (the dialog of the recording's menu);
-                   hidden while «Расшифровать заново» of the short row is there (two buttons of one name: audit), its «⋯» has it -->
-              <button data-click="recReconfigure" id="tx-reconfig-btn" class="ui-btn ui-btn-subtle shrink-0" data-i18n-title="recRedoTip" title="Расшифровать заново с выбором модели, языка и числа говорящих">
-                <span aria-hidden="true">↻</span><span class="tx-tool-label" data-i18n="recRedo">Расшифровать заново…</span></button>
               <!-- The look of the text: a chat (a bubble for each phrase) or the text as before (setTxLayout in workspace.js) -->
               <div class="tx-layout" role="radiogroup" data-i18n-aria="txLayoutAria" aria-label="Вид расшифровки">
                 <button data-click="setTxLayout" data-click-args='["chat"]' id="tx-layout-chat" role="radio" aria-checked="true" data-i18n="txLayoutChat" data-i18n-title="txLayoutChatTip" title="Реплики облачками: аватар и имя один раз на серию реплик">Чат</button>
@@ -793,26 +781,20 @@
 
         <!-- Scrollable Transcript Document -->
         <div id="transcript-container" class="flex-1 overflow-y-auto px-6 py-5">
-          <!-- Recognition as a card of the content column (renderTxModelBar in static/js/workspace.js): without a text it
-               stands in its place — the model, «Параметры», «Расшифровать», or the progress of the mix or the recognition;
-               with a text it opens above it from «⋯ → Все модели и параметры» -->
+          <!-- «Распознавание», the one place of what is done to the text of the recording (renderTxModelBar in
+               static/js/workspace.js): the versions of the text (a chip only shows another one) and the actions, the same
+               whatever version is shown; «Распознать заново…» opens one dialog (openRecogDialog). Without a text it stands
+               in the text's place, with the progress of the mix or the recognition; with a text it opens from «⋯» -->
           <section id="tx-model-bar" class="tx-rc hidden max-w-4xl mx-auto" aria-labelledby="tx-rc-title">
             <div class="vx-head">
               <span id="tx-rc-ic" class="vx-head-ic" aria-hidden="true"></span>
               <div class="vx-head-tt"><h2 id="tx-rc-title" class="vx-head-t"></h2><p id="tx-rc-sub" class="vx-head-sub"></p></div>
               <button id="tx-rc-close" type="button" class="vx-x hidden" data-click="toggleTxModelBar" data-click-args='[false]'
-                data-i18n-title="txHideModels" title="Свернуть панель моделей" data-i18n-aria="txHideModels" aria-label="Свернуть панель моделей">✕</button>
+                data-i18n-title="txHideModels" title="Свернуть панель распознавания" data-i18n-aria="txHideModels" aria-label="Свернуть панель распознавания">✕</button>
             </div>
-            <!-- The model: one segmented control of the downloaded models (and the versions there); the others behind «Скачать…».
-                 The hidden list holds the choice for the code that reads it -->
             <div id="tx-rc-pick" class="tx-rc-row">
-              <span class="tx-rc-label" data-i18n="txRcModel">Модель</span>
-              <div id="tx-model-chips" class="tx-seg" role="radiogroup" data-i18n-aria="txSectionRecognition" aria-label="Распознавание"></div>
-              <button id="tx-rc-download" type="button" data-click="openTxDownloadMenu" data-click-args='[{"$": "el"}]' class="ui-btn ui-btn-subtle hidden"
-                aria-haspopup="menu" data-i18n-title="txRcDownloadTip" title="Модели, которые ещё не скачаны: выбранная скачивается перед расшифровкой">
-                <span data-i18n="txRcDownload">Скачать…</span></button>
-              <select id="tx-model-select" data-change="pickTxModel" data-change-args='[{"$": "el"}]' aria-hidden="true" tabindex="-1" data-i18n-aria="txRcModel" aria-label="Модель"
-                class="hidden"></select>
+              <span class="tx-rc-label" data-i18n="txVersionsHead">Версии текста</span>
+              <div id="tx-model-chips" class="tx-seg" role="radiogroup" data-i18n-aria="txVersionsHead" aria-label="Версии текста"></div>
             </div>
             <!-- At work: the stage the server names, one bar of the whole job, its percent (and the stage's own, labelled) -->
             <div id="tx-rc-prog" class="tx-rc-prog hidden">
@@ -827,33 +809,23 @@
                   data-i18n="cancelProcessingBtn" data-i18n-title="tipCancelProcessing" title="Остановить обработку этой записи">Отменить</button>
               </div>
             </div>
+            <!-- The actions: the same set and places for every version; while a job runs they are unavailable, their tooltip
+                 says why (aria-disabled keeps the tooltip, which a disabled button does not show). «Удалить версию» stands
+                 apart on the left; «Свести версии» comes only while there are versions to merge, left of the others -->
             <div id="tx-rc-foot" class="tx-rc-row tx-rc-foot">
-              <span id="tx-model-status" class="tx-model-status"></span>
-              <button data-click="openResplitDialog" id="tx-resplit-btn" class="hidden ui-btn ui-btn-subtle shrink-0"
-                data-i18n-title="spResplitTip" title="Разделить реплики по голосам заново, не распознавая текст">
+              <button data-click="deleteShownVersion" id="tx-delete-version-btn" type="button" class="ui-btn ui-btn-subtle tx-rc-danger shrink-0">
+                <span class="tx-tool-label" data-i18n="txDeleteVersion">Удалить версию</span>
+              </button>
+              <span class="tx-rc-gap"></span>
+              <button data-click="mergeShownVersions" id="tx-merge-btn" type="button" class="hidden ui-btn ui-btn-subtle shrink-0">
+                <span class="tx-tool-label" data-i18n="txMerge">Свести версии</span>
+              </button>
+              <button data-click="txResplitAction" id="tx-resplit-btn" type="button" class="ui-btn ui-btn-subtle shrink-0">
                 <span class="tx-tool-label" data-i18n="txResplit">Разделить по голосам</span>
               </button>
-              <button data-click="deletePickedTranscript" id="tx-delete-version-btn" class="hidden ui-btn ui-btn-subtle shrink-0"
-                data-i18n-title="tipTxDeleteVersion" title="Удалить расшифровку выбранной модели. Тексты других моделей останутся">
-                <span class="tx-tool-label" data-i18n="txDeleteVersion">Удалить эту версию</span>
-              </button>
-              <button data-click="mergeAllTranscripts" id="tx-merge-btn" class="hidden ui-btn ui-btn-subtle shrink-0"
-                data-i18n-title="tipTxMergeAll" title="Один текст из всех моделей: недостающие модели распознают запись по очереди, затем версии сводятся — где модели согласны, их слово, спорные места выбирает модель анализа">
-                <span class="tx-tool-label" data-i18n="txMergeAll">Свести всё</span>
-              </button>
-              <!-- What is done to the sound before recognition and to the text after it, for this recording -->
-              <div class="relative shrink-0">
-                <button data-click="toggleTxProcMenu" data-click-args='[{"$": "event"}]' id="tx-proc-btn" class="ui-btn ui-btn-subtle"
-                  data-i18n-title="tipTxProc" title="Что сделать со звуком перед распознаванием и с текстом после: для этой записи">
-                  <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75"/></svg>
-                  <span data-i18n="txProcBtn">Параметры</span>
-                </button>
-                <div id="tx-proc-menu" class="hidden absolute right-0 top-full mt-1.5 w-80 macos-menu z-40 p-3 space-y-3" data-click="stopEvent" data-click-args='[{"$": "event"}]'></div>
-              </div>
-              <button data-click="transcribeWithPickedModel" id="tx-transcribe-btn" class="ui-btn ui-btn-primary shrink-0"
-                data-i18n-title="tipTxTranscribe" title="Расшифровать запись выбранной моделью. Тексты других моделей остаются">
+              <button data-click="txRecogAction" id="tx-recog-btn" type="button" class="ui-btn ui-btn-primary shrink-0">
                 <svg class="tb-ai" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2l1.9 5.6 5.6 1.9-5.6 1.9L10 17l-1.9-5.6-5.6-1.9 5.6-1.9z"/><path d="M18.5 13l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg>
-                <span id="tx-transcribe-label" data-i18n="txTranscribe">Расшифровать</span>
+                <span id="tx-recog-label" data-i18n="recRedo">Распознать заново…</span>
               </button>
             </div>
           </section>

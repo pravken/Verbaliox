@@ -584,6 +584,23 @@ class EnsembleJobTest(unittest.TestCase):
             installed.discard("large-v3")
             self.assertNotIn("large-v3", transcriber.ensemble_models(settings, "parakeet-v3", "ru", False))
 
+    def test_the_models_chosen_for_this_recording_are_used(self):
+        """«Распознать заново → Несколькими моделями»: the recording's own list, not the settings' one."""
+        from app.database import set_meeting_processing
+
+        update_settings({"asr_ensemble_models": "large-v3"})  # not downloaded here: alone it would leave nothing
+        set_meeting_processing(self.mid, {"ensemble": True, "ensemble_models": ["gigaam-v3", "parakeet-v3"]})
+        ran = []
+
+        def transcribe(model, *a, **k):
+            ran.append(model)
+            return self._transcribe(model, *a, **k)
+
+        m = self._run(transcribe)
+        self.assertEqual(ran, ["gigaam-v3", "parakeet-v3"])
+        self.assertEqual(m["transcript_model"], "merged")
+        self.assertEqual(sorted(m["merged_models"]), ["gigaam-v3", "parakeet-v3"])
+
     def test_off_for_this_recording(self):
         from app.database import set_meeting_processing
 

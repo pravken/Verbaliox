@@ -2079,14 +2079,17 @@ ENSEMBLE_MAX_MODELS = 4  # with the main one, every speech model (the user asked
 ENSEMBLE_ALWAYS = "large-v3"  # Whisper Pro
 
 
-def ensemble_models(settings: Dict[str, str], main_model: str, lang: Optional[str], mixed: bool) -> List[str]:
+def ensemble_models(settings: Dict[str, str], main_model: str, lang: Optional[str], mixed: bool,
+                    for_recording: Optional[List[str]] = None) -> List[str]:
     """The other models of the precise mode for a recording: installed and knowing its language. The
-    ones chosen in the settings, else the most accurate installed ones (transcript_merge.ranked)."""
+    ones chosen for this recording («Распознать заново», for_recording), else the ones chosen in the
+    settings, else the most accurate installed ones (transcript_merge.ranked)."""
     from app import asr_onnx
     from app.model_manager import WHISPER_CATALOG, is_whisper_model_installed
     from app.transcript_merge import ranked
 
-    chosen = [m.strip() for m in (settings.get("asr_ensemble_models") or "").split(",") if m.strip()]
+    chosen = [str(m).strip() for m in (for_recording or []) if str(m).strip()] \
+        or [m.strip() for m in (settings.get("asr_ensemble_models") or "").split(",") if m.strip()]
     whisper_ids = {m["id"] for m in WHISPER_CATALOG}
     out: List[str] = []
     for m in chosen or ENSEMBLE_CANDIDATES:
@@ -2625,7 +2628,8 @@ def _process_meeting_job(meeting_id: int) -> None:
         # The precise mode: other models recognize the recording too, and the versions are merged
         ensemble_note = ""
         if processing.get("ensemble") and merged_segments and not _cancel_wanted(meeting_id):
-            extra = ensemble_models(settings, model_name, detected_lang or language, mixed)
+            extra = ensemble_models(settings, model_name, detected_lang or language, mixed,
+                                    processing.get("ensemble_models"))
             if not extra:
                 ensemble_note = "точный режим: нет других установленных моделей для этого языка"
             else:

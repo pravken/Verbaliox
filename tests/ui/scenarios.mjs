@@ -47,7 +47,7 @@ const step = async (name, fn) => {
   // question can come a moment after its step) would stand over the next steps:
   // it is closed, and its title is printed with the step's name so the step can be fixed
   await closeUpdAfter(name, 'after');
-  const left = await page.evaluate(() => [...document.querySelectorAll('div.modal-backdrop[role="dialog"]:not([id]), #templates-editor')]
+  const left = await page.evaluate(() => [...document.querySelectorAll('div.modal-backdrop[role="dialog"]:not([id]), #templates-editor, #recog-dlg')]
     .filter(d => !d.classList.contains('hidden')).map(d => { const h = (d.querySelector('h2, h3, .font-semibold') || d).textContent.trim().slice(0, 60); d.remove(); return h; }))
     .catch(() => []);
   if (left.length) console.log(`note: «${name}» left a window open: ${left.join(' | ')}`);
@@ -99,9 +99,9 @@ await step('read a recording', async () => {
   await page.evaluate(() => openMeeting(1));
   await until(() => document.querySelectorAll('#transcript-container .segment-row').length > 0, 'no transcript lines', 8000);
   expect(!(await page.isVisible('#tx-model-bar')), 'the recognition row is not folded');
-  // one short row (variant B): «Модель: … ▾», «Расшифровать заново», «⋯» and when the text was made
-  expect(/Модель:/.test(await page.textContent('#tx-model-chip')), 'no model button');
-  expect(await page.isVisible('#tx-redo-btn') && await page.isVisible('#tx-more-btn'), 'the row lacks its buttons');
+  // two controls: «Текст: … ▾» (the version shown) and «⋯» (the actions of «Распознавание»)
+  expect(/Текст:/.test(await page.textContent('#tx-model-chip')), 'no version button');
+  expect(await page.isVisible('#tx-more-btn'), 'the row lacks «⋯»');
   await page.click('#tx-model-chip');
   await sleep(200);
   const versions = await page.$$eval('#text-menu button', els => els.map(e => e.textContent));
@@ -112,13 +112,13 @@ await step('read a recording', async () => {
   await page.click('#tx-more-btn');
   await sleep(200);
   const more = await page.$$eval('#text-menu button', els => els.map(e => e.textContent));
-  expect(more.some(x => /Удалить эту версию/.test(x)) && more.some(x => /Все модели и параметры/.test(x)), `the «⋯» menu: ${more.join(' | ')}`);
-  await page.click('#text-menu button:has-text("Все модели и параметры")');
-  expect(await page.isVisible('#tx-model-bar'), '«Все модели и параметры» does not open the row');
-  expect(await page.locator('#tx-model-select option[value="precise"]').count() === 1, 'no precise mode in the list');
+  expect(more.some(x => /Распознать заново…/.test(x)) && more.some(x => /Удалить версию/.test(x))
+    && more.some(x => /Показать панель распознавания/.test(x)), `the «⋯» menu: ${more.join(' | ')}`);
+  await page.click('#text-menu button:has-text("Показать панель распознавания")');
+  expect(await page.isVisible('#tx-model-bar'), '«Показать панель распознавания» does not open the panel');
   await page.click('#tx-more-btn');
   await sleep(200);
-  await page.click('#text-menu button:has-text("Свернуть панель моделей")');
+  await page.click('#text-menu button:has-text("Свернуть панель распознавания")');
   expect(!(await page.isVisible('#tx-model-bar')), 'the row does not fold back');
   expect(!(await page.isVisible('#chapters-bar')), 'the chapters are shown twice');
   await page.click('#tx-view-btn');
@@ -145,14 +145,19 @@ await step('recording without a text', async () => {
   expect(/Сведение дорожек/.test(card) && !/Идёт расшифровка/.test(card), `the card while mixing: ${card.replace(/\s+/g, ' ')}`);
   expect((await page.textContent('#tx-rc-pct')).trim() === 'Этап 36% · Всего 28%', 'the percents are not labelled');
   await page.evaluate(() => { Object.assign(state.activeMeeting, { status: 'added', progress: 0, stage_text: '' }); renderTxModelBar(); updateProcessingBanner(state.activeMeeting); });
-  expect(await page.isVisible('#tx-rc-pick') && await page.isVisible('#tx-transcribe-btn'), 'no model choice or «Расшифровать»');
+  // idle: the versions there and «Распознать заново…», which opens the one dialog
+  expect(await page.isVisible('#tx-rc-pick') && await page.isVisible('#tx-recog-btn'), 'no versions or «Распознать заново…»');
   const geo = await page.evaluate(() => {
     const r = id => document.getElementById(id).getBoundingClientRect();
     return { card: [r('tx-model-bar').left, r('tx-model-bar').right], col: [r('transcript-inner').left, r('transcript-inner').right],
-      btns: ['tx-transcribe-btn', 'tx-proc-btn'].map(id => r(id).height), seg: r('tx-model-chips').height };
+      btns: ['tx-recog-btn'].map(id => r(id).height), seg: r('tx-model-chips').height };
   });
   expect(geo.card.every((x, i) => Math.abs(x - geo.col[i]) < 1), `the card is off the content column: ${JSON.stringify(geo)}`);
   expect(geo.btns.every(h => h === 32) && geo.seg === 32, `not 32px: ${JSON.stringify(geo)}`);
+  await page.click('#tx-recog-btn');
+  await until(() => !!document.getElementById('recog-dlg'), '«Распознать заново…» did not open the dialog');
+  await page.click('#recog-dlg button[data-a="no"]');
+  await until(() => !document.getElementById('recog-dlg'), 'the dialog did not close');
   await page.evaluate(() => selectMeeting(state.activeMeeting.id, false));
   await sleep(500);
   expect(await page.isVisible('#tx-subbar') && !(await page.isVisible('#tx-model-bar')), 'the text does not come back');
@@ -1722,11 +1727,11 @@ await step('records row buttons', async () => {
     await until(() => vxShown('recording-context-menu'), 'the recording menu did not open again');
     await page.click(st(ids.b));
     await until(() => !vxShown('recording-context-menu'), 'the recording menu stayed open after the status\'s action');
-    // a recording whose results were deleted: asked first, «Отмена» queues nothing
+    // a recording whose results were deleted: the dialog «Распознать заново» first, «Отмена» queues nothing
     const before = sent.filter(b => b.retry).length;
     await page.click(st(ids.c));
-    await until(s => document.querySelector(`${s} button[data-a="no"]`), '«Распознать» of a cleared recording did not ask', 5000, dialog);
-    await page.click(`${dialog} button[data-a="no"]`);
+    await until(() => document.querySelector('#recog-dlg button[data-a="no"]'), '«Распознать» of a cleared recording did not open the dialog', 5000);
+    await page.click('#recog-dlg button[data-a="no"]');
     await sleep(300);
     expect(sent.filter(b => b.retry).length === before, '«Распознать» of a cleared recording queued it without asking');
     // Tab: the buttons of the current row only
@@ -4106,10 +4111,13 @@ await step('refusals are not shown as success', async () => {
       document.getElementById('toast').innerHTML = '';
       state.contextMeetingId = 1;
       ctxOpenReconfigureModal();
-      await submitReconfigure();
-      const open = !document.getElementById('modal-reconfigure').classList.contains('hidden');
+      for (let i = 0; i < 50 && !document.getElementById('recog-dlg'); i++) await new Promise(res => setTimeout(res, 100));
+      document.querySelector('#recog-dlg input[value="one"]').click();
+      document.querySelector('#recog-dlg button[data-a="ok"]').click();
+      for (let i = 0; i < 50 && !document.getElementById('toast').textContent; i++) await new Promise(res => setTimeout(res, 100));
+      const open = !!document.getElementById('recog-dlg');
       const toast1 = document.getElementById('toast').textContent;
-      closeModal('reconfigure');
+      document.querySelector('#recog-dlg button[data-a="no"]')?.click();
       const before = state.activeMeeting.title;
       document.getElementById('meeting-title-input').value = `${before} (правка)`;
       await saveMeetingTitle();
@@ -4211,20 +4219,20 @@ await step('column dropped on itself stays', async () => {
   expect(r.before === r.after, `the order changed: ${r.before} → ${r.after}`);
 });
 
-// One «Расшифровать заново» in the toolbar of the text; the one with the choices is in «⋯»
+// No recognition button in the toolbar of the text: «Распознать заново…» is in «⋯» (and the panel)
 await step('one transcribe-again button', async () => {
   await page.evaluate(async () => { switchAppView('library'); await openMeeting(1); switchWorkspaceTab('transcript'); });
   await sleep(500);
   const r = await page.evaluate(() => {
-    const shown = [...document.querySelectorAll('#tx-subbar button')].filter(b => b.getClientRects().length && /txRedo|recReconfigure/.test(b.dataset.click || ''));
+    const shown = [...document.querySelectorAll('#tx-subbar button')].filter(b => b.getClientRects().length && /Recog|recReconfigure|merge/i.test(b.dataset.click || ''));
     return shown.map(b => b.dataset.click);
   });
-  expect(r.length === 1, `the buttons: ${r}`);
+  expect(r.length === 0, `the buttons: ${r}`);
   await page.click('#tx-more-btn');
   await sleep(300);
   const menu = (await page.$$eval('#text-menu button', els => els.map(e => e.textContent))).join(' | ');
   await page.keyboard.press('Escape');
-  expect(menu.includes('Расшифровать заново…'), `«Расшифровать заново…» is not in «⋯»: ${menu}`);
+  expect(menu.includes('Распознать заново…'), `«Распознать заново…» is not in «⋯»: ${menu}`);
 });
 
 // The notices stand clear of the player's controls and the assistant's question (the notice of an update covered them)
@@ -4646,6 +4654,68 @@ await step('work modes: a click on the mode in force by a schedule', async () =>
   await put({ schedule: [], title: [], people: [] });
   await page.evaluate(async first => { await wmPick(first); }, first);
   await until(f => WM.data.hand === f && WM.data.effective.id === f, 'the mode by hand did not come back', 5000, first);
+});
+
+// «Распознавание» in one place (reported by the user: on «Сведённая» the settings could not be opened, and the dialog
+// of «Расшифровать заново» offered one model only). The top bar keeps the version and «⋯», no second merge button; the
+// panel's actions are the same and in the same places for every version, unavailable only while a job runs (the tooltip
+// says why); the one dialog opens on the merged text with its models, switches to one model, and dims the rows of the
+// processing that do not apply to the models chosen
+await step('recognition in one place', async () => {
+  await page.evaluate(async () => { switchAppView('library'); await openMeeting(1); switchWorkspaceTab('transcript'); });
+  await until(() => state.activeMeeting?.id === 1 && document.querySelectorAll('#transcript-container .segment-row').length > 0, 'the recording did not open', 8000);
+  const fake = shown => page.evaluate(([shown]) => {
+    for (const id of ['gigaam-v3', 'large-v3', 'parakeet-v3']) { const c = (state.whisperCatalog || []).find(i => i.id === id); if (c) c.installed = true; }
+    const m = state.activeMeeting;
+    const at = { 'gigaam-v3': '2026-11-30 10:00:00', 'large-v3': '2026-11-30 10:01:00', merged: '2026-11-30 10:05:00' };
+    Object.assign(m, { status: 'completed', transcript_model: shown, transcript_at: at[shown], merged_models: shown === 'merged' ? ['gigaam-v3', 'large-v3'] : [],
+      transcript_versions: Object.keys(at).filter(x => x !== shown).map(x => ({ model: x, at: at[x], lines: 10, ...(x === 'merged' ? { models: ['gigaam-v3', 'large-v3'] } : {}) })) });
+    toggleTxModelBar(true);
+  }, [shown]);
+  const acts = () => page.evaluate(() => ['tx-recog-btn', 'tx-resplit-btn', 'tx-delete-version-btn'].map(id => {
+    const b = document.getElementById(id), r = b.getBoundingClientRect();
+    return { id, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), off: b.getAttribute('aria-disabled') === 'true' };
+  }));
+  await fake('merged');
+  const quick = await page.evaluate(() => [...document.querySelectorAll('#tx-quick button')].filter(b => b.getClientRects().length).map(b => b.id));
+  expect(quick.join() === 'tx-model-chip,tx-more-btn', `the top bar: ${quick}`);
+  expect(!/Свести/.test(await page.textContent('#tx-subbar')), 'a merge button in the top bar');
+  const onMerged = await acts();
+  expect(onMerged.every(a => !a.off), `an action is off on «Сведённая»: ${JSON.stringify(onMerged)}`);
+  expect(!(await page.isVisible('#tx-merge-btn')), '«Свести версии» with an up-to-date merged version');
+  await fake('gigaam-v3');
+  const onModel = await acts();
+  expect(JSON.stringify(onModel) === JSON.stringify(onMerged), `the actions moved: ${JSON.stringify(onMerged)} → ${JSON.stringify(onModel)}`);
+  // a model's version newer than the merged one: «Свести версии» comes, the others stay where they were
+  await page.evaluate(() => { state.activeMeeting.transcript_at = '2026-11-30 11:00:00'; renderTxModelBar(); });
+  expect(await page.isVisible('#tx-merge-btn'), 'no «Свести версии» with a version newer than the merged one');
+  expect(JSON.stringify(await acts()) === JSON.stringify(onModel), 'the actions moved with «Свести версии»');
+  // while a job runs: unavailable, the tooltip says why
+  const busy = await page.evaluate(() => { state.activeMeeting.status = 'transcribing'; renderTxModelBar();
+    const b = document.getElementById('tx-recog-btn'); const out = [b.getAttribute('aria-disabled'), b.title];
+    state.activeMeeting.status = 'completed'; renderTxModelBar(); return out; });
+  expect(busy[0] === 'true' && /обрабатывается/.test(busy[1]), `while busy: ${busy}`);
+  // the dialog from «Сведённая»: several models, the merged one's
+  await fake('merged');
+  await page.click('#tx-more-btn');
+  await sleep(200);
+  await page.click('#text-menu button:has-text("Распознать заново…")');
+  await until(() => !!document.querySelector('#recog-dlg .rg-models input'), 'the dialog did not open');
+  const d1 = await page.evaluate(() => ({ several: document.querySelector('#recog-dlg input[value="several"]').checked,
+    models: [...document.querySelectorAll('#recog-dlg .rg-models input:checked')].map(x => x.value).sort().join() }));
+  expect(d1.several && d1.models === 'gigaam-v3,large-v3', `the dialog on «Сведённая»: ${JSON.stringify(d1)}`);
+  await page.check('#recog-dlg input[value="one"]');
+  await page.selectOption('#recog-dlg select[data-rg="one"]', 'gigaam-v3');
+  const dim = () => page.evaluate(() => Object.fromEntries(['leveling', 'vad', 'denoise'].map(k => [k, document.querySelector(`#recog-dlg [data-row="${k}"]`).classList.contains('is-off')])));
+  const d2 = await dim();
+  expect(!(await page.isChecked('#recog-dlg input[value="several"]')) && d2.vad && !d2.leveling && !d2.denoise, `one model, GigaAM: ${JSON.stringify(d2)}`);
+  await page.selectOption('#recog-dlg select[data-rg="one"]', 'large-v3');
+  const d3 = await dim();
+  expect(d3.leveling && !d3.vad, `one model, Whisper: ${JSON.stringify(d3)}`);
+  expect(/Версия Whisper Pro/.test(await page.textContent('#recog-dlg .rg-note')), 'the line of what is replaced');
+  await page.click('#recog-dlg button[data-a="no"]');
+  await until(() => !document.getElementById('recog-dlg'), 'the dialog did not close');
+  await page.evaluate(async () => { toggleTxModelBar(false); await selectMeeting(1, false); });
 });
 
 // The player docked under the other sections (reported by the user: a recording played on after another section was

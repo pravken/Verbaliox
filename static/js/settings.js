@@ -2194,7 +2194,7 @@ function fillRecognitionSelects(list, active) {
   if (!list.length) return;
   const installed = list.filter(i => i.installed);
   const routing = speechRoutingOn();
-  ['upload-model', 'reconfig-model'].forEach(id => {
+  ['upload-model'].forEach(id => {
     const sel = document.getElementById(id);
     if (!sel) return;
     const value = sel.value;
@@ -2233,7 +2233,7 @@ async function setSpeechModelRu() {
 
 // Under the model lists: "not downloaded: downloads before the processing (1.5 GB)"
 function renderModelHints() {
-  ['upload-model', 'reconfig-model'].forEach(id => {
+  ['upload-model'].forEach(id => {
     const sel = document.getElementById(id);
     const hint = document.getElementById(`${id}-hint`);
     if (!sel || !hint) return;
