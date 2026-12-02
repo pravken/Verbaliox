@@ -22,6 +22,15 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
   current settings become «My settings» when they match no mode. The tray's former «Recording only» is now
   «Processing pause».
 
+### Recognition
+
+- **One place for recognition**: the «Recognition» panel shows the versions of the text and the same actions for each
+  — «Recognize again…», «Split by voices», «Delete version», «Merge versions» when there is something to merge.
+- **One window «Recognize again»**: by one model or by several models merged into one text (the models chosen for the
+  recording are kept), the language, the number of speakers and the sound and text processing in one place.
+- **«Listen as the model hears it»** in the player's «Sound» menu: a minute from the current place after the processing
+  done before recognition; for Whisper with «Skip silence» the dropped parts are silent and counted.
+
 ### Recordings, people, export
 
 - **Group by the day recorded or by the day added**: a batch imported today stays together.
@@ -1582,6 +1591,15 @@ Everything of the 0.6.0 betas (Python 3.11, the audit fixes, the new look), and:
 - **В «Без записи»** звонки проходят молча. В «Настройках» видно, какие пункты задаёт режим. Обновление ничего не
   меняет: если настройки не совпадают ни с одним режимом, из них создаётся «Мои настройки». Прежний переключатель
   «Только запись» в трее теперь называется «Пауза обработки».
+
+### Распознавание
+
+- **Распознавание в одном месте**: панель «Распознавание» показывает версии текста и одни и те же действия для любой из
+  них — «Распознать заново…», «Разделить по голосам», «Удалить версию», «Свести версии», когда есть что сводить.
+- **Одно окно «Распознать заново»**: одной моделью или несколькими моделями со сведением в один текст (выбранные модели
+  запоминаются для записи), язык, число говорящих и обработка звука и текста — всё в одном окне.
+- **«Прослушать, как слышит модель»** в меню «Звук» плеера: минута с текущего места после обработки перед распознаванием;
+  для Whisper с пропуском тишины выброшенные места заглушены и посчитаны.
 
 ### Записи, люди, экспорт
 
