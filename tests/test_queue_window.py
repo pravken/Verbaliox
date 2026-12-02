@@ -243,6 +243,12 @@ class OwnLoadTest(unittest.TestCase):
         other = self._two_looks({10: (0.0, 1.0)}, {10: (4.0, 1.0), 12: (3600.0, 100.0)}, {10}, {10, 12})
         self.assertAlmostEqual(other, 50.0)
 
+    def test_a_pid_reused_by_a_new_process_is_a_new_process(self):
+        """ffmpeg ended and a new one got its pid (Windows reuses them soon): the new one's seconds are not
+        taken from the old one's (12 s before, 4 s now: nothing was counted as the program's)."""
+        other = self._two_looks({11: (12.0, 100.0)}, {11: (4.0, 5003.0)}, {11}, {11})
+        self.assertAlmostEqual(other, 50.0)  # 60 % in all, 4 of 40 processor-seconds the new ffmpeg's
+
     def test_the_tracker_reads_the_start_of_a_process(self):
         import os
         import time

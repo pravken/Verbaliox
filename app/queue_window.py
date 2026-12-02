@@ -180,7 +180,7 @@ def _cpu_other(own_pids) -> Optional[float]:
     times = sysinfo._cpu_times()
     own = _tracker().read(own_pids)
     prev_sys, prev_own, prev_at, prev_wall = _prev["sys"], _prev["own"], _prev.get("at") or 0.0, _prev.get("wall") or 0.0
-    _prev.update(sys=times, own={pid: sec for pid, (sec, _started) in own.items()}, at=mono, wall=wall)
+    _prev.update(sys=times, own=dict(own), at=mono, wall=wall)
     if times is None or prev_sys is None or mono <= prev_at:
         return None
     d_idle, d_total = times[0] - prev_sys[0], times[1] - prev_sys[1]
@@ -189,8 +189,10 @@ def _cpu_other(own_pids) -> Optional[float]:
     total = 100.0 * (1 - d_idle / d_total)
     used = 0.0
     for pid, (sec, started) in own.items():
-        if pid in prev_own:
-            used += max(0.0, sec - prev_own[pid])
+        before = prev_own.get(pid)
+        # the same pid with another start: an ended process's pid taken by a new one, not the same process
+        if before is not None and (started is None or before[1] is None or abs(started - before[1]) < 1.0):
+            used += max(0.0, sec - before[0])
         elif started is not None and started >= prev_wall - 1.0:
             used += max(0.0, sec)  # began since the last look: all of it in this one
         # else: an older process that has just become the program's (Ollama found now): its past is not this look's
