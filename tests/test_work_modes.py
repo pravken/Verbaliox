@@ -111,7 +111,13 @@ class WorkModesTest(unittest.TestCase):
                     {"summary": "poem"}, {"rules": {"schedule": [{"days": [], "from": "09:00", "to": "10:00"}]}},
                     {"rules": {"schedule": [{"days": [1], "from": "9", "to": "10:00"}]}},
                     {"rules": {"schedule": [{"days": [1], "from": "10:00", "to": "10:00"}]}},
-                    {"rules": {"title": [f"w{i}" for i in range(30)]}}):
+                    {"rules": {"title": [f"w{i}" for i in range(30)]}},
+                    # found in the audit: an error 500, a raw message of Python, times the page cannot show
+                    {"rules": {"schedule": 123}}, {"rules": {"schedule": [{"days": 1, "from": "09:00", "to": "10:00"}]}},
+                    {"rules": {"schedule": [{"days": ["²"], "from": "09:00", "to": "10:00"}]}},
+                    {"rules": {"schedule": [{"days": [True], "from": "09:00", "to": "10:00"}]}},
+                    {"rules": {"schedule": [{"days": [1], "from": "-0:05", "to": "10:00"}]}},
+                    {"rules": {"schedule": [{"days": [1], "from": "09: 5", "to": "10:00"}]}}):
             with self.assertRaises(ValueError, msg=bad):
                 work_modes.clean(bad, base)
         ok = work_modes.clean({"rules": {"schedule": [{"days": [1, 1, 9], "from": "9:00", "to": "15:00"}],
@@ -369,6 +375,10 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(c.post("/api/work-modes/select", json={"id": "nope"}).status_code, 404)
             r = c.put("/api/work-modes/sum", json={"fields": {"transcribe": "later"}})
             self.assertEqual((r.status_code, r.json()["detail"]), (400, "Режим: недопустимое значение"))
+            r = c.put("/api/work-modes/sum", json={"fields": {"rules": {"schedule": 123}}})
+            self.assertEqual((r.status_code, r.json()["detail"]), (400, "Режим: недопустимое значение"))
+            r = c.put("/api/work-modes/sum", json={"fields": {"rules": {"schedule": [{"days": ["²"], "from": "09:00", "to": "10:00"}]}}})
+            self.assertEqual((r.status_code, r.json()["detail"]), (400, "Режим: выберите дни расписания"))
             made = c.post("/api/work-modes", json={"source": None}).json()["made"]
             self.assertEqual(c.delete(f"/api/work-modes/{made}").status_code, 200)
             # the page cannot write the modes as plain settings

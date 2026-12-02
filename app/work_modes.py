@@ -18,6 +18,7 @@ the mode never stops a recording going on: the next recording, the captions and 
 """
 
 import json
+import re
 import threading
 import time
 import traceback
@@ -146,13 +147,21 @@ def _time(value: Any) -> str:
     text = str(value or "").strip()
     if len(text) == 4 and text[1] == ":":
         text = "0" + text
-    try:
-        h, m = text.split(":")
-        if len(h) == 2 and len(m) == 2 and 0 <= int(h) < 24 and 0 <= int(m) < 60:
-            return text
-    except ValueError:
-        pass
+    # digits only: int() also took «-0:05» and «09: 5», which the page's time field cannot show
+    if re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", text):
+        return text
     raise ValueError("Режим: время нужно в виде ЧЧ:ММ")
+
+
+def _day(d: Any) -> Optional[int]:
+    """A weekday of a schedule rule (0 Monday … 6 Sunday), a number or its digits; None for another value."""
+    if isinstance(d, int) and not isinstance(d, bool):
+        n = d
+    elif isinstance(d, str) and re.fullmatch(r"[0-9]", d.strip()):
+        n = int(d)
+    else:
+        return None
+    return n if 0 <= n <= 6 else None
 
 
 def clean(raw: Dict[str, Any], base: Dict[str, Any]) -> Dict[str, Any]:
@@ -208,10 +217,13 @@ def _clean_rules(v: Any) -> Dict[str, Any]:
     if not isinstance(v, dict):
         raise ValueError("Режим: недопустимое значение")
     schedule = []
-    for x in v.get("schedule") or []:
-        if not isinstance(x, dict):
+    rules = v.get("schedule") or []
+    if not isinstance(rules, list):  # a number here was an error 500
+        raise ValueError("Режим: недопустимое значение")
+    for x in rules:
+        if not isinstance(x, dict) or not isinstance(x.get("days") or [], list):
             raise ValueError("Режим: недопустимое значение")
-        days = sorted({int(d) for d in x.get("days") or [] if str(d).lstrip("-").isdigit() and 0 <= int(d) <= 6})
+        days = sorted({n for n in map(_day, x.get("days") or []) if n is not None})
         a, b = _time(x.get("from")), _time(x.get("to"))
         if not days:
             raise ValueError("Режим: выберите дни расписания")
