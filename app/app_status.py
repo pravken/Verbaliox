@@ -5,6 +5,7 @@ The job queue and live caption sessions live in this process. Recording happens 
 (MediaRecorder), so the page reports its start and end through /api/ui/state.
 """
 
+import threading
 import time
 from typing import Any, Dict, List, Optional
 
@@ -79,6 +80,7 @@ def asr_model(meeting_id: int) -> str:
 
 
 _notices: List[Dict[str, Any]] = []  # Windows notifications the tray shows next (run.py)
+_notices_lock = threading.Lock()  # added by the server's threads, taken by the tray's: none lost in between
 
 AUTO_SOURCES = {"call": "звонок", "calendar": "встреча по календарю", "meeting": "встреча Teams"}
 AUTO_SOURCES_EN = {"call": "call", "calendar": "calendar meeting", "meeting": "Teams meeting"}
@@ -105,21 +107,24 @@ def auto_recording_notice(started: bool, source: str, name: str = "") -> Dict[st
         text = (f"{what} · " if what else "") + tr("отправлена на расшифровку", "sent for transcription")
     # a click on it opens the studio with the recording running, or the recording saved
     notice = {"title": title, "text": text, "target": "studio" if started else "last", "always": True}
-    _notices.append(notice)
-    del _notices[:-5]
+    with _notices_lock:
+        _notices.append(notice)
+        del _notices[:-5]
     return notice
 
 
 def add_notice(title: str, text: str, target: str = "") -> None:
     """A Windows notification the tray shows next (a click opens `target`, static/js/home.js openFromNotice);
     not shown in the quiet mode (run.py TrayController._show_notices)."""
-    _notices.append({"title": title, "text": text, "target": target})
-    del _notices[:-5]
+    with _notices_lock:
+        _notices.append({"title": title, "text": text, "target": target})
+        del _notices[:-5]
 
 
 def take_notices() -> List[Dict[str, Any]]:
-    out = list(_notices)
-    _notices.clear()
+    with _notices_lock:
+        out = list(_notices)
+        _notices.clear()
     return out
 
 

@@ -238,3 +238,26 @@ class QuietModeNoticesTest(unittest.TestCase):
                     mock.patch("app.economy.until", return_value=0):
                 app._set_economy("30")
             self.assertEqual(app.tray.notify.call_count, shown, quiet)
+
+    def test_a_notice_added_while_the_tray_takes_them_is_not_lost(self):
+        """take_notices copied the list, then cleared it: one added in between (from a server thread) was lost."""
+        import threading
+
+        from app import app_status
+
+        class Notices(list):
+            def clear(self):  # copied by take_notices, not cleared yet: another thread adds a notice meanwhile
+                if not threads:
+                    adder = threading.Thread(target=app_status.add_notice, args=("Обновление", "Готово к установке"))
+                    threads.append(adder)
+                    adder.start()
+                    adder.join(0.3)  # held until the notices are taken, where they are taken under a lock
+                super().clear()
+
+        threads = []
+        with mock.patch.object(app_status, "_notices", Notices()):
+            app_status.add_notice("В 10:00 — «Планёрка»", "Через 5 минут")
+            first = app_status.take_notices()
+            threads[0].join(3)
+            later = app_status.take_notices()
+        self.assertEqual([n["title"] for n in first + later], ["В 10:00 — «Планёрка»", "Обновление"])
