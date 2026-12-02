@@ -2308,10 +2308,11 @@ await step('an online meeting waits for its call', async () => {
   await page.route('**/api/calls/status', r => r.fulfill({ status: 200, contentType: 'application/json',
     body: JSON.stringify({ supported: true, active: false, running: true, meeting_app: mic.app, mic_now: mic.app ? ['ms-teams.exe'] : [] }) }));
   await page.evaluate(() => {
-    window.__hmSaved = { q: shellQuickRecord, rec: isRecording, load: hmLoadEvents, st: hmMeetingState, note: autoRecordNotice,
-      events: home.events, started: new Set(home.started), warned: new Set(home.warned) };
-    window.__hmRec = { starts: 0, on: false };
-    shellQuickRecord = async () => { window.__hmRec.starts++; window.__hmRec.on = !window.__hmRec.on; };
+    window.__hmSaved = { start: shellRecordStart, stop: shellRecordStop, rec: isRecording, load: hmLoadEvents, st: hmMeetingState,
+      note: autoRecordNotice, events: home.events, started: new Set(home.started), warned: new Set(home.warned) };
+    window.__hmRec = { starts: 0, on: false };  // starts: the starts and the stops asked for
+    shellRecordStart = async () => { window.__hmRec.starts++; window.__hmRec.on = true; return true; };
+    shellRecordStop = async () => { window.__hmRec.starts++; window.__hmRec.on = false; };
     isRecording = () => window.__hmRec.on;
     hmLoadEvents = async () => {};
     hmMeetingState = () => 'on';
@@ -2362,10 +2363,132 @@ await step('an online meeting waits for its call', async () => {
     await page.unroute('**/api/calls/status');
     await page.evaluate(() => {
       const s = window.__hmSaved;
-      shellQuickRecord = s.q; isRecording = s.rec; hmLoadEvents = s.load; hmMeetingState = s.st; autoRecordNotice = s.note;
-      home.events = s.events; home.started = s.started; home.warned = s.warned;
+      shellRecordStart = s.start; shellRecordStop = s.stop; isRecording = s.rec; hmLoadEvents = s.load; hmMeetingState = s.st;
+      autoRecordNotice = s.note; home.events = s.events; home.started = s.started; home.warned = s.warned;
       hmAutoRec = null; hmJoin = null; hmCallWatch = null; home.userStopped = new Set();
     });
+  }
+});
+
+// The calendar starts its recording by a start of its own, never by the toggle of the red button (found in review: a
+// call's recording still starting was stopped or taken over by the calendar's start a moment later); a start that did
+// not take says nothing; «Записать» keeps an online meeting online and is not held by a recording stopped a moment ago;
+// a Teams meeting followed into the next one leaves the first meeting's end out of the next recording
+await step('an automatic start leaves a starting recording alone', async () => {
+  await page.route('**/api/calls/status', r => r.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify({ supported: true, active: false, running: true, meeting_app: 'teams', mic_now: ['ms-teams.exe'] }) }));
+  await page.evaluate(() => {
+    window.__ar = { saved: { rec: isRecording, load: hmLoadEvents, st: hmMeetingState, note: autoRecordNotice, prep: prepareStudio,
+      scr: wmApplyScreen, live: startLiveRecording, stop: stopAndTranscribeRecording, toast: showToast, quick: quickRecord,
+      modal: openRecordModal, events: home.events, started: new Set(home.started), warned: new Set(home.warned),
+      title: document.getElementById('record-title-input').value, preset: state.recPresetId },
+      on: false, prepared: 0, starts: 0, stops: 0, quick: 0, toasts: [] };
+    const ar = window.__ar;
+    isRecording = () => ar.on;
+    hmLoadEvents = async () => {};
+    hmMeetingState = () => 'on';
+    autoRecordNotice = () => {};
+    prepareStudio = async (id) => { ar.prepared++; ar.preset = id; };
+    wmApplyScreen = async () => {};
+    openRecordModal = async () => {};
+    startLiveRecording = async () => { ar.starts++; if (!_recStarting) ar.on = !ar.fail; };
+    stopAndTranscribeRecording = async () => { ar.stops++; ar.on = false; };
+    quickRecord = async () => { ar.quick++; };
+    showToast = (text) => { ar.toasts.push(String(text)); };
+    const now = Date.now();
+    home.events = [{ key: 'scenario|race', title: 'Планёрка', online: true, attendees: [], s: new Date(now - 30e3), e: new Date(now + 30 * 60e3) }];
+    hmAutoRec = null; hmJoin = null; hmCallWatch = null; home.userStopped = new Set(); home.started = new Set();
+  });
+  try {
+    // a call's recording is starting (its microphone not answered yet): the joined call does not start another
+    const race = await page.evaluate(async () => {
+      const ar = window.__ar;
+      _recStarting = true;
+      hmJoin = { key: 'scenario|race', since: Date.now() - 60e3 };
+      await hmJoinTick();
+      const started = await shellRecordStart();
+      await handleCallEvent({ state: 'started', app: 'teams', name: 'Teams' });
+      _recStarting = false;
+      return [ar.prepared, ar.stops, ar.quick, !!hmAutoRec, home.started.has('scenario|race'), started];
+    });
+    expect(race.join() === '0,0,0,false,false,false', `a start ran into the recording starting: ${race}`);
+    // the start did not take (the microphone refused): no «Запись началась», nothing kept for the meeting. It was
+    // asked with the work mode's preset, not the one the studio was left with
+    const failed = await page.evaluate(async () => {
+      const ar = window.__ar;
+      ar.fail = true; ar.toasts = [];
+      state.recPresetId = defaultRecordPresetId() === 'note' ? 'system' : 'note';
+      await hmStartAuto(home.events[0], 'teams');
+      ar.fail = false;
+      return [ar.starts, ar.toasts.length, !!hmAutoRec, ar.preset === defaultRecordPresetId()];
+    });
+    expect(failed.join() === '1,0,false,true', `a start that did not take was reported or kept, or not with the mode's preset: ${failed}`);
+    // «Записать» on an online meeting: kept online; a recording stopped by hand a moment ago does not hold it
+    const now = await page.evaluate(async () => {
+      const ar = window.__ar;
+      hmAutoRec = hmRecOf({ key: 'scenario|before', e: new Date(), title: '' }, '');  // stopped by hand, the tick not come yet
+      await hmRecordNow('scenario|race');
+      return [ar.on, hmAutoRec && hmAutoRec.key, hmAutoRec && hmAutoRec.online, hmUserStopped().has('scenario|before')];
+    });
+    expect(now.join() === 'true,scenario|race,true,true', `«Записать» lost the online meeting or was held: ${now}`);
+    // Teams went on to the next meeting: the first meeting's recording is done, its end no longer stops the next one
+    const next = await page.evaluate(async () => {
+      await meetingSwitchTo('Следующая');
+      return [hmAutoRec === null, home.started.has('scenario|race'), hmUserStopped().has('scenario|race')];
+    });
+    expect(next.join() === 'true,true,false', `the next meeting kept the first one's recording state: ${next}`);
+  } finally {
+    await page.unroute('**/api/calls/status');
+    await page.evaluate(() => {
+      const s = window.__ar.saved;
+      isRecording = s.rec; hmLoadEvents = s.load; hmMeetingState = s.st; autoRecordNotice = s.note; prepareStudio = s.prep;
+      wmApplyScreen = s.scr; startLiveRecording = s.live; stopAndTranscribeRecording = s.stop; showToast = s.toast;
+      quickRecord = s.quick; openRecordModal = s.modal;
+      home.events = s.events; home.started = s.started; home.warned = s.warned;
+      hmAutoRec = null; hmJoin = null; hmCallWatch = null; home.userStopped = new Set(); _recStarting = false;
+      Object.assign(meetingFollow, { base: '', cand: '', goneSince: 0, busy: false, since: 0, off: false });
+      state.callRecording = null;
+      document.getElementById('record-title-input').value = s.title;
+      state.recPresetId = s.preset;
+    });
+  }
+});
+
+// The screen of a recording (G-23 of the review): the list of windows is filled by its last read only (an older read
+// answered later put another window in place of the meeting's), and a screen that does not start leaves the sound
+// recording with a word to the user instead of ending the whole recording
+await step('the screen of a recording: the last list of windows, the sound without a screen', async () => {
+  let n = 0;
+  await page.route('**/api/record/screen/windows', async r => {
+    const first = ++n === 1;
+    if (first) await sleep(600);  // the older read answers last
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ supported: true,
+      windows: first ? [{ title: 'Блокнот' }] : [{ title: 'Блокнот' }, { title: 'Планёрка | Microsoft Teams' }] }) });
+  });
+  try {
+    const picked = await page.evaluate(async () => {
+      const older = loadScreenWindows();
+      await loadScreenWindows();
+      document.getElementById('record-window-select').value = 'Планёрка | Microsoft Teams';
+      await older;
+      return document.getElementById('record-window-select').value;
+    });
+    expect(picked === 'Планёрка | Microsoft Teams', `an older list of windows replaced the meeting's window: «${picked}»`);
+    const sound = await page.evaluate(async () => {
+      const saved = { cap: startAppScreenCapture, warn: showWarning };
+      const said = [];
+      startAppScreenCapture = async () => { throw new Error('Не удалось начать запись экрана: Could not find window'); };
+      showWarning = text => said.push(String(text));
+      let threw = false;
+      try { await startAppScreenOrSound('Планёрка | Microsoft Teams'); } catch (e) { threw = true; } finally {
+        startAppScreenCapture = saved.cap; showWarning = saved.warn;
+      }
+      return [threw, _recScreenId, said.join(' / ')];
+    });
+    expect(!sound[0] && !sound[1] && /только звук|only the sound/.test(sound[2]), `a screen that did not start ended the recording: ${sound}`);
+  } finally {
+    await page.unroute('**/api/record/screen/windows');
+    await page.evaluate(() => loadScreenWindows());
   }
 });
 
