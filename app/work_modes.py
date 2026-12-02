@@ -233,7 +233,7 @@ def _normalize(m: Dict[str, Any], settings: Dict[str, str]) -> Optional[Dict[str
         out = clean({k: v for k, v in m.items() if k != "name"}, base)
     except (ValueError, TypeError):
         out = base
-    out["name"] = " ".join(str(m.get("name") or "").split())[:60] or ("" if out["builtin"] else "Мой режим")
+    out["name"] = " ".join(str(m.get("name") or "").split())[:60] or ("" if out["builtin"] else _tr("Мой режим", "My mode"))
     return out
 
 
@@ -308,7 +308,7 @@ def ensure() -> None:
         if found:
             active = found["id"]
         else:
-            own = {**now, "id": "mine", "icon": "custom", "name": "Мои настройки", "builtin": False}
+            own = {**now, "id": "mine", "icon": "custom", "name": _tr("Мои настройки", "My settings"), "builtin": False}
             modes.append(own)
             active = own["id"]
         _store({"work_modes": json.dumps(modes, ensure_ascii=False), "work_mode": active,
@@ -714,6 +714,11 @@ def _lang() -> str:
     from app.ui_lang import current
 
     return current()
+
+
+def _tr(ru: str, en: str) -> str:
+    """A name the program gives a mode of the user's, in the language of the interface."""
+    return en if _lang() == "en" else ru
 
 
 def state(settings: Optional[Dict[str, str]] = None) -> Dict[str, Any]:

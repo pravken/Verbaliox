@@ -65,6 +65,16 @@ function wmTake(data) {
   if (typeof renderStrip === 'function') renderStrip();
 }
 
+// The language of the interface changed (static/js/core.js setUILanguage): the switch, the strip, the captions of
+// Settings and the editor are drawn by script, not by data-i18n
+function wmRelabel() {
+  if (!WM.data) return;
+  renderModeSwitch();
+  renderModeStrip();
+  wmMarkSettings();
+  if (!document.getElementById('modal-modes')?.classList.contains('hidden')) renderModesEditor();
+}
+
 function wmModes() { return (WM.data && WM.data.modes) || []; }
 function wmMode(id) { return wmModes().find(m => m.id === id) || null; }
 function wmInForce() { return WM.data ? wmMode(WM.data.effective.id) : null; }

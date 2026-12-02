@@ -4281,6 +4281,21 @@ await step('work modes: a mode picked by hand holds over a meeting of its own', 
   expect(got.inHold === null && got.later === true && got.byHand === true, `a meeting's own mode beat the hold: ${JSON.stringify(got)}`);
 });
 
+// The switch, the strip and the captions of Settings are drawn by script: a change of the interface's language draws
+// them again (found in the audit: the strip of «Сегодня» stayed in Russian in the English interface)
+await step('work modes: drawn again in the language of the interface', async () => {
+  const got = await page.evaluate(async () => {
+    await wmLoad();
+    const was = state.uiLang;
+    setUILanguage(was === 'en' ? 'ru' : 'en');
+    const strip = document.getElementById('td-mode').textContent, sw = document.querySelector('#td-modes [data-mode="off"]').title;
+    const ok = strip.includes(t('wmGrpWhen')) && strip.includes(t('wmGrpAfter')) && sw === t('wmName_off');
+    setUILanguage(was);
+    return { ok, strip: strip.slice(0, 80), sw };
+  });
+  expect(got.ok, `the work modes stayed in the other language: ${JSON.stringify(got)}`);
+});
+
 // The player docked under the other sections (reported by the user: a recording played on after another section was
 // opened, and nothing showed what was playing or where; then asked for the player itself, not a small copy). The same
 // #player-footer element moves into #player-dock with its sizes kept, the section above gets shorter, play / pause

@@ -71,6 +71,14 @@ class WorkModesTest(unittest.TestCase):
         self.assertEqual((mine["record"], mine["summary"], mine["note"], mine["captions"]), ("calendar", "", True, True))
         self.assertEqual(work_modes.apply(mine), {})  # applying it changes nothing
 
+    def test_the_users_mode_is_named_in_the_language_of_the_interface(self):
+        _reset(meet_auto_all="true")
+        with mock.patch("app.ui_lang.current", return_value="en"):
+            work_modes.ensure()
+            modes = work_modes.load()
+            self.assertEqual(work_modes.by_id(modes, "mine")["name"], "My settings")
+            self.assertEqual(work_modes._normalize({"id": "m1", "name": ""}, get_all_settings())["name"], "My mode")
+
     def test_a_tray_pick_before_the_modes_are_made_keeps_the_users_settings(self):
         # the tray is up before the server makes the modes (run.py): its menu and a pick made then come first
         _reset(meet_auto_all="true", call_auto_record="true", auto_summary="true", record_transcribe="now")
