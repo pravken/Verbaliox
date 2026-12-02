@@ -41,6 +41,7 @@ _running: Dict[int, int] = {}  # recording → the thread its automatic analysis
 _interrupted: Set[int] = set()  # recordings whose analysis a meeting broke off
 _state = {"busy": "", "quiet_since": 0.0, "started": False, "ended": 0.0, "ended_kind": "", "looked": False}
 _sent: Set[int] = set()  # marked recordings sent to the queue since the last meeting: once each, not every poll
+_no_model: Set[int] = set()  # marked recordings whose analysis found no analysis model: sent again once there is one
 
 
 def enabled(settings: Optional[Dict[str, str]] = None) -> bool:
@@ -164,6 +165,16 @@ def sent_again(meeting_id: int) -> None:
     it again before the next meeting."""
     with _lock:
         _sent.discard(int(meeting_id))
+
+
+def came_back(meeting_id: int, no_model: bool = False) -> None:
+    """The analysis sent to the queue ended with its mark kept (app/transcriber._analysis_runner): a meeting
+    began meanwhile — one shorter than a poll never cleared _sent — or there was no analysis model (no_model:
+    sent again once there is one, not at every poll meanwhile). check() may send it again."""
+    with _lock:
+        _sent.discard(int(meeting_id))
+        if no_model:
+            _no_model.add(int(meeting_id))
 
 
 def done(meeting_id: int) -> None:
@@ -397,10 +408,24 @@ def check(now: Optional[float] = None) -> str:
         from app import transcriber
 
         window = None
+        model: Optional[bool] = None
         for meeting_id, asked in pending_asked():
             with _lock:
                 if meeting_id in _sent:
                     continue
+                no_model = meeting_id in _no_model
+            if no_model:  # its analysis found no model: sent again once there is one
+                if model is None:
+                    try:
+                        from app import llm
+
+                        model = bool(llm.available())
+                    except Exception:
+                        model = False
+                if not model:
+                    continue
+                with _lock:
+                    _no_model.discard(meeting_id)
             if not asked:  # «Фоновая обработка» holds the automatic ones: they stay marked meanwhile
                 window = window_hold(now) if window is None else window
                 if window:

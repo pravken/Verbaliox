@@ -1150,6 +1150,7 @@ def _analysis_runner(meeting_id: int, asked: bool = False) -> str:
     if meeting_guard.busy(settings):  # a meeting began while it waited in the queue
         if asked:
             meeting_guard.defer(meeting_id, asked=True)  # done when it ends, still as asked
+        meeting_guard.came_back(meeting_id)  # sent again after it, even when it was shorter than a poll
         return "Анализ — после окончания встречи"
     m = get_meeting(meeting_id) or {}
     segments, speakers = m.get("segments") or [], m.get("speakers") or {}
@@ -1163,7 +1164,10 @@ def _analysis_runner(meeting_id: int, asked: bool = False) -> str:
         from app import llm
 
         if not llm.available(settings):
-            # no analysis model now (Ollama removed): the mark stays, said plainly
+            # no analysis model now (Ollama removed): the mark stays, said plainly; sent again once there is one
+            if asked:
+                meeting_guard.defer(meeting_id, asked=True)
+            meeting_guard.came_back(meeting_id, no_model=True)
             return "Анализ ждёт модель анализа: она недоступна"
         with meeting_guard.guard(meeting_id):
             _auto_analysis(meeting_id, settings, segments, speakers, lang)
