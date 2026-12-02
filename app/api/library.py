@@ -862,7 +862,7 @@ def api_precise_models(meeting_id: int) -> Dict[str, Any]:
     if main == speech_route.AUTO:
         main, _ = speech_route.resolve(settings, choice, lambda: heard if heard and heard != "auto" else None)
     lang = choice if choice not in ("auto", "mixed") else (heard if heard not in ("", "auto", "mixed") else None)
-    extra = ensemble_models(settings, main, lang, choice == "mixed")
+    extra = ensemble_models(settings, main, lang, choice == "mixed", (m.get("processing") or {}).get("ensemble_models"))
     return {"models": [main, *extra]}
 
 class MeetingReconfigurePayload(BaseModel):
@@ -871,6 +871,29 @@ class MeetingReconfigurePayload(BaseModel):
     num_speakers_hint: int = 0
     # What is done to the sound and the text (database.PROCESSING_KEYS); None keeps the recording's
     processing: Optional[Dict[str, bool]] = None
+    # «Несколькими моделями и свести»: the models of this recording's precise mode (with processing.ensemble)
+    ensemble_models: Optional[List[str]] = None
+
+
+def _ensemble_models_for(models: List[str], main: str) -> List[str]:
+    """The models chosen for the precise mode of one recording: of the catalog, downloaded, at least two;
+    the recording's model leads (its speakers are the merge's), else the first one chosen."""
+    from app import asr_onnx
+    from app.model_manager import WHISPER_CATALOG, format_whisper_model_name, is_whisper_model_installed
+
+    whisper_ids = {x["id"] for x in WHISPER_CATALOG}
+    picked = list(dict.fromkeys(str(x).strip() for x in models if str(x).strip()))
+    if len(picked) > 8:
+        raise HTTPException(status_code=400, detail="Слишком много моделей для сведения")
+    for model in picked:
+        if not asr_onnx.is_onnx_model(model) and model not in whisper_ids:
+            raise HTTPException(status_code=400, detail="Неизвестная модель распознавания")
+        installed = asr_onnx.is_installed(model) if asr_onnx.is_onnx_model(model) else is_whisper_model_installed(model)
+        if not installed:
+            raise HTTPException(status_code=400, detail=f"Модель {format_whisper_model_name(model)} не скачана")
+    if len(picked) < 2:
+        raise HTTPException(status_code=400, detail="Для сведения выберите хотя бы две модели")
+    return [main] + [x for x in picked if x != main] if main in picked else picked
 
 @router.post("/api/meetings/{meeting_id}/reconfigure")
 def api_reconfigure_meeting(meeting_id: int, payload: MeetingReconfigurePayload) -> Dict[str, Any]:
@@ -881,10 +904,16 @@ def api_reconfigure_meeting(meeting_id: int, payload: MeetingReconfigurePayload)
         raise HTTPException(status_code=404, detail="Встреча не найдена")
     _ensure_not_processing(meeting_id)
     _check_model(payload.model_name)
+    model_name = payload.model_name.strip() or "large-v3-turbo"
+    processing: Optional[Dict[str, Any]] = dict(payload.processing) if payload.processing is not None else None
+    if processing is not None and processing.get("ensemble") and payload.ensemble_models is not None:
+        chosen = _ensemble_models_for(payload.ensemble_models, model_name)
+        model_name = chosen[0]  # the one that leads: its speakers go to the merged text
+        processing["ensemble_models"] = chosen
 
     update_meeting_fields(
         meeting_id,
-        model_name=payload.model_name.strip() or "large-v3-turbo",
+        model_name=model_name,
         language=payload.language.strip() or "auto",
         language_choice=payload.language.strip() or "auto",
         num_speakers_hint=max(0, min(20, int(payload.num_speakers_hint))),
@@ -892,7 +921,7 @@ def api_reconfigure_meeting(meeting_id: int, payload: MeetingReconfigurePayload)
     if payload.processing is not None:
         from app.database import set_meeting_processing
 
-        set_meeting_processing(meeting_id, payload.processing)
+        set_meeting_processing(meeting_id, processing)
     update_meeting_progress(
         meeting_id,
         status="queued",
