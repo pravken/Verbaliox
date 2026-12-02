@@ -26,7 +26,7 @@ const LT_COLS = {
 const LT_DEFAULT_COLS = ['name', 'feature', 'date', 'added', 'duration', 'people', 'lang', 'status'];
 const LT_MORE_COLS = ['size', 'model', 'tasks', 'folder'];
 const LT_ORDER = [...LT_DEFAULT_COLS.slice(1), ...LT_MORE_COLS];  // the columns of «Колонки», the name always stays
-const LT_GROUPS = ['day', 'feature', 'folder', 'none'];
+const LT_GROUPS = ['day', 'added', 'feature', 'folder', 'none'];  // «day»: the day recorded, «added»: the day added
 const LT_VIEWS = ['table', 'cards', 'folders'];
 const LT_CHIPS = ['all', 'summary', 'untranscribed', 'video'];
 const LT_KEY = 'verbaliox_library_table';
@@ -68,13 +68,15 @@ function ltPrefs() {
     widths: p.widths && typeof p.widths === 'object' ? p.widths : {},
     sort: LT_COLS[p.sort] ? p.sort : 'date',
     dir: p.dir === 'asc' ? 'asc' : 'desc',
-    group: LT_GROUPS.includes(p.group) ? p.group : 'day',
+    // the days added were once the day groups of «Добавлено» sorted: kept for those who sorted so
+    group: p.group === 'day' && p.sort === 'added' && !p.addedGroup ? 'added' : LT_GROUPS.includes(p.group) ? p.group : 'day',
     feature: typeof p.feature === 'string' ? p.feature : '',
     folderFilter: typeof p.folderFilter === 'string' ? p.folderFilter : '',
     view: LT_VIEWS.includes(p.view) ? p.view : 'table',
     dense: p.dense === true || p.view === 'compact',  // «Строки: Компактные» (the former view «Компактно»)
     folder: typeof p.folder === 'string' ? p.folder : '',  // the folder open in «Папки»: its id, or 'none'
     addedShown: true,
+    addedGroup: true,
   };
 }
 
@@ -153,9 +155,9 @@ function ltRecTip(m) {
   return `${t('ltCol_date')}: ${ltDate(at, false, true)}${from ? ` — ${t(`ltRecFrom_${from}`)}` : ''}`;
 }
 
-// The day headings of «Таблица» follow the date sorted by: «Добавлено» sorted groups by the day added
+// The day headings of «Таблица»: «По дням записи» (recorded_at) or «По дням добавления» (created_at)
 function ltDayField() {
-  return ltPrefs().sort === 'added' ? 'created_at' : 'recorded_at';
+  return ltPrefs().group === 'added' ? 'created_at' : 'recorded_at';
 }
 
 // «Дата» in one form down the column: the time under a day's heading, the day and the time without one
@@ -169,7 +171,7 @@ function ltDate(s, timeOnly = false, fullYear = false) {
 }
 
 function ltByDay() {
-  return ltPrefs().group === 'day' && ltPrefs().view !== 'cards' && ltPrefs().view !== 'folders';
+  return ['day', 'added'].includes(ltPrefs().group) && ltPrefs().view !== 'cards' && ltPrefs().view !== 'folders';
 }
 
 // --- The cells ---
@@ -369,12 +371,14 @@ function ltGroups(list) {
   const p = ltPrefs();
   if (p.group === 'none') return [['none', t('ltAllRecordings'), list]];
   const keyOf = {
-    day: m => String((ltDayField() === 'created_at' ? m.created_at : m.recorded_at) || m.created_at || '').slice(0, 10),
+    day: m => String(m.recorded_at || m.created_at || '').slice(0, 10),
+    added: m => String(m.created_at || '').slice(0, 10),
     feature: m => String((m.features || [])[0] || ''),
     folder: m => (m.folder_id != null && folderById(m.folder_id) ? String(m.folder_id) : ''),
   }[p.group];
   const label = {
     day: k => libDateLabel(k, 'day'),
+    added: k => libDateLabel(k, 'day'),
     feature: k => libDateLabel(k, 'feature'),
     folder: k => (k ? ltFolder({ folder_id: Number(k) }) : t('ltNoFolder')),
   }[p.group];
@@ -385,7 +389,7 @@ function ltGroups(list) {
     buckets.get(k).push(m);
   }
   const keys = [...buckets.keys()];
-  if (p.group === 'day') keys.sort((a, b) => (a < b ? 1 : a > b ? -1 : 0) * ((p.sort === 'date' || p.sort === 'added') && p.dir === 'asc' ? -1 : 1));
+  if (p.group === 'day' || p.group === 'added') keys.sort((a, b) => (a < b ? 1 : a > b ? -1 : 0) * ((p.sort === 'date' || p.sort === 'added') && p.dir === 'asc' ? -1 : 1));
   else keys.sort((a, b) => (!a) - (!b) || _libCollator.compare(label(a), label(b)));
   return keys.map(k => [p.group, label(k), buckets.get(k)]);
 }
@@ -1043,7 +1047,11 @@ function ltOpen(id) {
     const hc = e.target.closest('.lt-hc[data-col]');
     if (hc) {
       const c = hc.dataset.col, p = ltPrefs();
-      ltSave(p.sort === c ? { dir: p.dir === 'asc' ? 'desc' : 'asc' } : { sort: c, dir: ['name', 'feature', 'people', 'lang', 'model', 'folder'].includes(c) ? 'asc' : 'desc' });
+      const next = p.sort === c ? { dir: p.dir === 'asc' ? 'desc' : 'asc' } : { sort: c, dir: ['name', 'feature', 'people', 'lang', 'model', 'folder'].includes(c) ? 'asc' : 'desc' };
+      // the day groups follow the date sorted by: «Добавлено» — the days added, «Дата записи» — the days recorded
+      if (p.group === 'day' && c === 'added') next.group = 'added';
+      if (p.group === 'added' && c === 'date') next.group = 'day';
+      ltSave(next);
       renderLibTable();
       return;
     }

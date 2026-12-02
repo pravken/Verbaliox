@@ -1451,7 +1451,22 @@ await step('records: recording date and date added', async () => {
     want: state.meetings.slice().sort((a, b) => (b.created_at > a.created_at) - (b.created_at < a.created_at) || a.id - b.id).map(m => m.id) }));
   expect(byAdded.sort === 'added' && JSON.stringify(byAdded.ids) === JSON.stringify(byAdded.want), `sorted by the date added: ${JSON.stringify(byAdded)}`);
   expect(JSON.stringify(byAdded.ids) !== JSON.stringify(r.byDate), `«Добавлено» sorts as «Дата записи»: ${JSON.stringify([byAdded.ids, r.byDate])}`);
-  await page.evaluate(() => { ltSave({ sort: 'date', dir: 'desc' }); renderLibTable(); });
+  // the day groups: «По дням добавления» after «Добавлено» sorted, said on the chip; a recording added on a later day
+  // than recorded is under the day added there and under the day recorded with «По дням записи» (a batch added today
+  // stays together under today)
+  const groupOf = () => page.evaluate(() => {
+    const m = state.meetings.find(x => x.recorded_from === 'meta');
+    return { chip: document.querySelector('#lt-group-btn').textContent.trim(), group: ltPrefs().group,
+      title: (ltGroups(ltSorted(state.meetings.filter(x => ltMatches(x)))).find(g => g[2].some(x => x.id === m.id)) || [])[1],
+      added: libDateLabel(m.created_at.slice(0, 10), 'day'), recorded: libDateLabel(m.recorded_at.slice(0, 10), 'day') };
+  });
+  const ga = await groupOf();
+  expect(ga.group === 'added' && ga.chip === 'По дням добавления' && ga.title === ga.added && ga.added !== ga.recorded, `grouped by the day added: ${JSON.stringify(ga)}`);
+  await page.click('#lt-body .lt-hc[data-col="date"]');
+  await sleep(200);
+  const gd = await groupOf();
+  expect(gd.group === 'day' && gd.chip === 'По дням записи' && gd.title === gd.recorded, `grouped by the day recorded: ${JSON.stringify(gd)}`);
+  await page.evaluate(() => { ltSave({ sort: 'date', dir: 'desc', group: 'day' }); renderLibTable(); });
   // «Сведения» of that recording
   const info = await page.evaluate(async () => {
     const m = state.meetings.find(x => x.recorded_from === 'meta');
