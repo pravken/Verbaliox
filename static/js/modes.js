@@ -77,8 +77,12 @@ function wmSilent() {
   return !!m && m.record === 'none';
 }
 
-// A meeting with a mode of its own (a rule of a mode): whether that mode records it by itself (null: no mode of its own)
+// A meeting with a mode of its own (a rule of a mode): whether that mode records it by itself (null: no mode of its own).
+// A mode picked by hand while a rule is in force holds until its window ends (app/work_modes.py): a meeting that
+// starts meanwhile goes by the mode picked by hand, as the server applies it
 function wmMeetingRecords(ev) {
+  const eff = WM.data && WM.data.effective;
+  if (ev && eff && eff.reason === 'held' && (!ev.s || ev.s.getTime() < eff.until * 1000)) return null;
   const m = ev && ev.mode ? wmMode(ev.mode) : null;
   return m ? (m.record === 'calendar' || m.record === 'calendar_calls') : null;
 }

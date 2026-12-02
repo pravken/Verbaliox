@@ -4264,6 +4264,23 @@ await step('work modes: the screen of a mode does not stay', async () => {
   expect(got.byMode === 'app_desktop' && got.afterSwitch === '' && got.byButton === '', `the screen of the mode stayed: ${JSON.stringify(got)}`);
 });
 
+// A mode picked by hand while a rule is in force holds until the rule's window ends (found in the audit: «Без записи»
+// picked by hand, and a meeting whose own mode records was recorded all the same): a meeting starting in the hold goes
+// by the mode picked by hand, a later one by its own
+await step('work modes: a mode picked by hand holds over a meeting of its own', async () => {
+  const got = await page.evaluate(() => {
+    const keep = WM.data, now = Date.now();
+    const at = min => ({ mode: 'sum', s: new Date(now + min * 60e3) });
+    WM.data = { ...keep, effective: { id: 'off', reason: 'held', title: '', until: now / 1000 + 3600 } };
+    const inHold = wmMeetingRecords(at(10)), later = wmMeetingRecords(at(120));
+    WM.data = { ...keep, effective: { id: 'off', reason: 'hand', title: '', until: 0 } };
+    const byHand = wmMeetingRecords(at(10));
+    WM.data = keep;
+    return { inHold, later, byHand };
+  });
+  expect(got.inHold === null && got.later === true && got.byHand === true, `a meeting's own mode beat the hold: ${JSON.stringify(got)}`);
+});
+
 // The player docked under the other sections (reported by the user: a recording played on after another section was
 // opened, and nothing showed what was playing or where; then asked for the player itself, not a small copy). The same
 // #player-footer element moves into #player-dock with its sizes kept, the section above gets shorter, play / pause
