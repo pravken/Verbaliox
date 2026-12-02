@@ -2159,7 +2159,7 @@ function transcriptGroupHtml(group) {
   const first = group.segs[0];
   const ids = group.segs.map(x => Number(x.id) || 0);
   const spk = speakers[first.speaker] || { name: first.speaker || 'Speaker', color: '#0A84FF' };
-  const options = Object.keys(speakers).map(k =>
+  const options = sortNames(Object.keys(speakers), k => speakers[k].name).map(k =>
     `<option value="${escapeHtml(k)}" ${k === first.speaker ? 'selected' : ''} class="bg-apple-card text-white">${escapeHtml(speakers[k].name)}</option>`).join('');
   const lang = state.activeMeeting && state.activeMeeting.language;
   const piece = seg => {
@@ -2716,7 +2716,7 @@ function transcriptChatGroupHtml(group) {
   const first = group.segs[0];
   const ids = group.segs.map(x => Number(x.id) || 0);
   const spk = speakers[first.speaker] || { name: first.speaker || 'Speaker', color: '#0A84FF' };
-  const options = Object.keys(speakers).map(k =>
+  const options = sortNames(Object.keys(speakers), k => speakers[k].name).map(k =>
     `<option value="${escapeHtml(k)}" ${k === first.speaker ? 'selected' : ''} class="bg-apple-card text-white">${escapeHtml(speakers[k].name)}</option>`).join('');
   const lang = state.activeMeeting && state.activeMeeting.language;
   const bubble = seg => {

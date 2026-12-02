@@ -2877,6 +2877,62 @@ await step('replace person names in alphabetical order', async () => {
   expect(names === 'Анна,Олег,|,Борис,Яна', `the names are not in alphabetical groups: ${JSON.stringify(r)}`);
 });
 
+// Every list of people to pick from is in alphabetical order (asked by the user: «везде по алфавиту»): the case and
+// «ё»/«е» do not separate names, in a Russian interface Cyrillic names come first, then Latin ones (as Intl orders
+// them for ru-RU); the user («Я») stays first where pinned
+await step('people lists in alphabetical order', async () => {
+  const mixed = ['Яна Орлова', 'ёлкин Пётр', 'Zoe Kim', 'Борис Ким', 'Елкин Иван', 'алла Смирнова', 'Anna Lee', 'Ежов Олег'];
+  const abc = 'алла Смирнова,Борис Ким,Ежов Олег,Елкин Иван,ёлкин Пётр,Яна Орлова,Anna Lee,Zoe Kim';
+  // the assignee picker of a task: the people of its recording, then the others, each group in order
+  const pick = await page.evaluate(names => {
+    const keep = TK.data;
+    TK.data = { ...keep, tasks: [{ id: 99001, meeting_id: 99, text: 'Проверка', who: '' }],
+      meetings: { 99: { participants: ['Яна Орлова', 'Борис Ким', 'алла Смирнова'] } },
+      people: names.map((name, i) => ({ name, kind: i % 3 ? 'part' : 'ext', open: i })), directory: [] };
+    try {
+      openTaskAssign(99001, { stopPropagation() {}, currentTarget: document.body });
+      return [...document.querySelectorAll('#tk-pop .tk-pop-group')].map(g => [...g.querySelectorAll('.tk-grow')].map(x => x.textContent.trim()).join(','));
+    } finally { tkClosePop(); TK.data = keep; }
+  }, mixed);
+  expect(pick.join('|') === 'алла Смирнова,Борис Ким,Яна Орлова|Ежов Олег,Елкин Иван,ёлкин Пётр,Anna Lee,Zoe Kim',
+    `the assignee picker: ${JSON.stringify(pick)}`);
+  // «Люди»: the user first, then everyone in order
+  await page.evaluate(() => switchAppView('people'));
+  await until(() => document.querySelectorAll('#pv-list .pv-row').length > 0, '«Люди» did not open');
+  const people = await page.evaluate(names => {
+    const keep = dir.items;
+    dir.items = [...names.map(name => ({ name, kind: 'person', recordings: 1 })), { name: 'Мария Тест', kind: 'person', is_me: true }];
+    try {
+      drawPeopleView();
+      return [...document.querySelectorAll('#pv-list .pv-row-t b')].map(b => b.firstChild.textContent.trim()).join(',');
+    } finally { dir.items = keep; drawPeopleView(); }
+  }, mixed);
+  expect(people === `Мария Тест,${abc}`, `«Люди»: ${people}`);
+  // «Участники» of a recording: the names of the datalist, «Кто был на встрече» and «Сопоставить голоса»
+  await page.evaluate(() => { switchAppView('library'); openRecordTab('speakers'); return selectMeeting(1); });
+  await until(() => spCtx.id === 1 && spCtx.data, 'the people of the recording were not read');
+  const sp = await page.evaluate(names => {
+    const keep = spCtx.data, m = state.activeMeeting;
+    const ctx = { ...keep, names: names.map(name => ({ name, kind: 'person' })), attendees: names, attendees_saved: true, matching: null };
+    try {
+      spCtx.data = ctx;
+      renderSpeakersPanel();
+      const list = [...document.querySelectorAll('#sp-names option')].map(o => o.value).join(',');
+      const fake = { id: m.id, status: 'completed', transcribing: false, speakers: { S1: { name: 'Участник 1' } } };
+      spRenderAttendees(fake, ctx);
+      const match = [...document.querySelectorAll('#sp-attendees .sp-match-row .sp-chip:not(.sp-chip-other)')].map(c => c.textContent.trim()).join(',');
+      spRenderAttendees({ ...fake, transcribing: true }, ctx);
+      // each chip removes its own name: the index it carries is of the list as it was typed
+      const chips = [...document.querySelectorAll('#sp-att-chips .sp-att-chip')].map(c => {
+        const i = JSON.parse(c.querySelector('.sp-att-x').getAttribute('data-click-args'))[0];
+        return c.firstChild.textContent.trim() === names[i] ? c.firstChild.textContent.trim() : `!${i}`;
+      }).join(',');
+      return { list, match, chips };
+    } finally { spCtx.data = keep; renderSpeakersPanel(); }
+  }, mixed);
+  expect(sp.list === abc && sp.match === abc && sp.chips === abc, `«Участники»: ${JSON.stringify(sp)}`);
+});
+
 // «Очередь» as the island of the top strip and the load of the status bar: each opens its window next to it, Escape
 // and a click outside close it
 await step('queue and load windows', async () => {

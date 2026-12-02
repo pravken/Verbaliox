@@ -342,6 +342,26 @@ function tMaybe(key) {
   return (I18N[state.uiLang] && I18N[state.uiLang][key]) || I18N.ru[key] || undefined;
 }
 
+// --- Names of people in alphabetical order: every list a person is picked or found in (asked by the user:
+// «везде по алфавиту»). The collation of the interface language: case and «ё»/«е» do not separate names
+// («Ёлкин» stands beside «Елкин»), numbers in a name go by value («Участник 2» before «Участник 10»); in a
+// Russian interface Cyrillic names come first, then Latin ones (as Intl orders them for ru-RU). A tie is settled by the finer
+// collation, so the order does not depend on the order the list came in. ---
+const _nameCollators = {};
+function _nameCollator(fine) {
+  const loc = state.uiLang === 'en' ? 'en-GB' : 'ru-RU', key = loc + (fine ? '+' : '');
+  return _nameCollators[key] || (_nameCollators[key] = new Intl.Collator(loc, { sensitivity: fine ? 'variant' : 'base', numeric: true }));
+}
+function byName(a, b) {
+  const x = String(a == null ? '' : a), y = String(b == null ? '' : b);
+  return _nameCollator(false).compare(x, y) || _nameCollator(true).compare(x, y);
+}
+// A sorted copy of `list`: of strings, or of objects by `key` (a property name or a function giving the name)
+function sortNames(list, key) {
+  const get = typeof key === 'function' ? key : key ? (o => o && o[key]) : (o => o);
+  return [...(list || [])].sort((a, b) => byName(get(a), get(b)));
+}
+
 // --- Dates in the interface language: a native date field writes its date the way the browser's own
 // locale does (10/25/2026 in a Russian interface). Each one gets a button over it with the date as the
 // interface writes it (25.10.2026); the button opens the field's own calendar. ---

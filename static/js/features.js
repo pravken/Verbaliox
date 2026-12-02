@@ -477,7 +477,7 @@ function fpNowHtml(data) {
     const s = new Date(n.start), d0 = new Date(); d0.setHours(0, 0, 0, 0);
     const days = Math.round((new Date(s.getFullYear(), s.getMonth(), s.getDate()) - d0) / 864e5);
     const day = days === 0 ? t('tkTodayLow') : days === 1 ? t('tkTomorrowLow') : s.toLocaleDateString(lang, { weekday: 'short', day: 'numeric', month: 'short' });
-    const who = (n.attendees || []).slice(0, 2).join(', ') + ((n.attendees || []).length > 2 ? ` ${t('fpAndMore').replace('{n}', () => n.attendees.length - 2)}` : '');
+    const who = sortNames(n.attendees || []).slice(0, 2).join(', ') + ((n.attendees || []).length > 2 ? ` ${t('fpAndMore').replace('{n}', () => n.attendees.length - 2)}` : '');
     next = `<div class="fp-box"><div class="fp-k">${escapeHtml(t('fpNext'))}</div><div class="fp-next">
       <div class="min-w-0"><div class="fp-when">${escapeHtml(day)} ${escapeHtml(s.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' }))}</div>
         <div class="fp-next-t">${escapeHtml(n.title)}</div>${who ? `<div class="fp-next-w">${escapeHtml(who)}</div>` : ''}</div>

@@ -2162,7 +2162,7 @@ function textMenuItems(e) {
     if (at >= 0) {
       items.push({ sep: true });
       items.push({ label: t('ctxEditPhrase'), run: () => openInlineSegmentEditor(segId) });
-      const others = Object.entries(m.speakers || {}).filter(([k]) => k !== segs[at].speaker);
+      const others = sortNames(Object.entries(m.speakers || {}).filter(([k]) => k !== segs[at].speaker), ([k, sp]) => (sp && sp.name) || k);
       if (others.length) {
         items.push({ label: t('ctxPhraseSpeaker'), run: () => openTextMenuAt(others.map(([k, sp]) => ({ label: sp.name || k, run: () => changeSegmentSpeaker(segId, k) })), e.clientX, e.clientY) });
       }
@@ -2835,7 +2835,8 @@ function openUnknownPersonMenu(el) {
     showToast(t('pnAdded').replace('{name}', () => name.trim()), null, 'success');
     await relink();
   } }, { label: t('pnIsContact'), run: () => {
-    const people = (contacts.list || []).filter(p => p.kind === 'person').slice(0, 14);
+    // the 14 met most often (the directory's order), shown in alphabetical order
+    const people = sortNames((contacts.list || []).filter(p => p.kind === 'person').slice(0, 14), 'name');
     if (!people.length) { showToast(t('pnNoContacts')); return; }
     setTimeout(() => openTextMenuAt(people.map(p => ({ label: p.name, run: async () => {
       const res = await fetch('/api/people/merge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names: [p.name, said] }) });
@@ -2866,18 +2867,12 @@ function openKnownPersonMenu(el) {
 async function openReplacePersonMenu(name, r) {
   const m = state.activeMeeting;
   if (!m) return;
-  if (typeof loadContacts === 'function') await loadContacts(true);  // the contacts as they are now
-  const low = name.toLowerCase();
   // the speakers of the recording first, then the other contacts, each in alphabetical order (asked by the user: the
   // names stood in no order); the default names («Участник 3») are no one to choose
-  const usable = n => n && n.toLowerCase() !== low && !/^(SPEAKER_|Спикер |Speaker |Участник \d|Participant \d)/i.test(n);
-  const abc = list => [...new Set(list)].filter(usable).sort((a, b) => a.localeCompare(b, hmLocale(), { sensitivity: 'base' }));
-  const here = abc(Object.values(m.speakers || {}).map(sp => sp && sp.name));
-  const seen = new Set(here.map(n => n.toLowerCase()));
-  const others = abc((contacts.list || []).filter(p => p.kind === 'person').map(p => p.name)).filter(n => !seen.has(n.toLowerCase())).slice(0, 40);
+  const [here, others] = await namePickList(Object.values(m.speakers || {}).map(sp => sp && sp.name), name, 40);
   const pick = n => ({ label: n, run: () => replacePersonInAnalysis(name, n) });
   const items = [{ info: true, label: t('pnReplaceWho').replace('{name}', () => name) }, { sep: true },
-    ...here.map(pick), ...(here.length && others.length ? [{ sep: true }] : []), ...others.map(pick),
+    ...namePickItems(here, others, pick),
     { sep: true }, { label: t('pnReplaceOther'), run: async () => {
       const typed = await askText(t('pnReplaceAsk').replace('{name}', () => name), '');
       if (typed && typed.trim()) replacePersonInAnalysis(name, typed.trim());
@@ -2990,12 +2985,27 @@ function contactNamed(name) {
   return (contacts.list || []).find(p => p.kind === 'person' && [p.name, ...(p.aliases || [])].some(s => s === name)) || null;
 }
 
-// The people to choose from for «Это другой человек…»: `first` (the speakers concerned), then the contacts
-async function namePickList(first, except) {
-  if (typeof loadContacts === 'function') await loadContacts(true);
-  const people = (contacts.list || []).filter(p => p.kind === 'person').map(p => p.name);
-  return [...new Set([...first, ...people].map(oneSpaced))]
-    .filter(n => n && n !== except && !NAME_REF_DEFAULT.test(n) && !/^(Участник|Speaker) \d+$/i.test(n)).slice(0, 16);
+// The people to choose from for «Это другой человек…»: [`first` (the speakers concerned), the other contacts],
+// each group in alphabetical order (asked by the user: «везде по алфавиту»). The contacts are the ones met most
+// often (the directory's order) up to `limit` names in all, shown by name; the default names («Участник 3») and
+// `except` are left out
+async function namePickList(first, except, limit = 16) {
+  if (typeof loadContacts === 'function') await loadContacts(true);  // the contacts as they are now
+  const low = oneSpaced(except).toLowerCase(), seen = new Set();
+  const usable = n => {
+    const key = n.toLowerCase();
+    if (!n || key === low || seen.has(key) || NAME_REF_DEFAULT.test(n) || /^(Участник|Participant|Speaker) \d+$/i.test(n)) return false;
+    seen.add(key);
+    return true;
+  };
+  const here = sortNames((first || []).map(oneSpaced).filter(usable));
+  const people = (contacts.list || []).filter(p => p.kind === 'person').map(p => oneSpaced(p.name)).filter(usable);
+  return [here, sortNames(people.slice(0, Math.max(0, limit - here.length)))];
+}
+
+// The two groups of namePickList as menu items, a line between them
+function namePickItems(here, others, pick) {
+  return [...here.map(pick), ...(here.length && others.length ? [{ sep: true }] : []), ...others.map(pick)];
 }
 
 function openSpeakerRefMenu(el) {
@@ -3024,7 +3034,7 @@ async function openSpeakerOtherMenu(sid, r) {
   if (!s) return;
   const old = s.name || sid;
   const here = Object.entries(m.speakers || {}).filter(([id]) => id !== sid).map(([, sp]) => sp && sp.name);
-  const names = await namePickList(here, old);
+  const [first, others] = await namePickList(here, old);
   const put = async (name) => {
     if (!name || name === old || state.activeMeeting !== m) return;
     await updateSpeaker(sid, name, null);
@@ -3033,7 +3043,7 @@ async function openSpeakerOtherMenu(sid, r) {
       { label: t('spUndo'), onClick: () => updateSpeaker(sid, old, null) });
   };
   openTextMenuAt([{ info: true, label: t('nrOtherWho').replace('{name}', () => old) }, { sep: true },
-    ...names.map(n => ({ label: n, run: () => put(n) })),
+    ...namePickItems(first, others, n => ({ label: n, run: () => put(n) })),
     { sep: true }, { label: t('pnReplaceOther'), run: async () => {
       const typed = await askText(t('pnReplaceAsk').replace('{name}', () => old), '');
       if (typed && typed.trim()) put(oneSpaced(typed));
@@ -3079,9 +3089,9 @@ function openAnswerNameMenu(el) {
 
 async function openAnswerOtherMenu(item, old, recs, r) {
   const here = recs.flatMap(m => Object.values(m.speakers || {}).map(sp => sp && sp.name));
-  const names = await namePickList(here, old);
+  const [first, others] = await namePickList(here, old);
   openTextMenuAt([{ info: true, label: t('nrAnsWho').replace('{name}', () => old) }, { sep: true },
-    ...names.map(n => ({ label: n, run: () => renameInAnswer(item, old, n, recs) })),
+    ...namePickItems(first, others, n => ({ label: n, run: () => renameInAnswer(item, old, n, recs) })),
     { sep: true }, { label: t('pnReplaceOther'), run: async () => {
       const typed = await askText(t('pnReplaceAsk').replace('{name}', () => old), '');
       if (typed && typed.trim()) renameInAnswer(item, old, oneSpaced(typed), recs);

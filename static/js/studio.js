@@ -834,7 +834,7 @@ function renderUpcomingMeetings() {
     const day = start.toDateString() === today ? '' : `${start.toLocaleDateString(loc, { weekday: 'short', day: 'numeric', month: 'short' })} · `;
     const live = start <= now && now < end;
     const on = !!e.title && e.title === title;
-    const people = e.attendees.length ? `${escapeHtml(e.attendees.slice(0, 4).join(', '))}${e.attendees.length > 4 ? ` +${e.attendees.length - 4}` : ''}` : '';
+    const people = e.attendees.length ? `${escapeHtml(sortNames(e.attendees).slice(0, 4).join(', '))}${e.attendees.length > 4 ? ` +${e.attendees.length - 4}` : ''}` : '';
     const brief = e.series_id || e.person
       ? `<button data-click="upcomingBrief" data-click-args='[${i}]' class="st-link" title="${escapeHtml(t('tipUpcomingBrief'))}">${escapeHtml(t('briefBtn'))}</button>` : '';
     return `<div class="st-meet ${on ? 'is-on' : ''} ${live ? 'is-live' : ''}">
@@ -892,7 +892,7 @@ function renderStudioPeople() {
   const html = `<div class="st-people-head"><span class="st-sub-title" title="${escapeHtml(t('stPeopleHint'))}">${escapeHtml(t('stPeopleTitle'))}</span>
       <label class="st-people-count">${escapeHtml(t('stPeopleCount'))}
         <select class="st-field" data-change="stPeopleSetCount" data-change-args='[{"$": "value"}]' title="${escapeHtml(t('tipStPeopleCount'))}">${options}</select></label></div>
-    <div class="st-people-chips">${stPeople.names.map((n, i) => `<button type="button" class="lt-chip st-person${counts[n] ? ' is-marked' : ''}"
+    <div class="st-people-chips">${sortNames(stPeople.names.map((n, i) => ({ n, i })), 'n').map(({ n, i }) => `<button type="button" class="lt-chip st-person${counts[n] ? ' is-marked' : ''}"
         ${rec ? '' : 'disabled'} data-click="stPeopleMark" data-click-args='[${i}]'
         title="${escapeHtml(rec ? t('tipStPersonMark') : t('tipStPersonIdle'))}">${escapeHtml(n)}${counts[n] ? `<span class="st-person-n">${counts[n]}</span>` : ''}</button>`).join('')}
       <button type="button" class="lt-chip st-person-add" data-click="stPeopleAdd">${VX_PLUS}${escapeHtml(t('stPeopleAdd'))}</button></div>

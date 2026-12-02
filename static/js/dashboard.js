@@ -565,7 +565,7 @@ function dbPrepHtml(size) {
   const live = e.s.getTime() <= now;
   const when = live ? t('dbLiveLeft').replace('{t}', () => dbHm((e.e.getTime() - now) / 1000)) : dbIn(e.s.getTime() - now);
   const soon = !live && e.s.getTime() - now <= 5 * 60e3;
-  const people = (e.attendees || []).map(a => String(a).replace(/@.*$/, '')).filter(Boolean);
+  const people = sortNames((e.attendees || []).map(a => String(a).replace(/@.*$/, '')).filter(Boolean));
   const bf = e.before;
   const tasks = bf && (bf.tasks || []).length
     ? `<div class="db-prep-sec">${escapeHtml(t('dbPrepOpen').replace('{n}', () => bf.open_tasks))}</div>`

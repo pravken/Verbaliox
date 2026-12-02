@@ -51,7 +51,7 @@ function spMatchState(m, ctx) {
   const used = new Set(Object.values(sp).filter(s => !spIsDefault(s.name)).map(s => String(s.name).trim().toLowerCase()));
   // the server's choice (variants of a name merged in «Все люди» count as used), less the names given since
   const free = (ctx.matching && Array.isArray(ctx.matching.left)) ? ctx.matching.left : spAttendees(ctx);
-  const left = free.filter(n => !used.has(String(n).trim().toLowerCase()));
+  const left = sortNames(free.filter(n => !used.has(String(n).trim().toLowerCase())));
   const unnamed = Object.keys(sp).filter(k => spIsDefault(sp[k].name));
   return left.length && unnamed.length ? { left, unnamed } : null;
 }
@@ -81,7 +81,7 @@ function spRenderAttendees(m, ctx) {
         </div>`;
     }
     const names = spAttendees(ctx);
-    const chips = names.map((n, i) => `<span class="sp-att-chip">${escapeHtml(n)}<button class="sp-att-x"
+    const chips = sortNames(names.map((n, i) => ({ n, i })), 'n').map(({ n, i }) => `<span class="sp-att-chip">${escapeHtml(n)}<button class="sp-att-x"
         aria-label="${escapeHtml(t('spAttRemove').replace('{name}', () => n))}" title="${escapeHtml(t('spAttRemove').replace('{name}', () => n))}"
         ${pageCall('click', 'spAttRemove', [i])}>×</button></span>`).join('');
     const from = ctx && names.length && !ctx.attendees_saved ? `<span class="sp-note">${escapeHtml(t('spAttFromCalendar'))}</span>` : '';
@@ -341,9 +341,9 @@ function renderSpeakersPanel(opts = {}) {
   // A name a speaker already has stays offered (one person split into two speakers): it merges them.
   // The names of «Кто был на встрече» (the calendar's invitees until it is changed); not while «Сопоставить
   // голоса» above offers them
-  const guests = mode === 'match' ? [] : spAttendees(ctx).slice(0, 10);
+  const guests = mode === 'match' ? [] : sortNames(spAttendees(ctx).slice(0, 10));
   const list = document.getElementById('sp-names');
-  if (list && ctx) list.innerHTML = (ctx.names || []).map(p => `<option value="${escapeHtml(p.name)}"></option>`).join('');
+  if (list && ctx) list.innerHTML = sortNames(ctx.names || [], 'name').map(p => `<option value="${escapeHtml(p.name)}"></option>`).join('');
   if (opts.background && spTyping(box)) {
     renderMentions(ctx);
     if (!box._spWait) {
@@ -491,7 +491,7 @@ function openSpeakerCardMenu(id, el) {
   const speakers = (m && m.speakers) || {};
   const s = speakers[id];
   if (!s) return;
-  const others = Object.keys(speakers).filter(k => k !== id);
+  const others = sortNames(Object.keys(speakers).filter(k => k !== id), k => speakers[k].name || k);
   const r = el.getBoundingClientRect();
   const items = [];
   if (others.length) {
@@ -909,7 +909,7 @@ function drawDirectory() {
   wrap.querySelector('[data-f="tabs"]').innerHTML = [['person', t('spPeople')], ['dept', t('spDepts')]].map(([k, label]) =>
     `<button role="radio" aria-checked="${dir.tab === k}" data-tab="${k}" class="sp-seg-btn${dir.tab === k ? ' sp-seg-on' : ''}">${escapeHtml(label)} <span>${n(k)}</span></button>`).join('');
   const q = dir.q.trim().toLowerCase();
-  const rows = dir.items.filter(p => p.kind === dir.tab && (!q || p.name.toLowerCase().includes(q) || (p.aliases || []).some(a => a.toLowerCase().includes(q)) || (p.role || '').toLowerCase().includes(q)));
+  const rows = dirSorted(dir.items.filter(p => p.kind === dir.tab && (!q || p.name.toLowerCase().includes(q) || (p.aliases || []).some(a => a.toLowerCase().includes(q)) || (p.role || '').toLowerCase().includes(q))));
   const where = (p) => [p.recordings ? t('spInRecords').replace('{n}', () => String(p.recordings)) : '', p.calendar ? t('spInCalendar') : '', p.tasks && !p.recordings ? t('spInTasks') : '']
     .filter(Boolean).join(' · ') || t('spAddedByHand');
   wrap.querySelector('[data-f="list"]').innerHTML = rows.map(p => {
@@ -1015,8 +1015,14 @@ async function renderPeopleView(rise = false) {
 
 function pvRows() {
   const q = PV.q.trim().toLowerCase();
-  return dir.items.filter(p => p.kind === dir.tab && (!q || p.name.toLowerCase().includes(q)
-    || (p.aliases || []).some(a => a.toLowerCase().includes(q)) || (p.role || '').toLowerCase().includes(q)));
+  return dirSorted(dir.items.filter(p => p.kind === dir.tab && (!q || p.name.toLowerCase().includes(q)
+    || (p.aliases || []).some(a => a.toLowerCase().includes(q)) || (p.role || '').toLowerCase().includes(q))));
+}
+
+// The directory as «Люди» and «Контакты» list it: the user («Я») first, then everyone in alphabetical order (asked by
+// the user; the server sends the ones met most often first, the order the menus pick their few from)
+function dirSorted(rows) {
+  return [...rows.filter(p => p.is_me), ...sortNames(rows.filter(p => !p.is_me), 'name')];
 }
 
 function drawPeopleView() {

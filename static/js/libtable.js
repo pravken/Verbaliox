@@ -91,7 +91,8 @@ function ltShownCols() {
 
 // --- The values of a recording ---
 function ltPeople(m) {
-  return Object.values(m.speakers || {}).filter(s => s && typeof s === 'object' && String(s.name || '').trim());
+  // in alphabetical order (asked by the user: every list of people)
+  return sortNames(Object.values(m.speakers || {}).filter(s => s && typeof s === 'object' && String(s.name || '').trim()), s => String(s.name).trim());
 }
 
 function ltLang(m) {
