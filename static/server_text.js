@@ -179,6 +179,8 @@ const SERVER_TEXT_EN = {
   "Не удалось свести запись, и её части пусты": "The recording could not be mixed, and its parts are empty",
   "Не удалось сделать кадр": "Could not take a frame",
   "Не удалось сохранить звук": "Could not save the sound",
+  "Файл записи не найден: прослушать звук перед распознаванием нельзя": "The recording's file was not found: the sound before recognition cannot be played",
+  "Не удалось подготовить звук": "Could not prepare the sound",
   "Не удалось создать окружение .venv-dub (нужен Python 3.11 или uv)": "Could not create the .venv-dub environment (Python 3.11 or uv is needed)",
   "Не удалось убрать шум из фона (FFmpeg)": "Could not remove the background noise (FFmpeg)",
   "Не удалось установить voxcpm (подробности в журнале)": "Could not install voxcpm (details in the log)",

@@ -326,6 +326,43 @@ await step('minimized player', async () => {
   expect(await page.evaluate(() => document.getElementById('player-footer').getBoundingClientRect().height) > 100, 'the player did not expand');
 });
 
+// «Прослушать, как слышит модель» in «Звук»: a minute processed as before recognition plays in a row of the menu,
+// the row says what was applied, and the fragment stops when the main player plays
+await step('listen as the model hears it', async () => {
+  await page.route('**/model-hearing*', async route => {
+    const real = await route.fetch().catch(() => null);
+    if (real && real.ok()) return route.fulfill({ response: real });
+    // no FFmpeg on the runner: a second of silence with the answer's header
+    const n = 16000;
+    const wav = Buffer.alloc(44 + n * 2);
+    wav.write('RIFF', 0); wav.writeUInt32LE(36 + n * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28);
+    wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(n * 2, 40);
+    const info = { start: 0, seconds: 60, model: 'large-v3-turbo', engine: 'whisper', denoise: true, loudnorm: true,
+      leveling: false, vad: true, vad_note: '', kept: 18, dropped: 42 };
+    return route.fulfill({ status: 200, contentType: 'audio/wav', headers: { 'X-Model-Hearing': JSON.stringify(info) }, body: wav });
+  });
+  try {
+    await page.click('#rp-sound-btn');
+    const item = page.locator('#rp-pop-sound .rp-hear-item');
+    await item.waitFor();
+    const text = await item.textContent();
+    expect(/Прослушать, как слышит модель/.test(text) && /Минута с текущего места/.test(text), `the item says: ${text.trim()}`);
+    await item.click();
+    await until(() => rp.hear && rp.hear.playing, 'the fragment does not play', 8000);
+    const label = (await page.textContent('#rp-hear-row .rp-hear-label')).trim();
+    expect(/^Шумоподавление · Нормализация громкости/.test(label), `the row says: ${label}`);
+    expect(await page.getAttribute('#rp-hear-row .rp-hear-play', 'aria-pressed') === 'true', 'the row shows no «Остановить»');
+    if (shots) await page.screenshot({ path: `${shots}/listen-as-the-model-playing.png` });
+    // the main player plays: the fragment stops
+    await page.evaluate(() => { const p = document.getElementById('media-player'); p.muted = true; return p.play().catch(() => {}); });
+    await until(() => rp.hear && !rp.hear.playing, 'the fragment kept playing beside the main player');
+  } finally {
+    await page.evaluate(() => { document.getElementById('media-player').pause(); rpClosePop(); });
+    await page.unroute('**/model-hearing*');
+  }
+});
+
 // The menu of a recording at the bottom of the window stays inside it, «Удалить» reachable (1.2)
 await step('menu at the bottom', async () => {
   const box = await page.evaluate(() => {

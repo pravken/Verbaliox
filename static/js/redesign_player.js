@@ -23,6 +23,7 @@ const rp = {
   drag: false,
   skipped: 0,       // seconds jumped over in this recording
   saveAudioOpen: false,
+  hear: null,       // «Прослушать, как слышит модель»: { meetingId, loading, info, url, audio, playing }
   meetingId: null,
   raf: 0,
   skipTimer: 0,
@@ -71,6 +72,7 @@ async function rpLoadMeeting(meeting) {
   if (state.noFillers === undefined) state.noFillers = ((state.system && state.system.settings) || {}).clean_fillers !== 'false';
   if (rp.meetingId !== id) {
     rp.meetingId = id;
+    rpHearDrop();
     rp.loopSeg = null;
     rp.ab = null;
     rp.skipped = 0;
@@ -795,6 +797,7 @@ function rpClosePop() {
 }
 
 function rpRenderPop() {
+  if (rp.open !== 'sound') rpHearStop();
   ['sound', 'speed', 'more'].forEach(k => {
     const pop = document.getElementById(`rp-pop-${k}`);
     const btn = document.getElementById({ sound: 'rp-sound-btn', speed: 'speed-cycle-btn', more: 'rp-more-btn' }[k]);
@@ -835,6 +838,7 @@ function rpSoundHtml() {
     html += `<div class="rp-note-row" style="align-items:center"><span class="rp-switch-label" style="flex:1">${escapeHtml(t('rdPlyrTrack'))}</span>
       <div class="rp-seg" role="radiogroup" aria-label="${escapeHtml(t('rdPlyrTrack'))}">${opt('orig', t('trackOriginal'))}${dubs.map(d => opt(d.lang, `${t('trackDub')} ${d.lang.toUpperCase()}`)).join('')}</div></div>`;
   }
+  if (m && !m.media_removed) html += `<div class="rp-divider"></div>${rpHearHtml()}`;
   html += `<div class="rp-divider"></div><div class="rp-note-row"><span class="rp-note">${escapeHtml(t('rdPlyrSoundNote'))}</span>
     <button class="rp-small-btn" data-click="rpOpenInfo">${escapeHtml(t('rdPlyrDetailsBtn'))}</button></div>`;
   return html;
@@ -858,6 +862,107 @@ function rpSetTrack(key) {
   setAudioTrack(key);
   rpRenderSoundChip();
   rpRenderPop();
+}
+
+// «Прослушать, как слышит модель»: a minute from the current place, processed as before recognition
+// (GET /api/meetings/{id}/model-hearing, app/model_hearing.py). It plays in a row of its own in this popover;
+// it stops when the main player plays, the popover closes or another recording opens
+function rpHearHtml() {
+  const h = rp.hear;
+  const busy = !!(h && h.loading);
+  let html = `<button class="rp-switch-row rp-hear-item" data-click="rpHearAsModel"${busy ? ' disabled aria-busy="true"' : ''}>
+    <span class="rp-switch-text"><span class="rp-switch-label">${escapeHtml(t('rdHearItem'))}</span><span class="rp-switch-hint">${escapeHtml(t(busy ? 'rdHearLoading' : 'rdHearHint'))}</span></span>
+    <svg class="rp-hear-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4.5" height="6" rx="1.5"/><rect x="16.5" y="14" width="4.5" height="6" rx="1.5"/></svg></button>`;
+  if (h && h.info && !busy) {
+    const label = t(h.playing ? 'rdHearStop' : 'rdHearPlay');
+    const icon = h.playing
+      ? '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>'
+      : '<path d="M8 5.5v13L18.5 12z"/>';
+    const i = h.info;
+    const range = t('rdHearRange').replace('{a}', () => formatTime(i.start)).replace('{b}', () => formatTime(i.start + i.seconds))
+      .replace('{model}', () => (i.model ? formatModelName(i.model) : ''));
+    html += `<div id="rp-hear-row" class="rp-hear-row" role="group" aria-label="${escapeHtml(t('rdHearItem'))}">
+      <button class="rp-hear-play" data-click="rpHearToggle" aria-pressed="${!!h.playing}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${icon}</svg></button>
+      <span class="rp-switch-text"><span class="rp-hear-label">${escapeHtml(rpHearLabel(i))}</span><span class="rp-switch-hint">${escapeHtml(range)}</span></span></div>`;
+  }
+  return html;
+}
+
+// What was done to the fragment: «Шумоподавление · Нормализация громкости · Пропуск тишины: выброшено 42 с из 60»
+function rpHearLabel(i) {
+  const parts = [];
+  if (i.denoise) parts.push(t('txProcDenoise'));
+  if (i.loudnorm) parts.push(t('txProcLoudnorm'));
+  if (i.leveling) parts.push(t('rdHearLeveling'));
+  if (i.vad) parts.push(t('rdHearVad').replace('{d}', () => Math.round(i.dropped || 0)).replace('{n}', () => Math.round(i.seconds || 0)));
+  else if (i.vad_note === 'unavailable') parts.push(t('rdHearVadOff'));
+  return parts.length ? parts.join(' · ') : t('rdHearRaw');
+}
+
+async function rpHearAsModel() {
+  const m = state.activeMeeting;
+  if (!m || (rp.hear && rp.hear.loading)) return;
+  const p = rpPlayer();
+  if (p && !p.paused) p.pause();
+  rpHearDrop();
+  const id = m.id;
+  const start = Math.max(0, (p && p.currentTime) || 0);
+  rp.hear = { meetingId: id, loading: true };
+  rpRenderPop();
+  let res;
+  let info = null;
+  let blob = null;
+  try {
+    res = await fetch(`/api/meetings/${id}/model-hearing?start=${start.toFixed(2)}`);
+    if (res.ok) {
+      info = JSON.parse(res.headers.get('X-Model-Hearing') || '{}');
+      blob = await res.blob();
+    }
+  } catch (e) {}
+  if (!rp.hear || rp.hear.meetingId !== id || rp.meetingId !== id) return;  // another recording opened meanwhile
+  if (!blob) {
+    rp.hear = null;
+    rpRenderPop();
+    const data = res ? await readJson(res).catch(() => ({})) : {};
+    showToast(errorText(data, res));
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const audio = new Audio(url);
+  rp.hear = { meetingId: id, loading: false, info, url, audio, playing: false };
+  audio.addEventListener('play', () => { if (rp.hear && rp.hear.audio === audio) { rp.hear.playing = true; rpRenderPop(); } });
+  audio.addEventListener('ended', () => { if (rp.hear && rp.hear.audio === audio) { rp.hear.playing = false; rpRenderPop(); } });
+  rpRenderPop();
+  if (rp.open === 'sound') audio.play().catch(() => {});
+}
+
+function rpHearToggle() {
+  const h = rp.hear;
+  if (!h || !h.audio) return;
+  if (h.playing) { rpHearStop(); return; }
+  const p = rpPlayer();
+  if (p && !p.paused) p.pause();
+  h.audio.currentTime = 0;
+  h.audio.play().catch(() => {});
+}
+
+function rpHearStop() {
+  const h = rp.hear;
+  if (!h || !h.audio || !h.playing) return;
+  h.audio.pause();
+  h.audio.currentTime = 0;
+  h.playing = false;
+  if (rp.open === 'sound') rpRenderPop();
+}
+
+// Another recording, or a new fragment: the sound of the old one is let go
+function rpHearDrop() {
+  const h = rp.hear;
+  rp.hear = null;
+  if (!h) return;
+  if (h.audio) h.audio.pause();
+  if (h.url) URL.revokeObjectURL(h.url);
 }
 
 function rpRenderSoundChip() {
@@ -1256,6 +1361,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const p = rpPlayer();
   if (!p) return;
   p.addEventListener('play', rpStartTicking);
+  p.addEventListener('play', rpHearStop);
   p.addEventListener('seeked', () => { rpRender(); rpRing(p); rpUpdateEndTime(); });
   p.addEventListener('ratechange', () => rpSetSpeed(p.playbackRate));
   p.addEventListener('loadedmetadata', () => { rpComputeBarSpeakers(); rpRenderChapters(); rpRender(); rpUpdateEndTime(); rpRenderVideoButton(); });

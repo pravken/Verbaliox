@@ -1569,6 +1569,10 @@ def _detect_speech_language(wav_path: Path, main: str, device: str, compute_type
     return "ru" if (info.language or "") == "ru" else "other"
 
 
+# What Whisper's «Пропуск тишины» drops: also what «Прослушать, как слышит модель» silences (app/model_hearing.py)
+WHISPER_VAD_PARAMETERS = {"min_silence_duration_ms": 450, "speech_pad_ms": 250}
+
+
 def _start_transcription(
     whisper_model: WhisperModel,
     wav_path: Path,
@@ -1580,7 +1584,7 @@ def _start_transcription(
     vad_enabled: bool,
     multilingual: bool = False,
 ):
-    vad_parameters = dict(min_silence_duration_ms=450, speech_pad_ms=250)
+    vad_parameters = dict(WHISPER_VAD_PARAMETERS)
     if batch_size > 0:
         # BatchedInferencePipeline decodes several ~30 s windows at once (much faster on GPU).
         # Without VAD it needs the windows spelled out.
