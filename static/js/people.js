@@ -136,7 +136,8 @@ function spAttKey(ev) {
 // (a name typed at once after the recording was opened is added to its own list, not to the previous one's)
 async function spAttCurrent(m) {
   if (!(spCtx.id === m.id && spCtx.data)) await loadSpeakersContext();
-  return state.activeMeeting === m && spCtx.id === m.id && spCtx.data ? [...spAttendees(spCtx.data)] : null;
+  // by its id: a refresh of the recording (its progress) meanwhile is the same recording
+  return state.activeMeeting?.id === m.id && spCtx.id === m.id && spCtx.data ? [...spAttendees(spCtx.data)] : null;
 }
 
 async function spAttAdd() {
@@ -171,7 +172,7 @@ async function spAttSave(names, m = state.activeMeeting) {
   if (!m) return;
   if (spCtx.id === m.id && spCtx.data) {  // shown at once; the server's list (cleaned) comes after
     spCtx.data = { ...spCtx.data, attendees: names, attendees_saved: true };
-    if (state.activeMeeting === m) spRenderAttendees(m, spCtx.data);
+    if (state.activeMeeting?.id === m.id) spRenderAttendees(state.activeMeeting, spCtx.data);
   }
   spAttQ.ver++;
   spAttQ.next.delete(m.id);  // the latest list goes last
