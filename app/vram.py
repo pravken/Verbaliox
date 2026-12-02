@@ -131,16 +131,23 @@ def gpu_process_utilization(since_us: int = 0) -> Optional[Dict[int, int]]:
         return None
     with _nvml_lock:
         try:
-            count = ctypes.c_uint(64)
-            samples = (_NvmlProcessUtil * 64)()
-            rc = _nvml["lib"].nvmlDeviceGetProcessUtilization(_nvml["handle"], samples, ctypes.byref(count),
-                                                               ctypes.c_ulonglong(int(since_us)))
+            size = 64
+            for _ in range(2):
+                count = ctypes.c_uint(size)
+                samples = (_NvmlProcessUtil * size)()
+                rc = _nvml["lib"].nvmlDeviceGetProcessUtilization(_nvml["handle"], samples, ctypes.byref(count),
+                                                                   ctypes.c_ulonglong(int(since_us)))
+                # NVML_ERROR_INSUFFICIENT_SIZE: more samples than room (many programs on the card), count says
+                # how many: asked again with room for them
+                if rc != 7 or count.value <= size:
+                    break
+                size = min(4096, int(count.value))
             if rc == 6:  # NVML_ERROR_NOT_FOUND: no process used it since then
                 return {}
             if rc != 0:
                 return None
             out: Dict[int, int] = {}
-            for s in samples[:min(64, count.value)]:
+            for s in samples[:min(size, count.value)]:
                 out[int(s.pid)] = max(out.get(int(s.pid), 0), min(100, int(s.smUtil)))
             return out
         except Exception:

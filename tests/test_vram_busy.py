@@ -27,5 +27,33 @@ class VramBusyTest(unittest.TestCase):
         self.assertFalse(chip["in_use"])
 
 
+class ProcessUtilizationTest(unittest.TestCase):
+    """More processes on the video card than the 64 samples of room (a desktop with many programs): NVML answers
+    NVML_ERROR_INSUFFICIENT_SIZE with the count it needs, and the load of the other programs went unread."""
+
+    def test_more_samples_than_room_are_asked_again(self):
+        import ctypes
+
+        calls = []
+
+        class Lib:
+            def nvmlDeviceGetProcessUtilization(self, handle, samples, count_ref, since):
+                count = count_ref._obj
+                calls.append(count.value)
+                if count.value < 70:
+                    count.value = 70
+                    return 7  # NVML_ERROR_INSUFFICIENT_SIZE
+                for i in range(70):
+                    samples[i].pid, samples[i].smUtil = 1000 + i, i
+                count.value = 70
+                return 0
+
+        with mock.patch.object(vram, "_nvml_memory", return_value=(1, 2)), \
+                mock.patch.dict(vram._nvml, {"lib": Lib(), "handle": ctypes.c_void_p()}):
+            got = vram.gpu_process_utilization(0)
+        self.assertEqual(calls, [64, 70])
+        self.assertEqual(len(got), 70)
+        self.assertEqual(got[1069], 69)
+
 if __name__ == "__main__":
     unittest.main()
