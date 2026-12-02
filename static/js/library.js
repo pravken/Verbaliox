@@ -1474,6 +1474,22 @@ function leaveDeletedRecording() {
   if (state.appView === 'library') switchAppView('libtable');
 }
 
+// The player lets go of a recording's file before the file is deleted: Windows does not delete a file being read
+// (the source file of a recording deleted while it played stayed on the disk: an outside review). Returns how to
+// load it back where it was, for a deletion the server refused
+function releasePlayerOf(id) {
+  const p = document.getElementById('media-player');
+  const src = p && p.getAttribute('src');
+  if (!src || !state.activeMeeting || state.activeMeeting.id !== id) return () => {};
+  const at = p.currentTime;
+  p.pause(); p.removeAttribute('src'); p.load();
+  return () => {
+    if (p.getAttribute('src') || !state.activeMeeting || state.activeMeeting.id !== id) return;
+    p.addEventListener('loadedmetadata', () => { p.currentTime = at; }, { once: true });
+    p.src = src;
+  };
+}
+
 function libSelectedInOrder() {
   const ids = libVisibleIds().filter(id => state.multi.has(id));
   for (const id of state.multi) if (!ids.includes(id)) ids.push(id);
@@ -1488,9 +1504,11 @@ async function bulkDelete() {
   let failed = 0, later = 0;
   const reasons = new Map();  // the server's reason → how many recordings it kept (reported by the user: only a guess was shown)
   for (const m of list) {
+    const back = releasePlayerOf(m.id);
     const res = await fetch(`/api/meetings/${m.id}${deleteQuery(choice, m)}`, { method: 'DELETE' }).catch(() => null);
     const data = res ? await res.json().catch(() => ({})) : {};
     if (!res || !res.ok) {
+      back();
       failed++;
       const why = (typeof data.detail === 'string' && serverText(data.detail)) || t('errorGeneric');
       reasons.set(why, (reasons.get(why) || 0) + 1);

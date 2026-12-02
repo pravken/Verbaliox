@@ -214,8 +214,9 @@ async function ctxRemoveMedia() {
   const id = state.contextMeetingId;
   const m = state.meetings.find(x => x.id === id);
   if (!m || !(await confirmDialog(t('removeMediaTitle'), t('removeMediaText').replace('{title}', () => m.title), t('ctxRemoveMedia')))) return;
-  const res = await fetch(`/api/meetings/${id}/remove-media`, { method: 'POST' });
-  if (!res.ok) { showError((await readJson(res)).detail); return; }
+  const back = releasePlayerOf(id);  // the sound being played is deleted: the player lets go of its file first
+  const res = await fetch(`/api/meetings/${id}/remove-media`, { method: 'POST' }).catch(() => null);
+  if (!res || !res.ok) { back(); showError(res ? serverText((await readJson(res)).detail) : t('errorGeneric')); return; }
   await loadMeetingsList();
   if (state.activeMeeting && state.activeMeeting.id === id && state.pendingMeetingId == null) await selectMeeting(id, true);
 }
@@ -903,10 +904,12 @@ async function ctxDeleteRecording() {
   const choice = await confirmDeleteDialog(m);
   if (!choice) return;
 
-  const delRes = await fetch(`/api/meetings/${m.id}${deleteQuery(choice, m)}`, { method: 'DELETE' });
-  if (!delRes.ok) {
-    const data = await delRes.json().catch(() => ({}));
-    showError(data.detail);
+  const back = releasePlayerOf(m.id);  // a recording being played: the player lets go of its file first
+  const delRes = await fetch(`/api/meetings/${m.id}${deleteQuery(choice, m)}`, { method: 'DELETE' }).catch(() => null);
+  if (!delRes || !delRes.ok) {
+    back();
+    const data = delRes ? await delRes.json().catch(() => ({})) : {};
+    showError(serverText(data.detail) || t('errorGeneric'));
     await loadMeetingsList();
     return;
   }

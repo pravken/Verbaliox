@@ -2271,10 +2271,8 @@ def delete_meeting(meeting_id: int, with_source: bool = False, with_exports: boo
             print(f"[delete] {p_str}: {e}", flush=True)
     if with_source and meeting.get("source") == "local" and meeting.get("media_path") \
             and not _other_meetings_use(meeting_id, meeting["media_path"]):  # another recording of the same file keeps it
-        try:
-            Path(meeting["media_path"]).unlink(missing_ok=True)
-        except OSError as e:
-            print(f"[delete] source file of meeting {meeting_id}: {e}", flush=True)
+        # a file Windows keeps open (the player read it) goes at the next start, not never (an outside review)
+        delete_file(meeting["media_path"])
 
     dub_paths = [d.get(k) for d in meeting.get("dubs") or [] for k in ("path", "srt_path")]
     for p_str in dub_paths:

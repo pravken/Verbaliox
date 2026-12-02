@@ -4292,6 +4292,36 @@ await step('names typed after a switch of recordings stay with their recording',
   }
 });
 
+// A recording being played, deleted or its sound removed: the player lets go of the file before the request goes
+// (Windows does not delete a file being read: the source file stayed on the disk, found by an outside review);
+// a deletion the server refuses loads the sound back
+await step('the player lets go of a file before it is deleted', async () => {
+  await page.evaluate(async () => { switchAppView('library'); await selectMeeting(1); });
+  await until(() => document.getElementById('media-player').readyState >= 1, 'the sound did not load', 8000);
+  const held = [];
+  const refuse = async r => {
+    if (!['DELETE', 'POST'].includes(r.request().method())) return r.continue();
+    held.push(await page.evaluate(() => !!document.getElementById('media-player').getAttribute('src')));
+    return r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ detail: 'Запись занята' }) });
+  };
+  const url = /\/api\/meetings\/1(\/remove-media)?(\?.*)?$/;
+  await page.route(url, refuse);
+  await page.evaluate(() => { window.__askDel = window.confirmDeleteDialog; window.__ask = window.confirmDialog;
+    window.confirmDeleteDialog = async () => ({ withSource: true }); window.confirmDialog = async () => true; });
+  try {
+    for (const fn of ['ctxDeleteRecording', 'ctxRemoveMedia']) {
+      await page.evaluate(name => { state.contextMeetingId = 1; return window[name](); }, fn);
+      await until(() => /\/api\/meetings\/1\/media/.test(document.getElementById('media-player').getAttribute('src') || ''),
+        `${fn}: the sound was not loaded back after a refusal`);
+    }
+    expect(JSON.stringify(held) === '[false,false]', `the player still held the file when the request went: ${JSON.stringify(held)}`);
+  } finally {
+    await page.unroute(url, refuse);
+    await page.evaluate(() => { window.confirmDeleteDialog = window.__askDel; window.confirmDialog = window.__ask;
+      document.querySelectorAll('#toast > *').forEach(x => x.remove()); });
+  }
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));

@@ -412,6 +412,31 @@ class PendingDeleteTest(unittest.TestCase):
         self.assertEqual(database.retry_pending_deletes(), 0)
 
 
+    def test_a_locked_source_file_deleted_with_its_recording_goes_later(self):
+        """«Удалить исходный файл» of a recording that played: the file Windows keeps open was only logged and
+        stayed on the disk for good (an outside review)."""
+        from pathlib import Path
+        from unittest import mock
+
+        from app import database
+
+        database.init_db()
+        f = tests.temp_dir(self) / "source.m4a"
+        f.write_bytes(b"x")
+        m = database.create_meeting("Своя", f.name, str(f), source="local")
+        real_unlink = Path.unlink
+
+        def locked(self, missing_ok=False):
+            if self == f:
+                raise PermissionError("used by another process")
+            return real_unlink(self, missing_ok=missing_ok)
+
+        with mock.patch.object(Path, "unlink", locked):
+            self.assertTrue(database.delete_meeting(m["id"], with_source=True))
+        self.assertTrue(f.exists())
+        self.assertGreaterEqual(database.retry_pending_deletes(), 1)
+        self.assertFalse(f.exists())
+
 class UploadDiskSpaceTest(unittest.TestCase):
     def test_upload_refused_without_room(self):
         from unittest import mock
