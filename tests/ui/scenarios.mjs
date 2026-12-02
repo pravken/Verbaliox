@@ -2837,6 +2837,16 @@ await step('delete from the open recording', async () => {
     await until(() => !document.getElementById('del-dlg-title'), 'the question did not close');
     return r;
   };
+  // a second Delete over the question opens no other one (found in the audit: two questions, one over the other)
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Delete');
+  await until(() => !!document.getElementById('del-dlg-title'), 'no question to delete');
+  await page.keyboard.press('Delete');
+  await sleep(300);
+  const stacked = await page.evaluate(() => document.querySelectorAll('#del-dlg-title').length);
+  expect(stacked === 1, `Delete over the question opened another one: ${stacked}`);  // the step closes what is left
+  await page.click('[role=dialog] button[data-a="no"]');
+  await until(() => !document.getElementById('del-dlg-title'), 'the question did not close');
   const viaButton = await ask(() => page.click('#rp-delete-btn'));
   expect(viaButton.includes(await page.evaluate(() => state.activeMeeting.title)), `the button asked about another recording: ${viaButton}`);
   await page.evaluate(() => document.activeElement?.blur());
