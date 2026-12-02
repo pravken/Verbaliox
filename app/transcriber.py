@@ -1729,6 +1729,8 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
         )
         try:
             where = "Ollama"
+            # read once: a «Язык» chip changed meanwhile does not mark this overview as made in the new language
+            answer_lang = analysis_lang_for(meeting_id, detected_lang, settings)
             part_notes: Dict[str, Any] = {}  # the parts of a long recording, read once for both
             try:  # who was there, their names written right (app/people.meeting_roster)
                 from app.people import meeting_roster
@@ -1746,7 +1748,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
                 # those lists word for word)
                 try:
                     summary_md = analysis_chain.run(
-                        meeting_id, None, analysis_lang_for(meeting_id, detected_lang, settings), find_tasks=auto_tasks,
+                        meeting_id, None, answer_lang, find_tasks=auto_tasks,
                         stage=lambda text: update_meeting_progress(meeting_id, stage_text=text),
                         part_notes=part_notes,
                     )
@@ -1779,7 +1781,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
                     mfu=(get_meeting(meeting_id) or {}).get("mfu") or "",
                     features_note=features_note_for(get_meeting(meeting_id) or {}),
                     context_note=meeting_context_note(get_meeting(meeting_id) or {}, "protocol"),
-                    answer_lang=analysis_lang_for(meeting_id, detected_lang, settings),
+                    answer_lang=answer_lang,
                     part_notes=part_notes,
                     participants=roster,
                 )
@@ -1789,7 +1791,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
             if settings.get("summary_grounding", "true").lower() == "true" and not in_steps:
                 summary_md = ground_summary(summary_md, merged_segments, speakers_meta)
             summaries["protocol"] = summary_md
-            merge_summaries(meeting_id, {"protocol": summary_md}, remove=("error",))
+            merge_summaries(meeting_id, {"protocol": summary_md}, remove=("error",), lang=answer_lang)
             try:  # a task the protocol did not list is added to its «Следующие шаги»
                 analysis_chain.sync_next_steps(meeting_id)
             except Exception as sync_err:
@@ -1800,7 +1802,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
                     update_meeting_progress(meeting_id, stage_text="Темы разговора для таймлайна...")
                     chapters_md = generate_meeting_summary(
                         segments=merged_segments, speakers=speakers_meta, template_key="chapters",
-                        answer_lang=analysis_lang_for(meeting_id, detected_lang, settings), part_notes=part_notes,
+                        answer_lang=answer_lang, part_notes=part_notes,
                         participants=roster)
                     summaries["chapters"] = chapters_md
                     merge_summaries(meeting_id, {"chapters": chapters_md})
