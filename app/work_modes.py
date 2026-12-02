@@ -695,6 +695,12 @@ def reason_text(eff: Dict[str, Any], lang: Optional[str] = None) -> str:
     return ""
 
 
+def menu_text(text: str) -> str:
+    """A user's text (a mode's name, a meeting's title, a preset) as an item of the tray's menu shows it: Windows
+    takes «&» for the underlined key («R&D» showed «RD») and a tab for the column of the shortcut."""
+    return " ".join(str(text).replace("&", "&&").split())
+
+
 def tray_items(lang: Optional[str] = None) -> List[tuple]:
     """The «Режим» submenu of the tray: the modes, the one in force checked (MF_CHECKED); why, when not by hand.
     The tray is up before the server: the modes are made first (else it shows «Без записи», not the user's settings)"""
@@ -705,8 +711,8 @@ def tray_items(lang: Optional[str] = None) -> List[tuple]:
     reason = reason_text(eff, lang)
     items: List[tuple] = []
     if reason:
-        items += [(reason[:1].upper() + reason[1:], None, 0x1), (None, None, 0)]  # MF_GRAYED
-    items += [(display_name(m, lang), f"mode:{m['id']}", 0x8 if m["id"] == eff["id"] else 0) for m in modes]
+        items += [(menu_text(reason[:1].upper() + reason[1:]), None, 0x1), (None, None, 0)]  # MF_GRAYED
+    items += [(menu_text(display_name(m, lang)), f"mode:{m['id']}", 0x8 if m["id"] == eff["id"] else 0) for m in modes]
     return items
 
 
@@ -719,7 +725,7 @@ def tray_label(lang: Optional[str] = None) -> str:
     name = display_name(mode, lang) if mode else ""
     label = (f"Mode: {name}" if en else f"Режим: {name}") if name else ("Mode" if en else "Режим")
     reason = reason_text(eff, lang) if eff["reason"] in ("schedule", "meeting") else ""
-    return f"{label} · {reason}" if reason else label
+    return menu_text(f"{label} · {reason}" if reason else label)
 
 
 def _lang() -> str:

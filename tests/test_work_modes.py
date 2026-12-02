@@ -334,6 +334,20 @@ class WorkModesTest(unittest.TestCase):
         self.assertEqual(work_modes.tray_label("en"), "Mode: Recording only · on by schedule")
 
 
+    def test_the_tray_shows_ampersands_and_tabs_as_text(self):
+        # found in the audit: Windows takes «&» for the underlined key («R&D» showed «RD»), a tab for the shortcut column
+        work_modes.ensure()
+        made = work_modes.create(name="R&D")
+        work_modes.update(made["id"], {"rules": {"title": ["Sales"]}})
+        work_modes.pick(made["id"])
+        self.assertIn(("R&&D", f"mode:{made['id']}", 0x8), work_modes.tray_items("en"))
+        self.assertEqual(work_modes.tray_label("en"), "Mode: R&&D")
+        meeting = _meeting("Sales &\tMarketing", datetime.now() - timedelta(minutes=10))
+        with mock.patch.object(work_modes, "_calendar_meetings", return_value=[meeting]):
+            self.assertEqual(work_modes.tray_label("en"), "Mode: R&&D · for the meeting “Sales && Marketing”")
+            self.assertEqual(work_modes.tray_items("en")[0], ("For the meeting “Sales && Marketing”", None, 0x1))
+
+
 class ScreenTest(unittest.TestCase):
     """Added by the user: a mode records the screen with the meeting, or the call's window, or sound only."""
 
