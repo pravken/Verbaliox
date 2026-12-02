@@ -275,7 +275,9 @@ class TranscriptionWaitsForTheMeetingTest(unittest.TestCase):
         answers = iter([0.0, 0.0, None])
         me = threading.get_ident()
         mine = []  # time.sleep is global: background threads of other tests sleep through the same mock
+        # «Фоновая обработка» left as another test set it would hold the mix too (found in the audit): not this test's
         with mock.patch("app.meeting_guard.hold_until", side_effect=lambda: next(answers)), \
+                mock.patch("app.meeting_guard.window_hold", return_value={}), \
                 mock.patch("time.sleep", side_effect=lambda s: threading.get_ident() == me and mine.append(s)), \
                 mock.patch("app.database.update_meeting_progress") as progress:
             self.assertTrue(recording._wait_for_meeting_end(7))
