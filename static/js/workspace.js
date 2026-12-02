@@ -94,11 +94,9 @@ async function selectMeeting(id, reloadPlayer = true) {
   if (typeof playerDockSync === 'function') playerDockSync();  // the title of what plays (renamed) in the dock
 }
 
-// --- The model of the transcript (the row above the transcript tools). Each model's transcript is
-// kept (app/database.py transcript_versions): picking a model that made one shows it, another one
-// offers Transcribe; the status says which model the text below comes from ---
-const TX_PRECISE = 'precise';  // not a model: the precise mode for this recording (app/transcriber.py ensemble)
-
+// --- «Распознавание»: the versions of the text and what is done to it. Each model's transcript is kept
+// (app/database.py transcript_versions): a version picked is shown; «Распознать заново…» opens one dialog
+// (openRecogDialog) for one model or several merged; the head says which version the text below is ---
 function txModelChoices(m) {
   const done = new Set([m.transcript_model, ...(m.transcript_versions || []).map(v => v.model)].filter(Boolean));
   const list = (state.whisperCatalog || []).map(i => ({ id: i.id, installed: i.installed, size: modelSizeLabel(i), languages: i.languages }));
@@ -238,17 +236,54 @@ function txPctLabel(m, parts) {
   return `${t('txRcStage').replace('{n}', () => parts.stage)} · ${t('txRcTotal').replace('{n}', () => total)}`;
 }
 
-// The models the card offers in its one control: the downloaded ones that know the language, the ones with a
-// version, «Авто: по языку» when the recording or the settings use it, the merged text, the model picked
-function txSegItems(m, list, done, pick, working) {
-  const items = [];
-  if (m.model_name === 'auto' || pick === 'auto' || (typeof speechRoutingOn === 'function' && speechRoutingOn())) items.push({ id: 'auto', installed: true, size: '' });
-  for (const i of list) {
-    if (i.id === 'merged') continue;
-    if (done.has(i.id) || (i.installed && txModelFits(i, m)) || i.id === pick || i.id === working) items.push(i);
-  }
-  if (done.has('merged') || working === 'merged') items.push({ id: 'merged', installed: true, size: '' });
-  return items;
+// The versions of the text there: the models' ones in the order of the catalog, the merged one last; a model at work on
+// a new version is among them with its spinner
+function txVersionItems(m, list, done, working) {
+  const ids = [...done].filter(x => x !== 'merged');
+  if (working && working !== 'merged' && !ids.includes(working)) ids.push(working);
+  const order = id => { const k = list.findIndex(i => i.id === id); return k < 0 ? 999 : k; };
+  ids.sort((a, b) => order(a) - order(b));
+  if (done.has('merged') || working === 'merged') ids.push('merged');
+  return ids;
+}
+
+// When a version was made: the one shown by the recording, the others by their row ("YYYY-MM-DD HH:MM:SS")
+function txVersionAt(m, id) {
+  if (id === m.transcript_model) return m.transcript_at || '';
+  const v = (m.transcript_versions || []).find(x => x.model === id);
+  return (v && v.at) || '';
+}
+
+// The models a merged version was made from: the one shown says it, a stored one too (app/database.py _version_row)
+function txMergedModels(m) {
+  if (m.transcript_model === 'merged') return m.merged_models || [];
+  const v = (m.transcript_versions || []).find(x => x.model === 'merged');
+  return (v && v.models) || [];
+}
+
+// «Свести версии»: two versions of models or more, and no merged one made after the newest of them
+function txCanMerge(m, done) {
+  const models = [...done].filter(x => x !== 'merged');
+  if (models.length < 2) return false;
+  if (!done.has('merged')) return true;
+  const mergedAt = txVersionAt(m, 'merged');
+  return !mergedAt || models.some(id => txVersionAt(m, id) > mergedAt);
+}
+
+// Why an action of «Распознавание» is unavailable now ('' — available). Never the version shown: the actions are the
+// same for every version (asked by the user: «Параметры» were off on the merged text)
+function txActionWhy(kind, m) {
+  if (!m) return t('errorGeneric');
+  if (!DONE_STATUSES.includes(m.status)) return t('txWhyBusy');
+  if (kind === 'recog') return m.media_removed ? t('txWhyNoSound') : '';
+  if (kind === 'resplit') return m.media_removed ? t('txWhyNoSound') : m.transcript_model === 'teams' ? t('txWhyTeams') : '';
+  return '';
+}
+
+// An action of the panel: available or not (aria-disabled keeps its tooltip, which says why)
+function txSetAction(el, why, tip) {
+  el.setAttribute('aria-disabled', why ? 'true' : 'false');
+  el.title = why || tip;
 }
 
 function renderTxModelBar() {
@@ -258,123 +293,69 @@ function renderTxModelBar() {
   const chip = document.getElementById('tx-model-chip');
   const subbar = document.getElementById('tx-subbar');
   if (!m) { bar.classList.add('hidden'); document.getElementById('tx-quick').classList.add('hidden'); return; }
-  if (state.txModelFor !== m.id) { state.txModelFor = m.id; state.txModelPick = null; state.txBarOpen = false; }
+  if (state.txModelFor !== m.id) { state.txModelFor = m.id; state.txBarOpen = false; }
   const { list, done } = txModelChoices(m);
   const hasText = !!(m.segments || []).length;
   const shown = hasText ? (m.transcript_model || '') : '';
   const busy = !DONE_STATUSES.includes(m.status);
   // Without a text the card stands in its place (the toolbar of the text has nothing to act on: hidden);
-  // with a text it opens above it on request («⋯ → Все модели и параметры»), the toolbar holds the short row
+  // with a text it opens above it on request («⋯ → Показать панель распознавания»)
   const noText = !hasText;
   const open = noText ? !m.media_removed : state.txBarOpen;
   bar.classList.toggle('hidden', !open);
   bar.classList.toggle('tx-rc-alone', noText);
   if (subbar) subbar.classList.toggle('hidden', noText);
   const progress = noText && busy;  // the mix or the recognition of a recording without a text: its progress
+  const working = busy ? (m.status === 'merging' ? 'merged' : m.status === 'splitting' || m.status === 'mixing' ? '' : m.asr_now || m.model_name) : '';
+  const versions = txVersionItems(m, list, done, working);
   document.getElementById('tx-rc-close').classList.toggle('hidden', noText);
-  document.getElementById('tx-rc-pick').classList.toggle('hidden', progress);
+  document.getElementById('tx-rc-pick').classList.toggle('hidden', progress || !versions.length);
   document.getElementById('tx-rc-foot').classList.toggle('hidden', progress);
   document.getElementById('tx-rc-prog').classList.toggle('hidden', !progress);
   document.getElementById('tx-quick').classList.toggle('hidden', !shown);
   chip.innerHTML = `<span class="tx-model-chip-more">${escapeHtml(t('txVersion'))}</span><span>${escapeHtml(formatModelName(shown))}</span><svg class="vx-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
-  const redo = document.getElementById('tx-redo-btn');
-  redo.disabled = busy || !!m.media_removed || shown === 'teams' || shown === 'merged';
-  redo.classList.toggle('hidden', shown === 'teams' || shown === 'merged');
-  // one «Расшифровать заново» in the toolbar: the one with the choices stays when the short row has none
-  document.getElementById('tx-reconfig-btn')?.classList.toggle('hidden', !!shown && !redo.classList.contains('hidden'));
-  const qs = document.getElementById('tx-quick-status');
-  qs.textContent = busy ? '' : m.transcript_at ? `✓ ${txShortDate(m.transcript_at)}` : '';
-  qs.title = m.transcript_at ? `${t('txModelDone')} · ${formatDateTime(m.transcript_at)}` : '';
-  const working = busy ? (m.status === 'merging' ? 'merged' : m.status === 'splitting' || m.status === 'mixing' ? '' : m.asr_now || m.model_name) : '';
-  const pick = state.txModelPick || shown || m.model_name || (list[0] && list[0].id) || '';
-  const lang = String(m.language || '').slice(0, 2);
-  const sel = document.getElementById('tx-model-select');
-  const options = [...(m.model_name === 'auto' || pick === 'auto' || (typeof speechRoutingOn === 'function' && speechRoutingOn()) ? [{ id: 'auto', installed: true, size: '' }] : []), ...list];
-  sel.innerHTML = options.map(i => {
-    // GigaAM knows Russian only: not offered for a recording in another language
-    const fits = !i.languages || !lang || i.languages.includes(lang) || done.has(i.id);
-    return `<option value="${escapeHtml(i.id)}" ${fits ? '' : 'disabled'}>${escapeHtml(formatModelName(i.id))}${done.has(i.id) ? '  ✓' : ''}${
-      i.installed ? '' : `  ↓ ${escapeHtml(i.size)}`}${fits ? '' : ` (${escapeHtml(t('txModelOtherLang'))})`}</option>`;
-  }).join('')
-    // The precise mode: the downloaded models one after another, their versions merged into one
-    + `<option value="${TX_PRECISE}">${escapeHtml(t('txPrecise'))}</option>`;
-  sel.value = pick;
-  sel.disabled = busy;
-  renderTxModelChips(m, list, done, shown, pick, busy, working);
-  // «Скачать…»: the models not downloaded yet that know the recording's language
-  const missing = list.filter(i => !i.installed && i.id !== 'merged' && i.id !== 'teams' && txModelFits(i, m) && !done.has(i.id));
-  const dl = document.getElementById('tx-rc-download');
-  dl.classList.toggle('hidden', !missing.length || !!m.media_removed);
-  dl.disabled = busy;
+  renderTxModelChips(m, versions, shown, busy, working);
   // the head: what the card is about now
   const parts = progress ? txStageParts(m) : null;
   document.getElementById('tx-rc-ic').innerHTML = pultIcon(progress ? (m.status === 'mixing' ? 'wave' : 'spark') : 'text');
   const why = m.status === 'cleared' ? (Object.keys(m.summaries || {}).length ? 'txRcHintAnalysisKept' : 'txRcHintCleared')
     : ['failed', 'cancelled'].includes(m.status) ? 'txRcHintFailed' : m.status === 'completed' ? 'txRcHintNoSpeech' : 'txRcHint';
   document.getElementById('tx-rc-title').textContent = progress ? parts.name : noText ? t('txRcEmptyTitle') : t('txSectionRecognition');
-  const sub = progress ? parts.detail : noText ? t(why) : '';
   const subEl = document.getElementById('tx-rc-sub');
-  subEl.textContent = sub;
-  subEl.classList.toggle('hidden', !sub);
-  mixTickOn(subEl, progress ? m : null, 'line');  // the time left of a mix that waits, every second
-  if (progress) renderTxCardProgress(m, parts);
-  const notModel = pick === 'merged' || pick === 'teams';  // not made by a model: nothing to transcribe with
-  document.getElementById('tx-proc-btn').classList.toggle('hidden', notModel);
-  if (busy) hideTxProcMenu();
-  const btn = document.getElementById('tx-transcribe-btn');
-  btn.disabled = busy || !!m.media_removed;  // without the sound there is nothing to transcribe
-  btn.classList.toggle('hidden', notModel);
-  const again = !!pick && pick === shown;
-  document.getElementById('tx-transcribe-label').textContent = t(pick === TX_PRECISE ? 'txPreciseRun' : again ? 'txTranscribeAgain' : 'txTranscribe');
-  // The next step while the picked model has no text yet: the primary button; again: a secondary one
-  btn.classList.toggle('ui-btn-primary', !again);
-  btn.classList.toggle('ui-btn-subtle', again);
-  // «Свести всё»: once two models have a text, or two downloaded models can make one
-  const mergeBtn = document.getElementById('tx-merge-btn');
-  const usable = list.filter(i => i.id !== 'merged' && (done.has(i.id) || (i.installed && txModelFits(i, m))));
-  const mergeOff = usable.length < 2 || !!m.media_removed && [...done].filter(x => x !== 'merged').length < 2;
-  mergeBtn.classList.toggle('hidden', mergeOff);
-  mergeBtn.disabled = busy;
-  const quickMerge = document.getElementById('tx-quick-merge');
-  quickMerge.classList.toggle('hidden', mergeOff || !shown);
-  quickMerge.disabled = busy;
-  // «Разделить по голосам»: the text shown split by voices again (people.js openResplitDialog); not for
-  // the Teams captions (their speakers are the captions') nor without the sound
-  const resplitBtn = document.getElementById('tx-resplit-btn');
-  resplitBtn.classList.toggle('hidden', !shown || pick !== shown || shown === 'teams' || !!m.media_removed || !(m.segments || []).length);
-  resplitBtn.disabled = busy;
-  // Clearing: the transcript of the model picked, when it made one (the one shown)
-  const delBtn = document.getElementById('tx-delete-version-btn');
-  delBtn.classList.toggle('hidden', !pick || pick !== shown);
-  delBtn.disabled = busy;
-  const disputes = (m.segments || []).reduce((n, s) => n + (s.words || []).filter(w => w.alts && w.alts.length).length, 0);
-  const status = document.getElementById('tx-model-status');
-  const pickItem = list.find(i => i.id === pick);
-  let text, cls;
-  if (busy) [text, cls] = [m.status === 'merging' ? t('txMergingBusy') : m.status === 'splitting' ? t('txSplittingBusy')
+  if (progress) { subEl.className = 'vx-head-sub'; renderTxCardProgress(m, parts); }
+  // with a text: which version the text below is, when it was made (and what a merged one was made from)
+  let text = noText ? t(why) : '', cls = '';
+  if (!noText && busy) [text, cls] = [m.status === 'merging' ? t('txMergingBusy') : m.status === 'splitting' ? t('txSplittingBusy')
     : m.status === 'mixing' ? t('txMixingBusy') : t('txModelBusy').replace('{model}', () => formatModelName(m.asr_now || m.model_name)), 'text-apple-secondary'];
-  else if (pick === 'merged' && shown === 'merged') [text, cls] = [`✓ ${t('txMergedDone')}${m.transcript_at ? ' · ' + formatDateTime(m.transcript_at) : ''}${
-    disputes ? ' · ' + t('txDisputes').replace('{n}', () => disputes) : ''}`, 'text-apple-green'];
-  else if (pick && pick === shown) [text, cls] = [`✓ ${t('txModelDone')}${m.transcript_at ? ' · ' + formatDateTime(m.transcript_at) : ''}`, 'text-apple-green'];
-  else if (pick === TX_PRECISE) {
-    const run = state.txPreciseModels && state.txPreciseModels.id === m.id ? state.txPreciseModels.models : [];
-    [text, cls] = [run.length ? t('txAllModelsHint').replace('{models}', () => run.map(formatModelName).join(' → ')) : t('txPreciseHint'), 'text-apple-secondary'];
+  else if (!noText) {
+    const at = m.transcript_at ? ` · ${formatDateTime(m.transcript_at)}` : '';
+    const disputes = (m.segments || []).reduce((n, s) => n + (s.words || []).filter(w => w.alts && w.alts.length).length, 0);
+    const from = txMergedModels(m);
+    text = shown === 'merged'
+      ? `✓ ${from.length ? t('txMergedFrom').replace('{models}', () => from.map(formatModelName).join(', ')) : t('txMergedDone')}${at}${disputes ? ' · ' + t('txDisputes').replace('{n}', () => disputes) : ''}`
+      : `✓ ${t('txShownVersion').replace('{model}', () => formatModelName(shown))}${at}`;
+    cls = 'text-apple-green';
   }
-  else if (pickItem && !pickItem.installed && !done.has(pick)) [text, cls] = [t('txRcWillDownload').replace('{model}', () => formatModelName(pick)).replace('{size}', () => pickItem.size || ''), 'text-apple-secondary'];
-  else if (!shown) [text, cls] = ['', 'text-apple-secondary'];  // the head already says there is no text
-  else [text, cls] = [t('txModelNotYet').replace('{model}', () => formatModelName(shown)), 'text-apple-amber'];
-  status.textContent = noText ? text : '';
-  status.title = text;
-  status.className = `tx-model-status ${cls}`;
-  // with a text the card's head says it (the foot keeps one row of buttons)
-  if (!noText) {
+  if (!progress) {
     mixTickOn(subEl, null);
     subEl.textContent = text;
     subEl.title = text;
     subEl.className = `vx-head-sub ${cls}${text ? '' : ' hidden'}`;
-  } else subEl.className = `vx-head-sub${sub ? '' : ' hidden'}`;
+  }
+  // The actions: the same set in the same places for every version. Without a text: «Распознать…» alone
+  const recog = document.getElementById('tx-recog-btn');
+  document.getElementById('tx-recog-label').textContent = t(noText && !done.size ? 'recFirst' : 'recRedo');
+  txSetAction(recog, txActionWhy('recog', m), t('recRedoTip'));
+  const resplit = document.getElementById('tx-resplit-btn');
+  resplit.classList.toggle('hidden', noText);
+  txSetAction(resplit, txActionWhy('resplit', m), t('spResplitTip'));
+  const del = document.getElementById('tx-delete-version-btn');
+  del.classList.toggle('hidden', noText);
+  txSetAction(del, txActionWhy('delete', m), t('tipTxDeleteVersion'));
+  const merge = document.getElementById('tx-merge-btn');
+  merge.classList.toggle('hidden', !txCanMerge(m, done));
+  txSetAction(merge, txActionWhy('merge', m), t('tipTxMerge'));
 }
-
 function noTextCard(m) {
   return !(m.segments || []).length && !m.media_removed && !DONE_STATUSES.includes(m.status);
 }
@@ -414,21 +395,6 @@ async function mixNowActive() {
   showToast(t('mixNowStarted'), null, 'status');
 }
 
-// «Скачать…»: the models not downloaded yet; the one chosen is picked and downloaded before «Расшифровать»
-function openTxDownloadMenu(el) {
-  const m = state.activeMeeting;
-  if (!m) return;
-  const { list, done } = txModelChoices(m);
-  const items = [{ info: true, label: t('txRcDownloadHead') }];
-  for (const i of list) {
-    if (i.installed || i.id === 'merged' || i.id === 'teams' || done.has(i.id) || !txModelFits(i, m)) continue;
-    items.push({ label: formatModelName(i.id), key: i.size || '', run: () => pickTxChip(i.id) });
-  }
-  items.push({ sep: true }, { label: t('txRcModelsSettings'), run: () => { openModal('settings', 'recognition'); selectSettingsTab('models'); } });
-  const r = el.getBoundingClientRect();
-  setTimeout(() => openTextMenuAt(items, r.left, r.bottom + 6, { maxWidth: 360 }), 0);
-}
-
 function txShortDate(iso) {
   const d = new Date(iso);
   if (isNaN(d)) return '';
@@ -436,57 +402,33 @@ function txShortDate(iso) {
   return `${d.toLocaleDateString(loc, { day: 'numeric', month: 'short' }).replace('.', '')}, ${d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' })}`;
 }
 
-// «Версия ▾»: the models; one with a text shows it, another one opens the recognition row with it picked
-// (its parameters and «Расшифровать» there), as does the precise mode
+// «Текст: … ▾»: the versions there; one picked is shown (nothing is recognized from here)
 function openTxVersionMenu(el) {
   const m = state.activeMeeting;
   if (!m) return;
   const { list, done } = txModelChoices(m);
   const shown = m.transcript_model || '';
   const busy = !DONE_STATUSES.includes(m.status);
-  const at = model => { const v = (m.transcript_versions || []).find(x => x.model === model); return v && v.at ? txShortDate(v.at) : ''; };
   const items = [{ info: true, label: t('txVersionsHead') }];
-  // the versions there first (the one shown on top), then the models that can make one
-  const rank = i => (i.id === shown ? 0 : done.has(i.id) ? 1 : i.installed ? 2 : 3);
-  const models = [...list.filter(i => i.id !== 'merged'), ...(done.has('merged') ? [{ id: 'merged', installed: true }] : [])]
-    .map((i, k) => [i, k]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([i]) => i);
-  for (const i of models) {
-    const fits = i.id === 'merged' || txModelFits(i, m) || done.has(i.id);
-    const key = i.id === shown ? (m.transcript_at ? txShortDate(m.transcript_at) : '') : done.has(i.id) ? at(i.id) || t('txVersionReady')
-      : !i.installed ? `${t('txVersionDownload')} ${i.size || ''}`.trim() : t('txVersionMake');
-    items.push({ label: formatModelName(i.id), on: i.id === shown, key, disabled: busy || !fits || (!done.has(i.id) && !!m.media_removed),
-      run: () => { if (i.id === shown) return; pickTxChip(i.id); if (!done.has(i.id)) toggleTxModelBar(true); } });
-  }
-  if (list.filter(i => i.id !== 'merged' && i.id !== 'teams' && i.installed && txModelFits(i, m)).length >= 2 && !m.media_removed) {
-    items.push({ sep: true }, { label: `   ${t('txAllModels')}`, key: t('txVersionMake'), disabled: busy, run: () => { pickTxChip(TX_PRECISE); toggleTxModelBar(true); } });
+  for (const id of txVersionItems(m, list, done, '')) {
+    const at = txVersionAt(m, id);
+    items.push({ label: formatModelName(id), on: id === shown, key: at ? txShortDate(at) : '', disabled: busy && id !== shown,
+      run: () => showTxVersion(id) });
   }
   const r = el.getBoundingClientRect();
   setTimeout(() => openTextMenuAt(items, r.left, r.bottom + 6, { maxWidth: 380 }), 0);
 }
 
-// «Расшифровать заново»: the model of the text shown, once more (it asks first)
-function txRedo() {
-  const m = state.activeMeeting;
-  if (!m || !m.transcript_model) return;
-  const sel = document.getElementById('tx-model-select');
-  sel.value = m.transcript_model;
-  state.txModelPick = m.transcript_model;
-  transcribeWithPickedModel();
-}
-
-// «⋯»: what is done seldom with the text shown
+// «⋯»: the actions of the panel «Распознавание», in its order, and the panel itself
 function openTxMoreMenu(el) {
   const m = state.activeMeeting;
   if (!m) return;
-  const shown = m.transcript_model || '';
-  const busy = !DONE_STATUSES.includes(m.status);
-  const pickShown = () => { document.getElementById('tx-model-select').value = shown; state.txModelPick = shown; };
-  const items = [{ label: t('recRedo'), disabled: busy || !!m.media_removed, run: () => recReconfigure() }];
-  if (shown && shown !== 'teams' && !m.media_removed && (m.segments || []).length) items.push({ label: t('txResplit'), disabled: busy, run: () => openResplitDialog() });
-  items.push({ label: t('txProcBtnLong'), disabled: busy || shown === 'merged' || shown === 'teams',
-    run: () => { pickShown(); toggleTxModelBar(true); setTimeout(() => document.getElementById('tx-proc-btn')?.click(), 0); } });
-  items.push({ label: t(state.txBarOpen ? 'txHideModels' : 'txShowModels'), run: () => toggleTxModelBar() });
-  items.push({ sep: true }, { label: t('txDeleteVersion'), danger: true, disabled: busy, run: () => { pickShown(); deletePickedTranscript(); } });
+  const { done } = txModelChoices(m);
+  const act = (kind, label, run) => { const why = txActionWhy(kind, m); return { label: t(label), disabled: !!why, title: why, run }; };
+  const items = [act('recog', 'recRedo', () => openRecogDialog()), act('resplit', 'txResplit', () => openResplitDialog())];
+  if (txCanMerge(m, done)) items.push(act('merge', 'txMerge', () => mergeTranscripts()));
+  items.push({ sep: true }, { label: t(state.txBarOpen ? 'txHideModels' : 'txShowModels'), run: () => toggleTxModelBar() });
+  items.push({ sep: true }, { ...act('delete', 'txDeleteVersion', () => deleteShownVersion()), danger: true });
   const r = el.getBoundingClientRect();
   setTimeout(() => openTextMenuAt(items, r.left, r.bottom + 6), 0);
 }
@@ -496,84 +438,50 @@ function txModelFits(i, m) {
   return !i.languages || !lang || i.languages.includes(lang);
 }
 
-// The models as one segmented control: picked (filled), a text there (✓), at work (a spinner), not downloaded
-// (its size); a model that does not know the recording's language is not offered
-function renderTxModelChips(m, list, done, shown, pick, busy, working = '') {
+// The versions as one segmented control: the one shown (filled), the others (✓), one being made (a spinner); a click
+// shows another version. On the merged text the models it was made from are marked
+function renderTxModelChips(m, versions, shown, busy, working = '') {
   const box = document.getElementById('tx-model-chips');
   if (!box) return;
-  // The merged text shown: the models it was made from are marked (a merge of an older version did not keep
-  // them: the variants of its disputed words name them); «Все модели» picked: the models it will run
-  let inMerge = new Set();
-  const precise = pick === TX_PRECISE && !busy;
-  if (precise && state.txPreciseModels && state.txPreciseModels.id === m.id) inMerge = new Set(state.txPreciseModels.models);
-  else if (shown === 'merged' && (pick === 'merged' || !pick)) {
-    inMerge = new Set(m.merged_models || []);
-    if (!inMerge.size) for (const seg of m.segments || []) for (const w of seg.words || []) for (const a of w.alts || []) (a.models || []).forEach(x => inMerge.add(x));
-  }
-  const items = txSegItems(m, list, done, pick, working);
-  const canAll = list.filter(i => i.id !== 'merged' && i.id !== 'teams' && i.installed && txModelFits(i, m)).length >= 2 && !m.media_removed;
-  const seg = (id, label, st, extra, tip, picked) => `<button type="button" role="radio" aria-checked="${picked}" class="tx-seg-btn is-${st}${picked ? ' is-picked' : ''}${inMerge.has(id) ? ' is-in-merge' : ''}"
-      ${busy ? 'disabled' : ''} title="${escapeHtml(tip)}" data-click="pickTxChip" data-click-args='[${jsArg(id)}]'>${
-      st === 'busy' ? '<span class="tx-chip-spin" aria-hidden="true"></span>' : st === 'done' || st === 'shown' ? '<span class="tx-seg-ok" aria-hidden="true">✓</span>' : ''}<span>${escapeHtml(label)}</span>${extra}</button>`;
-  box.innerHTML = items.map(i => {
-    const st = working === i.id ? 'busy' : i.id === shown ? 'shown' : done.has(i.id) ? 'done' : !i.installed ? 'missing' : 'none';
-    const tip = i.id === 'auto' ? t('modelAutoByLang') : (i.id === 'teams' && st === 'done' ? t('txChipTeams') : t(`txChip_${st}`).replace('{size}', () => i.size || ''))
-      + (inMerge.has(i.id) ? ` · ${t('txChipInMerge')}` : '');
-    return seg(i.id, formatModelName(i.id), st, st === 'missing' && i.size ? `<span class="tx-chip-size">${escapeHtml(i.size)}</span>` : '', tip, pick === i.id);
-  }).join('')
-    // «Все модели»: the precise mode as a choice of its own, next to the models (only with two that can run)
-    + (canAll ? seg(TX_PRECISE, t('txAllModels'), 'all', '', t('tipTxAllModels'), pick === TX_PRECISE) : '');
-  box.classList.toggle('hidden', !box.innerHTML);
+  let inMerge = new Set(shown === 'merged' ? txMergedModels(m) : []);
+  // a merge of an older version did not keep its models: the variants of its disputed words name them
+  if (shown === 'merged' && !inMerge.size) for (const seg of m.segments || []) for (const w of seg.words || []) for (const a of w.alts || []) (a.models || []).forEach(x => inMerge.add(x));
+  box.innerHTML = versions.map(id => {
+    const st = working === id ? 'busy' : id === shown ? 'shown' : 'done';
+    const at = txVersionAt(m, id);
+    const tip = (id === 'teams' && st !== 'busy' ? t('txChipTeams') : t(`txChip_${st}`)) + (at && st !== 'busy' ? ` · ${formatDateTime(at)}` : '')
+      + (inMerge.has(id) ? ` · ${t('txChipInMerge')}` : '');
+    return `<button type="button" role="radio" aria-checked="${id === shown}" class="tx-seg-btn is-${st}${id === shown ? ' is-picked' : ''}${inMerge.has(id) ? ' is-in-merge' : ''}"
+      ${busy ? 'disabled' : ''} title="${escapeHtml(tip)}" data-click="showTxVersion" data-click-args='[${jsArg(id)}]'>${
+      st === 'busy' ? '<span class="tx-chip-spin" aria-hidden="true"></span>' : '<span class="tx-seg-ok" aria-hidden="true">✓</span>'}<span>${escapeHtml(formatModelName(id))}</span></button>`;
+  }).join('');
 }
 
-function pickTxChip(id) {
-  const sel = document.getElementById('tx-model-select');
-  if (!sel || sel.disabled) return;
-  sel.value = id;
-  pickTxModel(sel);
-}
-
-// «Свести всё»: the downloaded models that have no text yet transcribe the recording (the precise mode),
-// or, when every one has, their versions are merged at once
-async function mergeAllTranscripts() {
+// A version chip, or the version menu: that text is shown (the one shown before is kept among the versions)
+async function showTxVersion(id) {
   const m = state.activeMeeting;
-  if (!m) return;
-  const { list, done } = txModelChoices(m);
-  const missing = list.filter(i => i.id !== 'merged' && i.installed && txModelFits(i, m) && !done.has(i.id));
-  const versions = [...done].filter(x => x !== 'merged');
-  if ((!missing.length || m.media_removed) && versions.length >= 2) { await mergeTranscripts(); return; }
-  const sel = document.getElementById('tx-model-select');
-  sel.value = TX_PRECISE;
-  state.txModelPick = TX_PRECISE;
-  await transcribeWithPickedModel();
+  if (!m || id === m.transcript_model || !DONE_STATUSES.includes(m.status)) return;
+  const res = await fetch(`/api/meetings/${m.id}/transcript-version`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id }),
+  }).catch(() => null);
+  if (!res) { showError(t('errNoNetwork')); return; }
+  const data = await readJson(res);
+  if (!res.ok) { showToast(errorText(data, res)); renderTxModelBar(); return; }
+  await selectMeeting(m.id, false);
+  loadMeetingsList();
 }
 
-async function pickTxModel(sel) {
-  const m = state.activeMeeting;
-  if (!m) return;
-  const id = sel.value;
-  state.txModelPick = id;
-  if (id === TX_PRECISE) {
-    renderTxModelBar();
-    const data = await fetch(`/api/meetings/${m.id}/precise-models`).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    if (data && state.txModelPick === TX_PRECISE && state.activeMeeting && state.activeMeeting.id === m.id) {
-      state.txPreciseModels = { id: m.id, models: data.models || [] };
-    }
-    renderTxModelBar();
-    return;
-  }
-  if (id !== m.transcript_model && (m.transcript_versions || []).some(v => v.model === id)) {
-    const res = await fetch(`/api/meetings/${m.id}/transcript-version`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id }),
-    });
-    const data = await readJson(res);
-    state.txModelPick = null;
-    if (!res.ok) { showToast(errorText(data, res)); renderTxModelBar(); return; }
-    await selectMeeting(m.id, false);
-    loadMeetingsList();
-    return;
-  }
-  renderTxModelBar();
+// The buttons of the panel: unavailable ones only say why (their tooltip)
+function txRecogAction() {
+  if (!txActionWhy('recog', state.activeMeeting)) openRecogDialog();
+}
+
+function txResplitAction() {
+  if (!txActionWhy('resplit', state.activeMeeting)) openResplitDialog();
+}
+
+function mergeShownVersions() {
+  if (!txActionWhy('merge', state.activeMeeting)) mergeTranscripts();
 }
 
 function disputeTitle(w) {
@@ -620,17 +528,17 @@ async function chooseWordAlt(segId, wi, text) {
   renderTxModelBar();
 }
 
-async function deletePickedTranscript() {
+// «Удалить версию»: the text shown; another version opens in its place (the last one asks it plainly)
+async function deleteShownVersion() {
   const m = state.activeMeeting;
-  if (!m) return;
-  const model = document.getElementById('tx-model-select').value;
+  if (!m || !m.transcript_model || txActionWhy('delete', m)) return;
+  const model = m.transcript_model;
   const others = (m.transcript_versions || []).filter(v => v.model !== model).length;
   if (!(await confirmDialog(t('txDeleteVersionTitle').replace('{model}', () => formatModelName(model)),
     t(others ? 'txDeleteVersionText' : 'txDeleteVersionLast'), t('txDeleteVersion')))) return;
   const res = await fetch(`/api/meetings/${m.id}/transcript-versions/${encodeURIComponent(model)}`, { method: 'DELETE' });
   const data = await readJson(res);
   if (!res.ok) { showToast(errorText(data, res)); return; }
-  state.txModelPick = null;
   await loadMeetingsList();
   await selectMeeting(m.id, false);
   showToast(t('txVersionDeleted').replace('{model}', () => formatModelName(model)));
@@ -644,99 +552,231 @@ async function mergeTranscripts() {
   const res = await fetch(`/api/meetings/${m.id}/merge-transcripts`, { method: 'POST' });
   const data = await readJson(res);
   if (!res.ok) { showToast(errorText(data, res)); return; }
-  state.txModelPick = null;
   await loadMeetingsList();
   await selectMeeting(m.id, false);
   showToast(t('txMergeStarted'));
 }
 
-// --- What is done to the sound before recognition and to the text after it, for this recording
-// ("Parameters" next to the model). Starts from what the recording used last (database.effective_processing:
-// chosen for it, else the settings) and goes with the next Transcribe
-const TX_PROC_GROUPS = [
-  ['txProcSound', [['denoise', 'txProcDenoise', 'txProcDenoiseHint'], ['loudnorm', 'txProcLoudnorm', 'txProcLoudnormHint'],
-    ['leveling', 'txProcLeveling', 'txProcLevelingHint'], ['vad', 'txProcVad', 'txProcVadHint']]],
-  ['txProcText', [['diarization', 'txProcDiarization', 'txProcDiarizationHint']]],
+// --- «Распознать заново»: the one dialog of recognition (the panel, «⋯», the recording's menu, «Записи» and
+// «Сведения о записи» open it). How: one model, or several whose versions are merged (the precise mode with the
+// models chosen here, app/api/library.py _ensemble_models_for); the language and the number of speakers; what is done
+// to the sound and the text — the recording's own values (database.effective_processing), the rows that do not apply
+// to the models chosen dimmed with the reason. Sent as one /reconfigure; the values are kept for the recording
+const RG_PROC = [
+  ['denoise', 'txProcDenoise', 'txProcDenoiseHint'], ['loudnorm', 'txProcLoudnorm', 'txProcLoudnormHint'],
+  ['leveling', 'txProcLeveling', 'txProcLevelingHint', 'onnx'], ['vad', 'txProcVad', 'txProcVadHint', 'whisper'],
+  ['diarization', 'txProcDiarization', 'txProcDiarizationHint'], ['summary', 'txProcSummary', 'txProcSummaryHint'],
 ];
+let rg = null;
 
-function txProc(m) {
-  if (!state.txProc || state.txProc.id !== m.id) {
-    state.txProc = { id: m.id, values: { ...(m.processing || {}) }, language: m.language_choice || m.language || 'auto', speakers: Number(m.num_speakers_hint || 0) };
+// GigaAM and Parakeet run on ONNX Runtime, the rest are Whisper; «Авто: по языку» may be either
+function rgEngines(ids) {
+  const out = new Set();
+  for (const id of ids) {
+    if (id === 'auto') { out.add('onnx'); out.add('whisper'); continue; }
+    const i = (state.whisperCatalog || []).find(x => x.id === id);
+    out.add(i && i.engine === 'onnx' ? 'onnx' : 'whisper');
   }
-  return state.txProc;
+  return out;
 }
 
-function renderTxProcMenu() {
-  const m = state.activeMeeting;
-  const box = document.getElementById('tx-proc-menu');
-  if (!m || !box) return;
-  const p = txProc(m);
-  const check = ([key, label, hint]) => `<label class="flex items-start gap-2 cursor-pointer">
-      <input type="checkbox" ${p.values[key] !== false ? 'checked' : ''} data-change="setTxProc" data-change-args='[${jsArg(key)}, {"$": "checked"}]'
-        class="mt-0.5 rounded bg-apple-sidebar border-white/20 text-apple-blue" />
-      <span class="min-w-0"><span class="block text-xs text-apple-label">${escapeHtml(t(label))}</span>
-        <span class="block text-[11px] text-apple-tertiary leading-snug">${escapeHtml(t(hint))}</span></span></label>`;
-  const select = (key, source, value) => `<select data-change="setTxProcValue" data-change-args='[${jsArg(key)}, {"$": "value"}]'
-      class="mt-1 w-full h-7 bg-apple-sidebar border apple-border rounded-[7px] px-2 text-xs text-white focus:outline-none">${document.getElementById(source).innerHTML}</select>`;
-  box.innerHTML = TX_PROC_GROUPS.map(([title, items]) => `<div class="space-y-1.5">
-      <div class="text-[11px] font-semibold uppercase tracking-wider text-apple-tertiary">${escapeHtml(t(title))}</div>${items.map(check).join('')}</div>`).join('')
-    + `<div class="grid grid-cols-2 gap-2">
-        <label class="block text-[11px] text-apple-tertiary">${escapeHtml(t('speechLangLabel'))}${select('language', 'reconfig-language', p.language)}</label>
-        <label class="block text-[11px] text-apple-tertiary">${escapeHtml(t('speakersCountLabel'))}${select('speakers', 'reconfig-speakers', p.speakers)}</label></div>
-      <p class="text-[11px] text-apple-tertiary">${escapeHtml(t('txProcApplies'))}</p>`;
-  const [lang, spk] = box.querySelectorAll('select');
-  lang.value = p.language;
-  // A language the list does not have (heard by an older version): what is shown is what is sent
-  if (lang.value !== p.language) { lang.value = 'auto'; p.language = 'auto'; }
-  spk.value = String(p.speakers);
+// The speech models of the catalog that know the language chosen («Несколько языков»: the ones of many languages)
+function rgFits(i, lang) {
+  if (!i.languages || !lang || lang === 'auto') return true;
+  if (lang === 'mixed') return i.languages.length > 1;
+  return i.languages.includes(lang.slice(0, 2));
 }
 
-function toggleTxProcMenu(e) {
-  e.stopPropagation();
-  const box = document.getElementById('tx-proc-menu');
-  const open = box.classList.contains('hidden');
-  if (open) renderTxProcMenu();
-  box.classList.toggle('hidden', !open);
+function rgCatalog() {
+  return (state.whisperCatalog || []).filter(i => i.id !== 'merged' && i.id !== 'teams');
 }
 
-function hideTxProcMenu() {
-  document.getElementById('tx-proc-menu')?.classList.add('hidden');
-}
-document.addEventListener('click', hideTxProcMenu);
-
-function setTxProc(key, checked) {
-  if (state.activeMeeting) txProc(state.activeMeeting).values[key] = !!checked;
-}
-
-function setTxProcValue(key, value) {
-  if (!state.activeMeeting) return;
-  const p = txProc(state.activeMeeting);
-  if (key === 'speakers') p.speakers = Number(value) || 0; else p.language = value;
-}
-
-async function transcribeWithPickedModel() {
-  const m = state.activeMeeting;
+async function openRecogDialog(id) {
+  let m = state.activeMeeting;
+  if (id && (!m || m.id !== id)) {
+    const r = await fetch(`/api/meetings/${id}`).catch(() => null);
+    m = r && r.ok ? await r.json() : null;
+  }
   if (!m) return;
-  let model = document.getElementById('tx-model-select').value;
+  if (!DONE_STATUSES.includes(m.status)) { showWarning(t('txWhyBusy')); return; }
+  const shown = (m.segments || []).length ? (m.transcript_model || '') : '';
+  const settings = (state.system && state.system.settings) || {};
+  const installed = rgCatalog().filter(i => i.installed).map(i => i.id);
+  // one model: the version shown, else the recording's model, else the first of a merged text, else the one of the
+  // settings — a downloaded one first
+  const mine = [shown, m.model_name, ...txMergedModels(m), settings.whisper_model].filter(x => x && x !== 'merged' && x !== 'teams');
+  const own = mine.find(x => installed.includes(x) || x === 'auto') || mine[0] || installed[0] || 'large-v3-turbo';
+  // several: the models of the merged version there, else the ones the precise mode would run (the settings' choice)
+  let several = txMergedModels(m).filter(x => installed.includes(x));
+  if (several.length < 2) {
+    const data = await fetch(`/api/meetings/${m.id}/precise-models`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    several = ((data && data.models) || []).filter(x => installed.includes(x));
+  }
+  if (several.length < 2) several = installed.slice(0, 2);
+  const proc = m.processing || {};
+  rg = {
+    m, how: shown === 'merged' || (!shown && proc.ensemble === true) ? 'several' : 'one', one: own, several: new Set(several),
+    language: m.language_choice || m.language || 'auto', speakers: Number(m.num_speakers_hint || 0),
+    values: Object.fromEntries(RG_PROC.map(([k]) => [k, proc[k] !== false])),
+  };
+  drawRecogDialog();
+}
+
+function drawRecogDialog() {
+  const m = rg.m;
+  document.getElementById('recog-dlg')?.remove();
+  const again = (m.segments || []).length || (m.transcript_versions || []).length;
+  const wrap = document.createElement('div');
+  wrap.id = 'recog-dlg';
+  wrap.className = 'fixed inset-0 modal-backdrop z-[60] flex items-center justify-center p-4';
+  wrap.setAttribute('role', 'dialog');
+  wrap.setAttribute('aria-modal', 'true');
+  wrap.setAttribute('aria-labelledby', 'recog-dlg-title');
+  const langs = [['auto', t('impLangAuto')], ['mixed', t('langMixed')], ['ru', 'Русский (RU)'], ['en', 'English (EN)']];
+  if (!langs.some(([v]) => v === rg.language)) langs.push([rg.language, langName(rg.language)]);
+  const opt = (v, label, on) => `<option value="${escapeHtml(v)}"${on ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  const speakers = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  if (!speakers.includes(rg.speakers)) speakers.push(rg.speakers);
+  wrap.innerHTML = `<div class="an-dlg rg-dlg modal-card">
+      ${vxHead('wave', t(again ? 'rgTitle' : 'rgTitleFirst'), { sub: m.title || '', close: 'data-a="no"', id: 'recog-dlg-title' })}
+      <section class="rg-sec">
+        <h3 class="rg-h">${escapeHtml(t('rgHow'))}</h3>
+        <label class="rg-how"><input type="radio" name="recog-how" value="one" data-rg="how"${rg.how === 'one' ? ' checked' : ''}>
+          <span class="rg-how-t">${escapeHtml(t('rgOne'))}</span>
+          <select class="an-fld rg-sel" data-rg="one" aria-label="${escapeHtml(t('rgOne'))}"></select></label>
+        <p class="rg-hint" data-hint="one"></p>
+        <label class="rg-how"><input type="radio" name="recog-how" value="several" data-rg="how"${rg.how === 'several' ? ' checked' : ''}>
+          <span class="rg-how-t">${escapeHtml(t('rgSeveral'))}</span></label>
+        <div class="rg-models" role="group" aria-label="${escapeHtml(t('rgSeveral'))}"></div>
+        <p class="rg-hint" data-hint="several"></p>
+        <div class="rg-two">
+          <label class="an-fld-label">${escapeHtml(t('speechLangLabel'))}
+            <select class="an-fld" data-rg="language">${langs.map(([v, l]) => opt(v, l, v === rg.language)).join('')}</select></label>
+          <label class="an-fld-label">${escapeHtml(t('speakersCountLabel'))}
+            <select class="an-fld" data-rg="speakers">${speakers.map(n => opt(String(n), n ? String(n) : t('impLangAuto'), n === rg.speakers)).join('')}</select></label>
+        </div>
+      </section>
+      <section class="rg-sec">
+        <h3 class="rg-h">${escapeHtml(t('rgProc'))}</h3>
+        <div class="rg-proc">${RG_PROC.map(([k, label, hint]) => `<label class="rg-row" data-row="${k}" title="${escapeHtml(t(hint))}">
+            <input type="checkbox" data-rg="proc" data-k="${k}"${rg.values[k] ? ' checked' : ''}>
+            <span class="min-w-0"><span class="rg-row-t">${escapeHtml(t(label))}</span><span class="rg-row-h"></span></span></label>`).join('')}</div>
+      </section>
+      <p class="rg-note"></p>
+      <div class="an-dlg-foot">
+        <button type="button" data-a="models" class="rg-link">${escapeHtml(t('txRcModelsSettings'))}</button>
+        <span class="flex-1"></span>
+        <button type="button" data-a="no" class="an-btn">${escapeHtml(t('cancel'))}</button>
+        <button type="button" data-a="ok" class="an-btn an-btn-primary">${escapeHtml(t('rgRun'))}</button>
+      </div></div>`;
+  const close = () => { removeWithExit(wrap); document.removeEventListener('keydown', onKey, true); rg = null; };
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  wrap.addEventListener('click', e => {
+    const a = e.target.closest('button[data-a]');
+    if (e.target === wrap || (a && a.dataset.a === 'no')) { close(); return; }
+    if (a && a.dataset.a === 'models') { close(); openModal('settings', 'recognition'); selectSettingsTab('models'); return; }
+    if (a && a.dataset.a === 'ok' && a.getAttribute('aria-disabled') !== 'true') submitRecogDialog(a, close);
+  });
+  wrap.addEventListener('change', e => {
+    const el = e.target.closest('[data-rg]');
+    if (!el) return;
+    const kind = el.dataset.rg;
+    if (kind === 'how') rg.how = el.value;
+    else if (kind === 'one') { rg.one = el.value; rg.how = 'one'; }
+    else if (kind === 'model') { if (el.checked) rg.several.add(el.value); else rg.several.delete(el.value); rg.how = 'several'; }
+    else if (kind === 'language') rg.language = el.value;
+    else if (kind === 'speakers') rg.speakers = Number(el.value) || 0;
+    else if (kind === 'proc') rg.values[el.dataset.k] = el.checked;
+    syncRecogDialog();
+  });
+  document.addEventListener('keydown', onKey, true);
+  document.body.appendChild(wrap);
+  syncRecogDialog();
+  wrap.querySelector('[data-a="ok"]').focus();
+}
+
+// What depends on the choices: the models that know the language, the rows that apply, the line under them
+function syncRecogDialog() {
+  const box = document.getElementById('recog-dlg');
+  if (!box || !rg) return;
+  const m = rg.m;
+  const cat = rgCatalog();
+  const versions = new Set([m.transcript_model, ...(m.transcript_versions || []).map(v => v.model)].filter(Boolean));
+  // one model: the downloaded ones and the ones to download first, «Авто: по языку» when the settings route by language
+  const sel = box.querySelector('[data-rg="one"]');
+  const routing = typeof speechRoutingOn === 'function' && speechRoutingOn();
+  const items = [...(routing || rg.one === 'auto' ? [{ id: 'auto', installed: true }] : []), ...cat];
+  const usable = cat.filter(i => i.installed && rgFits(i, rg.language));
+  for (const id of [...rg.several]) if (!usable.some(i => i.id === id)) rg.several.delete(id);
+  const severalOk = usable.length >= 2;  // several: the downloaded models that know the language, at least two
+  if (!severalOk) rg.how = 'one';
+  box.querySelector('input[value="one"]').checked = rg.how === 'one';
+  box.querySelector('input[value="several"]').checked = rg.how === 'several';
+  const models = box.querySelector('.rg-models');
+  // the lists are drawn anew only for another language (a redraw on every click lost the keyboard's place)
+  if (rg.drawnFor !== rg.language) {
+    rg.drawnFor = rg.language;
+    sel.innerHTML = items.map(i => {
+      const fits = i.id === 'auto' || rgFits(i, rg.language);
+      return `<option value="${escapeHtml(i.id)}"${fits ? '' : ' disabled'}>${escapeHtml(i.id === 'auto' ? t('modelAutoByLang') : formatModelName(i.id))}${
+        versions.has(i.id) ? '  ✓' : ''}${i.installed ? '' : `  ↓ ${escapeHtml(modelSizeLabel(i))}`}${fits ? '' : ` (${escapeHtml(t('txModelOtherLang'))})`}</option>`;
+    }).join('');
+    models.innerHTML = usable.map(i => `<label class="rg-chk"><input type="checkbox" data-rg="model" value="${escapeHtml(i.id)}">
+        <span>${escapeHtml(formatModelName(i.id))}</span>${versions.has(i.id) ? `<span class="rg-ok" title="${escapeHtml(t('rgHasVersion'))}">✓</span>` : ''}</label>`).join('');
+  }
+  if (!items.some(i => i.id === rg.one)) rg.one = (items.find(i => i.installed) || items[0] || {}).id || '';
+  sel.value = rg.one;
+  models.querySelectorAll('input').forEach(x => { x.checked = rg.several.has(x.value); });
+  const pick = cat.find(i => i.id === rg.one);
+  const oneHint = box.querySelector('[data-hint="one"]');
+  oneHint.textContent = rg.how === 'one' && pick && !pick.installed ? t('modelDownloadsFirst').replace('{size}', () => modelSizeLabel(pick)) : '';
+  const radio = box.querySelector('input[value="several"]');
+  radio.disabled = !severalOk;
+  radio.closest('.rg-how').classList.toggle('is-off', !severalOk);
+  models.classList.toggle('is-off', rg.how !== 'several' || !severalOk);
+  const sevHint = box.querySelector('[data-hint="several"]');
+  sevHint.textContent = !severalOk ? t('rgNeedTwo') : rg.how !== 'several' ? '' : rg.several.size < 2 ? t('rgPickTwo') : t('rgSeveralHint');
+  sevHint.classList.toggle('is-warn', severalOk && rg.how === 'several' && rg.several.size < 2);
+  sel.classList.toggle('is-off', rg.how !== 'one');
+  // the rows that do not apply to the models chosen: dimmed, the reason under them (what a row does: its tooltip)
+  const engines = rgEngines(rg.how === 'several' ? [...rg.several] : [rg.one]);
+  for (const [k, , , only] of RG_PROC) {
+    const row = box.querySelector(`[data-row="${k}"]`);
+    const off = !!only && engines.size > 0 && !engines.has(only);
+    row.classList.toggle('is-off', off);
+    row.querySelector('input').disabled = off;
+    row.querySelector('.rg-row-h').textContent = off ? t(only === 'onnx' ? 'rgOnlyOnnx' : 'rgOnlyWhisper') : '';
+  }
+  // the line under: what is kept and what is replaced
+  const note = box.querySelector('.rg-note');
+  note.textContent = rg.how === 'several' ? t('rgReuse')
+    : versions.has(rg.one) ? t('rgReplaceOne').replace('{model}', () => formatModelName(rg.one)) : versions.size ? t('rgKeepOthers') : '';
+  const ok = box.querySelector('[data-a="ok"]');
+  const blocked = rg.how === 'several' && (!severalOk || rg.several.size < 2);
+  ok.setAttribute('aria-disabled', blocked ? 'true' : 'false');
+  ok.title = blocked ? sevHint.textContent : '';
+}
+
+async function submitRecogDialog(btn, close) {
+  if (!rg) return;
+  const m = rg.m;
+  const several = rg.how === 'several';
+  // the models in the order of the catalog; the recording's own one leads when it is among them
+  const order = rgCatalog().map(i => i.id);
+  const models = [...rg.several].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  const model = several ? (models.includes(m.model_name) ? m.model_name : models[0]) : rg.one;
   if (!model) return;
-  const precise = model === TX_PRECISE;
-  // The precise mode starts from the recording's own model (its speakers come from that one)
-  if (precise) model = m.model_name && !['merged', 'teams'].includes(m.model_name) ? m.model_name : ((state.system && state.system.settings) || {}).whisper_model || 'large-v3-turbo';
-  if (!precise && model === m.transcript_model && (m.segments || []).length
-      && !(await confirmDialog(t('txTranscribeAgainTitle'), t('txTranscribeAgainText').replace('{model}', () => formatModelName(model)),
-        t('txTranscribeAgain'), false))) return;
-  hideTxProcMenu();
-  const p = txProc(m);
+  btn.disabled = true;
   const res = await fetch(`/api/meetings/${m.id}/reconfigure`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model_name: model, language: p.language || 'auto', num_speakers_hint: p.speakers,
-      processing: { ...p.values, ensemble: precise } }),  // the list above picks the precise mode
-  });
-  const data = await readJson(res);
-  if (!res.ok) { showToast(errorText(data, res)); return; }
-  state.txModelPick = null;
+    body: JSON.stringify({ model_name: model, language: rg.language || 'auto', num_speakers_hint: rg.speakers,
+      processing: { ...rg.values, ensemble: several }, ...(several ? { ensemble_models: models } : {}) }),
+  }).catch(() => null);
+  // refused (the recording is busy, a model not downloaded): said, and the dialog stays with its choices
+  if (!res || !res.ok) { btn.disabled = false; showError(res ? errorText(await readJson(res), res) : t('errNoNetwork')); return; }
+  close();
   await loadMeetingsList();
-  await selectMeeting(m.id, false);
+  if (state.activeMeeting && state.activeMeeting.id === m.id) await selectMeeting(m.id, false);
   // During a meeting a transcription waits for its end; it starts now only on the user's «Да» (asked by the user)
   const held = await fetch('/api/queue/paused').then(r => (r.ok ? r.json() : {})).catch(() => ({}));
   if (held.meeting) {
@@ -750,7 +790,7 @@ async function transcribeWithPickedModel() {
     showToast(t('txMeetingLater'));
     return;
   }
-  showToast(precise ? t('txPreciseStarted') : t('txTranscribeStarted').replace('{model}', () => formatModelName(model)));
+  showToast(several ? t('txPreciseStarted') : t('txTranscribeStarted').replace('{model}', () => formatModelName(model)));
 }
 
 function updateProcessingBanner(m) {
@@ -2747,13 +2787,9 @@ function transcriptChatGroupHtml(group) {
     </div>`;
 }
 
-// «↻ Расшифровать заново…» of the open recording: the dialog of the recording's menu (the model, the language,
-// the number of speakers), for the recording shown
+// «↻ Распознать заново…» of «Сведения»: the one dialog of recognition, for the recording shown
 function recReconfigure() {
-  const m = state.activeMeeting;
-  if (!m) return;
-  state.contextMeetingId = m.id;
-  ctxOpenReconfigureModal();
+  if (state.activeMeeting) openRecogDialog();
 }
 
 // --- «Анализ»: the bar above the cards — the template, the model, «Настроить», «Пересоздать анализ» ---

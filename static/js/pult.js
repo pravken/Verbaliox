@@ -374,7 +374,7 @@ function holdTick() {
 }
 
 // «Начать сейчас» of a transcription waiting for the end of a meeting: asked as «Расшифровать» asks during a meeting
-// (static/js/workspace.js transcribeWithPickedModel)
+// (static/js/workspace.js submitRecogDialog)
 async function jobsRunNow(id) {
   const q = (state.queue || []).find(x => x.id === id) || {};
   const pause = holdPause();

@@ -1180,8 +1180,7 @@ async function rpCancelPendingExports(id) {
 function rpInfoToRecognition() {
   closeModal('recinfo');
   openRecordTab('transcript');
-  toggleTxModelBar(true);  // the parameters live in the recognition row, folded while a text is shown
-  nextFrame(() => document.getElementById('tx-proc-btn')?.click());
+  openRecogDialog();  // the model and the processing live in the one dialog of recognition
 }
 
 function rpInfoToSound() {

@@ -220,11 +220,9 @@ async function ltStatusDo(kind, id) {
   if (kind === 'transcribe') {
     if (!requireRecognitionModel()) return;
     // what «Обработать всё» leaves alone on purpose (app/pending.py): results deleted by hand, or a failed or cancelled
-    // run of a recording that has a text: asked first, the text is replaced
+    // run of a recording that has a text: the dialog «Распознать заново» (the model, the processing), as everywhere
     const m = (state.meetings || []).find(x => x.id === id);
-    const cleared = m && m.status === 'cleared';
-    if (m && (cleared || (['failed', 'cancelled'].includes(m.status) && m.transcript_model))
-      && !(await confirmDialog(t('txTranscribeAgainTitle'), t(cleared ? 'ltStRedoCleared' : 'ltStRedoText'), t('txTranscribeAgain'), false))) return;
+    if (m && (m.status === 'cleared' || (['failed', 'cancelled'].includes(m.status) && m.transcript_model))) { openRecogDialog(id); return; }
     const res = await fetch(`/api/meetings/${id}/retry`, { method: 'POST' }).catch(() => null);
     if (!res || !res.ok) { showError(await bulkWhy(res)); return; }
     await loadMeetingsList();
