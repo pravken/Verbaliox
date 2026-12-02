@@ -544,6 +544,41 @@ class MixWaitTest(unittest.TestCase):
         self.assertIn(mock.call(mid, stage_text="Сведение дорожек: ждёт, пока компьютер свободен, или расписания: с 19:00"),
                       progress.call_args_list)
 
+    def test_transcribed_at_once_the_mix_is_not_held_by_the_window(self):
+        """The work mode's «Расшифровка: Сразу» (record_transcribe "now"): the mix does not wait for
+        «Фоновая обработка» either, else the recording waited for the schedule before its transcription."""
+        from app import main  # noqa: F401 - the routers are made with the app
+        from app.api import recording
+
+        mid = 424244
+        with recording._mix_lock:
+            recording._mixes[mid] = {"wake": threading.Event()}
+        self.addCleanup(recording._mixes.pop, mid, None)
+        schedule = {"kind": "schedule", "from": "19:00", "until": _at(19), "left": 100}
+        with mock.patch("app.meeting_guard.hold_until", return_value=None), \
+                mock.patch("app.meeting_guard.window_hold", return_value=schedule), \
+                mock.patch("app.api.recording.get_all_settings", return_value={"record_transcribe": "now"}), \
+                mock.patch("app.database.update_meeting_progress") as progress:
+            done = []
+            t = threading.Thread(target=lambda: done.append(recording._wait_for_meeting_end(mid)))
+            t.start()
+            t.join(1.0)
+            if t.is_alive():  # held: let it go, the test fails below
+                recording.mix_now(mid)
+                t.join(3)
+                recording._mixes[mid].pop("now", None)
+        self.assertEqual(progress.call_args_list, [])
+        self.assertEqual(done, [True])
+        # a meeting still holds it
+        with mock.patch("app.meeting_guard.hold_until", side_effect=[_at(12), None]), \
+                mock.patch("app.meeting_guard.window_hold", return_value=schedule), \
+                mock.patch("app.api.recording.get_all_settings", return_value={"record_transcribe": "now"}), \
+                mock.patch("app.database.update_meeting_progress") as progress, \
+                mock.patch.object(recording._mixes[mid]["wake"], "wait"):
+            self.assertTrue(recording._wait_for_meeting_end(mid))
+        self.assertIn(mock.call(mid, stage_text="Сведение дорожек: пауза на случай следующей встречи"),
+                      progress.call_args_list)
+
 
 if __name__ == "__main__":
     unittest.main()

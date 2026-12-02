@@ -746,6 +746,14 @@ def delete_when_mixed(meeting_id: int, options: Dict[str, Any]) -> Optional[str]
     return "later"
 
 
+def _transcribed_at_once() -> bool:
+    """The work mode's «Расшифровка: Сразу» (app/work_modes.py): not held by «Фоновая обработка»."""
+    try:
+        return (get_all_settings().get("record_transcribe") or "background") == "now"
+    except Exception:
+        return False
+
+
 def _wait_for_meeting_end(meeting_id: int, seconds: Optional[float] = None) -> bool:
     """The mix (the voice cleaned by DeepFilterNet, the echo, ffmpeg: minutes of a whole processor) waits for
     the end of the meeting going on, as the transcription does («Не мешать на встречах», app/meeting_guard).
@@ -766,8 +774,10 @@ def _wait_for_meeting_end(meeting_id: int, seconds: Optional[float] = None) -> b
     try:
         while True:
             until = meeting_guard.hold_until()
-            # no meeting: «Фоновая обработка» may still hold it (the computer busy, or before the schedule)
-            window = meeting_guard.window_hold() if until is None else {}
+            # no meeting: «Фоновая обработка» may still hold it (the computer busy, or before the schedule),
+            # unless the work mode transcribes «Сразу» (record_transcribe "now"): neither its mix nor its
+            # transcription waits for «Фоновая обработка» then, a meeting still holds both
+            window = meeting_guard.window_hold() if until is None and not _transcribed_at_once() else {}
             with _mix_lock:
                 if (_mixes.get(meeting_id) or {}).get("delete") is not None:
                     return False
