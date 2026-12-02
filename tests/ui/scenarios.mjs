@@ -4355,6 +4355,25 @@ await step('work modes: the editor keeps up with the server', async () => {
   expect(got.kept && got.typing && got.forced, `the editor: ${JSON.stringify(got)}`);
 });
 
+// The mode in force by a schedule clicked in the switch becomes the mode picked by hand, kept once the schedule ends
+// (found in the audit: the click did nothing, while a click on a mode held by hand was sent for nothing)
+await step('work modes: a click on the mode in force by a schedule', async () => {
+  const put = (rules) => page.evaluate(async rules => {
+    await fetch('/api/work-modes/sub', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { rules } }) });
+    await wmLoad();
+  }, rules);
+  const first = await page.evaluate(async () => { switchAppView('home'); await wmLoad(); return WM.data.hand; });
+  const h = await page.evaluate(() => new Date().getHours());
+  const hh = x => `${String((x + 24) % 24).padStart(2, '0')}:00`;
+  await put({ schedule: [{ days: [0, 1, 2, 3, 4, 5, 6], from: hh(h - 1), to: hh(h + 2) }], title: [], people: [] });
+  await until(() => WM.data.effective.id === 'sub' && WM.data.effective.reason === 'schedule', 'the schedule did not turn «Субтитры и перевод» on');
+  await page.click('#td-modes [data-mode="sub"]');
+  await until(() => WM.data.hand === 'sub', 'the click on the mode in force by a schedule did nothing');
+  await put({ schedule: [], title: [], people: [] });
+  await page.evaluate(async first => { await wmPick(first); }, first);
+  await until(f => WM.data.hand === f && WM.data.effective.id === f, 'the mode by hand did not come back', 5000, first);
+});
+
 // The player docked under the other sections (reported by the user: a recording played on after another section was
 // opened, and nothing showed what was playing or where; then asked for the player itself, not a small copy). The same
 // #player-footer element moves into #player-dock with its sizes kept, the section above gets shorter, play / pause

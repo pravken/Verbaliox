@@ -129,8 +129,11 @@ function renderModeSwitch() {
   if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
 }
 
+// The mode in force clicked: nothing to do when it is the one picked by hand (or held by hand); in force by a schedule
+// or a meeting, the click makes it the mode picked by hand, kept once the rule ends (the test was the other way round)
 async function wmPick(id) {
-  if (!WM.data || WM.data.effective.id === id && WM.data.effective.reason !== 'held') return;
+  const eff = WM.data && WM.data.effective;
+  if (!eff || eff.id === id && (eff.reason === 'hand' || eff.reason === 'held')) return;
   const seq = wmChange();
   const r = await fetch('/api/work-modes/select', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id }) }).catch(() => null);
