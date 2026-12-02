@@ -4664,6 +4664,119 @@ await step('names listed while recognized, voices matched after', async () => {
   }
 });
 
+// A name typed at once after another recording was opened (its list still on its way) goes to that recording's own list:
+// the previous recording's names were taken as its list and saved into it (found by an outside review)
+await step('names typed after a switch of recordings stay with their recording', async () => {
+  const put = (mid, names) => page.evaluate(([i, list]) => fetch(`/api/meetings/${i}/attendees`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names: list }) }).then(r => r.json()), [mid, names]);
+  await put(1, ['Вера Лосева']);
+  await put(3, ['Дана Ким']);
+  const real = {};
+  for (const mid of [1, 3]) real[mid] = await page.evaluate(i => fetch(`/api/meetings/${i}`).then(r => r.json()), mid);
+  const handler = r => {
+    const mid = Number(r.request().url().match(/\/api\/meetings\/(\d+)$/)[1]);
+    return r.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ ...real[mid], status: 'transcribing', progress: 40, transcribing: true }) });
+  };
+  const url = /\/api\/meetings\/[13]$/;
+  // the third recording's list comes late
+  const slow = async r => { await new Promise(res => setTimeout(res, 1500)); return r.continue(); };
+  const slowUrl = /\/api\/meetings\/3\/people$/;
+  const sent = [];
+  const watch = req => { if (req.method() === 'PUT' && /\/api\/meetings\/\d+\/attendees$/.test(req.url())) sent.push([req.url().match(/meetings\/(\d+)/)[1], req.postDataJSON().names]); };
+  await page.route(url, handler);
+  try {
+    await page.evaluate(async () => { switchAppView('library'); await selectMeeting(1); openRecordTab('speakers'); });
+    await until(() => [...document.querySelectorAll('#sp-att-chips .sp-att-chip')].some(c => c.textContent.includes('Вера Лосева')),
+      'the first recording does not show its list', 8000);
+    await page.route(slowUrl, slow);
+    page.on('request', watch);
+    await page.evaluate(async () => { await selectMeeting(3); openRecordTab('speakers'); });
+    await until(() => state.activeMeeting && state.activeMeeting.id === 3 && document.getElementById('sp-att-input'), 'the third recording did not open');
+    await page.fill('#sp-att-input', 'Ник Ветров');
+    await page.press('#sp-att-input', 'Enter');
+    await until(() => [...document.querySelectorAll('#sp-att-chips .sp-att-chip')].some(c => c.textContent.includes('Ник Ветров')),
+      'the name typed did not appear', 6000);
+    await until(() => fetch('/api/meetings/3/people').then(r => r.json()).then(d => d.attendees.includes('Ник Ветров')), 'the name was not saved', 6000);
+    const second = await page.evaluate(() => fetch('/api/meetings/3/people').then(r => r.json()).then(d => d.attendees));
+    expect(JSON.stringify(second) === JSON.stringify(['Дана Ким', 'Ник Ветров']), `the third recording's list: ${JSON.stringify(second)}`);
+    expect(sent.every(([mid, names]) => mid === '3' && !names.includes('Вера Лосева')), `the lists sent: ${JSON.stringify(sent)}`);
+  } finally {
+    page.off('request', watch);
+    await page.unroute(slowUrl, slow).catch(() => {});
+    await page.unroute(url, handler);
+    await put(1, []);
+    await put(3, []);
+    await page.evaluate(() => { document.querySelectorAll('#toast > *').forEach(x => x.remove()); return selectMeeting(1, false); }).catch(() => {});
+    await page.evaluate(() => openRecordTab('transcript')).catch(() => {});
+  }
+});
+
+// A recording being played, deleted or its sound removed: the player lets go of the file before the request goes
+// (Windows does not delete a file being read: the source file stayed on the disk, found by an outside review);
+// a deletion the server refuses loads the sound back
+await step('the player lets go of a file before it is deleted', async () => {
+  await page.evaluate(async () => { switchAppView('library'); await selectMeeting(1); });
+  // the file itself may be gone (the demo recordings share one, deleted with the second recording above): the player's source counts
+  await until(() => /\/api\/meetings\/1\/media/.test(document.getElementById('media-player').getAttribute('src') || ''), 'the sound was not given to the player', 8000);
+  const held = [];
+  const refuse = async r => {
+    if (!['DELETE', 'POST'].includes(r.request().method())) return r.continue();
+    held.push(await page.evaluate(() => !!document.getElementById('media-player').getAttribute('src')));
+    return r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ detail: 'Запись занята' }) });
+  };
+  const url = /\/api\/meetings\/1(\/remove-media)?(\?.*)?$/;
+  await page.route(url, refuse);
+  await page.evaluate(() => { window.__askDel = window.confirmDeleteDialog; window.__ask = window.confirmDialog;
+    window.confirmDeleteDialog = async () => ({ withSource: true }); window.confirmDialog = async () => true; });
+  try {
+    for (const fn of ['ctxDeleteRecording', 'ctxRemoveMedia']) {
+      await page.evaluate(name => { state.contextMeetingId = 1; return window[name](); }, fn);
+      await until(() => /\/api\/meetings\/1\/media/.test(document.getElementById('media-player').getAttribute('src') || ''),
+        `${fn}: the sound was not loaded back after a refusal`);
+    }
+    expect(JSON.stringify(held) === '[false,false]', `the player still held the file when the request went: ${JSON.stringify(held)}`);
+  } finally {
+    await page.unroute(url, refuse);
+    await page.evaluate(() => { window.confirmDeleteDialog = window.__askDel; window.confirmDialog = window.__ask;
+      document.querySelectorAll('#toast > *').forEach(x => x.remove()); });
+  }
+});
+
+// An export saved by itself after its job: its notice changes the folder it goes to (there is no setting for it, and a
+// document saved by the page's «Сохранить как» does not tell the program its folder: found by an outside review)
+await step('the folder of an export waiting for its job', async () => {
+  const pick = r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, folder: 'D:\\Отчёты' }) });
+  await page.route(/\/api\/export-dir\/pick$/, pick);
+  try {
+    await page.evaluate(() => { document.querySelectorAll('#toast > *').forEach(x => x.remove()); exportQueuedToast('translate', 'C:\\Документы'); });
+    await until(() => [...document.querySelectorAll('#toast .toast-text')].some(x => x.textContent.includes('C:\\Документы')), 'no notice of the export');
+    await page.click('#toast .toast-action');
+    await until(() => [...document.querySelectorAll('#toast .toast-text')].some(x => x.textContent.includes('D:\\Отчёты')), 'the folder chosen is not told');
+  } finally {
+    await page.unroute(/\/api\/export-dir\/pick$/, pick);
+    await page.evaluate(() => document.querySelectorAll('#toast > *').forEach(x => x.remove()));
+  }
+});
+
+// «Язык анализа» changed in the settings: the open recording's «Язык» chip tells the language its next analysis
+// is made in at once (it kept the former one until the recording was opened again: an outside review)
+await step('the language of the analysis follows the setting', async () => {
+  await page.evaluate(async () => { switchAppView('library'); await selectMeeting(1); });
+  const pick = code => page.evaluate(c => { const sel = document.getElementById('set-analysis-lang');
+    sel.value = c; sel.dispatchEvent(new Event('change', { bubbles: true })); }, code);
+  await page.evaluate(() => openModal('settings', 'analysis'));
+  try {
+    await pick('de');
+    await until(() => state.activeMeeting && state.activeMeeting.id === 1 && state.activeMeeting.analysis_lang_next === 'de',
+      'the open recording kept the former language of its next analysis', 6000);
+  } finally {
+    await pick('auto');
+    await until(() => state.activeMeeting && state.activeMeeting.analysis_lang_next !== 'de', 'the setting was not put back', 6000).catch(() => {});
+    await page.evaluate(() => closeModal('settings'));
+  }
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));

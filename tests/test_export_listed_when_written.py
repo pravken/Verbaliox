@@ -61,5 +61,31 @@ class ExportListedWhenWrittenTest(unittest.TestCase):
         self.assertEqual(self._exports(), [])
 
 
+
+class QueuedExportFolderTest(unittest.TestCase):
+    """The folder an export waiting for its job is saved to can be changed (an outside review: the setting was
+    taken off the page and a document saved by the page's «Сохранить как» does not tell the program its folder)."""
+
+    def test_the_folder_chosen_in_the_notice_takes_the_next_export(self):
+        from fastapi.testclient import TestClient
+
+        from app import main
+        from app.api import export
+
+        init_db()
+        folder = tests.temp_dir(self)
+        c = TestClient(main.app, base_url="http://127.0.0.1:8790")
+        c.get(f"/?token={main.SESSION_TOKEN}")
+        with mock.patch.object(export, "_pick_path_native", return_value=str(folder)):
+            r = c.post("/api/export-dir/pick")
+        self.assertEqual(r.json(), {"ok": True, "folder": str(folder)})
+        self.assertEqual(c.get("/api/export-dir").json()["folder"], str(folder))
+        self.assertEqual(pending_exports.default_export_dir(), folder)  # where an export written later goes
+        with mock.patch.object(export, "_pick_path_native", return_value=None):
+            self.assertEqual(c.post("/api/export-dir/pick").json()["folder"], str(folder))  # cancelled: as it was
+        with mock.patch.object(export, "_pick_path_native", return_value=str(folder / "gone")):
+            self.assertEqual(c.post("/api/export-dir/pick").status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()

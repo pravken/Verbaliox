@@ -56,6 +56,18 @@ def api_export_meeting(meeting_id: int, fmt: str, lang: Optional[str] = None, va
 def api_get_export_dir() -> Dict[str, Any]:
     return {"folder": str(_default_export_dir())}
 
+@router.post("/api/export-dir/pick")
+def api_pick_export_dir() -> Dict[str, Any]:
+    """The folder an export waiting for its job is saved to, chosen in its notice («Изменить папку»): a document
+    saved by the page's own «Сохранить как» does not tell the program its folder (an outside review)."""
+    chosen = _pick_path_native("folder", _default_export_dir())
+    if not chosen:
+        return {"ok": False, "cancelled": True, "folder": str(_default_export_dir())}
+    if not Path(chosen).is_dir():
+        raise HTTPException(status_code=400, detail="Папка не найдена")
+    update_settings({"export_dir": chosen})
+    return {"ok": True, "folder": str(_default_export_dir())}
+
 @router.delete("/api/ollama/models/{name:path}")
 def api_delete_ollama_model(name: str) -> Dict[str, Any]:
     from app.ollama_client import delete_ollama_model, get_ollama_status

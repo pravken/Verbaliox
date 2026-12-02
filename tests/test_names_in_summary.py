@@ -29,6 +29,16 @@ class NamesInSummaryTest(unittest.TestCase):
         self.assertEqual(people.meeting_roster(m),
                          ["Мария Петрова — дизайнер", "Alexander Matsulevich", "Олег Сидоров"])
 
+    def test_the_roster_takes_the_list_of_who_was_there(self):
+        """«Кто был на встрече» typed by the user: the names reach the analysis, the tasks and the note, and an
+        invitee taken off that list does not (found by an outside review)."""
+        m = {"speakers": {"SPEAKER_00": {"name": "Участник 1"}},
+             "user_notes": "Участники по календарю: Олег Сидоров <oleg@example.com>",
+             "attendees": ["Вера Лосева", "Глеб Орлов"]}
+        self.assertEqual(people.meeting_roster(m), ["Вера Лосева", "Глеб Орлов"])
+        m["attendees"] = None  # no list kept: the calendar's invitees
+        self.assertEqual(people.meeting_roster(m), ["Олег Сидоров"])
+
     def test_misspelt_names_are_put_right_and_their_case_endings_stay(self):
         roster = ["Alexander Matsulevich", "Мария Петрова — дизайнер", "Мацулевич Александр"]
         fix = lambda t: people.fix_name_typos(t, roster)  # noqa: E731

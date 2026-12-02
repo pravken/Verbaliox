@@ -42,7 +42,7 @@ class DeletedWhileAnalysedTest(unittest.TestCase):
 
         llm.chat.side_effect = answer
         with mock.patch("app.llm.target", return_value=llm), \
-                mock.patch.object(commitments, "verify", side_effect=lambda items, m, llm: items):
+                mock.patch.object(commitments, "verify", side_effect=lambda items, m, llm, **_: items):
             self.assertEqual(commitments.extract(self.mid), [])
         self.assertEqual(_count("SELECT COUNT(*) FROM commitments WHERE meeting_id = ?", self.mid), 0)
 
