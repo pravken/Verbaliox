@@ -25,7 +25,7 @@ def _reset(**values):
         conn.close()
     forget_settings()
     update_settings({**FRESH, **values})
-    work_modes._state["last"] = None
+    work_modes._state.update(last=None, eff=None, kept=None, kept_ids=set())
 
 
 def _meeting(title, start, minutes=60, attendees=()):
@@ -201,6 +201,44 @@ class WorkModesTest(unittest.TestCase):
         self.assertEqual(get_all_settings()["work_mode_hold"], "")
         self.assertEqual(work_modes.refresh(at(16), [])["id"], "off")
         self.assertEqual(get_all_settings()["work_mode_applied"], "off")
+
+    def test_a_meetings_mode_stays_while_its_recording_goes_on(self):
+        # found in the audit: the automatic recording stops after the meeting's end, its mix and transcription read
+        # the settings of the mode after it («Без записи»: never transcribed)
+        from app import app_status
+
+        work_modes.ensure()
+        work_modes.update("sum", {"rules": {"title": ["Демо"]}})
+        work_modes.pick("off")
+        tue = datetime(2026, 12, 1)
+        at = lambda h, m=0: (tue + timedelta(hours=h, minutes=m)).timestamp()  # noqa: E731
+        demo = _meeting("Демо", tue + timedelta(hours=14))
+        ui = dict(app_status._ui)
+        self.addCleanup(lambda: (app_status._ui.clear(), app_status._ui.update(ui), app_status.mixing.discard(42)))
+        self.assertEqual(work_modes.refresh(at(14, 30), [demo])["id"], "sum")
+        app_status._ui.update(recording=True, meeting=True, since=at(13, 58))
+        eff = work_modes.refresh(at(15, 1), [demo])  # the meeting is over, its recording is not
+        self.assertEqual((eff["id"], eff["reason"]), ("sum", "meeting"))
+        self.assertEqual(work_modes.effective(at(15, 1), meetings=[demo])["id"], "sum")  # the page and the tray say so
+        app_status._ui.update(recording=False, since=0.0)
+        app_status.mixing.add(42)  # stopped: its tracks are mixed, then «Расшифровка: сразу»
+        self.assertEqual(work_modes.refresh(at(15, 3), [demo])["id"], "sum")
+        self.assertEqual(get_all_settings()["record_transcribe"], "now")
+        app_status.mixing.discard(42)
+        with mock.patch("app.database.get_meeting", return_value={"status": "transcribing"}):
+            self.assertEqual(work_modes.refresh(at(15, 10), [demo])["id"], "sum")
+        with mock.patch("app.database.get_meeting", return_value={"status": "completed"}):
+            self.assertEqual(work_modes.refresh(at(15, 30), [demo])["id"], "off")  # done: the mode by hand
+        self.assertEqual(get_all_settings()["record_transcribe"], "manual")
+        # no recording at the end of the meeting: its mode ends with it
+        self.assertEqual(work_modes.refresh(at(16, 30), [_meeting("Демо", tue + timedelta(hours=16))])["id"], "sum")
+        self.assertEqual(work_modes.refresh(at(17, 1), [])["id"], "off")
+        # a mode picked by hand ends the keep
+        self.assertEqual(work_modes.refresh(at(18, 30), [_meeting("Демо", tue + timedelta(hours=18))])["id"], "sum")
+        app_status._ui.update(recording=True, meeting=True, since=at(18))
+        self.assertEqual(work_modes.refresh(at(19, 1), [])["id"], "sum")
+        self.assertEqual(work_modes.pick("rec", now=at(19, 2))["id"], "rec")
+        self.assertEqual(work_modes.refresh(at(19, 3), [])["id"], "rec")
 
     def test_picking_a_mode_tells_the_page(self):
         work_modes.ensure()
