@@ -4237,6 +4237,33 @@ await step('work modes: switch, editor, strip', async () => {
   await until(() => state.system.settings.meet_auto_all === 'false' && state.system.settings.obsidian_stats === 'true', 'the settings did not come back');
 });
 
+// The screen a mode chose for its recording stays that mode's (found in the audit: after a mode with the whole screen,
+// the Record button in «Без записи» recorded the desktop): with a mode of «Без экрана» in force the list of the Studio
+// goes back to the user's own choice, by the mode's change and by the Record button itself
+await step('work modes: the screen of a mode does not stay', async () => {
+  const got = await page.evaluate(async () => {
+    const sel = document.getElementById('record-video-select');
+    const first = WM.data.effective.id, saved = localStorage.getItem('verbaliox_record_video');
+    localStorage.setItem('verbaliox_record_video', '');
+    sel.value = '';
+    await fetch('/api/work-modes/rec', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { screen: 'desktop' } }) });
+    await wmPick('rec');
+    WM.data.screen_supported = true;  // the app's own capture is on Windows only
+    await wmApplyScreen(true);  // a recording the mode starts: the whole screen
+    const byMode = sel.value;
+    await wmPick('off');  // «Без записи»: no screen
+    const afterSwitch = sel.value;
+    sel.value = 'app_desktop'; WM.screenSet = 'app_desktop';  // left by a mode while the mode changed during a recording
+    await wmApplyScreen(false);  // the Record button
+    const byButton = sel.value;
+    await fetch('/api/work-modes/rec', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { screen: 'none' } }) });
+    await wmPick(first);
+    if (saved === null) localStorage.removeItem('verbaliox_record_video'); else localStorage.setItem('verbaliox_record_video', saved);
+    return { byMode, afterSwitch, byButton };
+  });
+  expect(got.byMode === 'app_desktop' && got.afterSwitch === '' && got.byButton === '', `the screen of the mode stayed: ${JSON.stringify(got)}`);
+});
+
 // The player docked under the other sections (reported by the user: a recording played on after another section was
 // opened, and nothing showed what was playing or where; then asked for the player itself, not a small copy). The same
 // #player-footer element moves into #player-dock with its sizes kept, the section above gets shorter, play / pause

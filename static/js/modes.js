@@ -4,7 +4,7 @@
 // «Режимы работы», static/parts/modals.html) saves each change at once. The tray's «Режим» submenu goes the same way.
 // The server applies a mode by writing its settings; the page reads them again on the «work_mode» event.
 
-const WM = { data: null, editing: null, seq: 0 };
+const WM = { data: null, editing: null, seq: 0, screenSet: null };
 const WM_ICONS = {
   off: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9v2a3 3 0 0 0 5.1 2.1M15 10.5V5a3 3 0 0 0-5.7-1.3"/><path d="M19 11a7 7 0 0 1-1.2 3.9M5 11a7 7 0 0 0 11.3 5.5M12 18v3M3 3l18 18"/></svg>',
   rec: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.6" fill="currentColor" stroke="none"/></svg>',
@@ -45,6 +45,7 @@ async function wmLoad() {
 // What the server answered: the modes, the one in force and the settings it wrote, shown everywhere at once
 function wmTake(data) {
   WM.data = data;
+  if ((data.governed || {}).record_screen === 'none' || !(data.governed || {}).record_screen) wmScreenBack();
   const s = state.system && state.system.settings;
   if (s) {
     const before = { ...s };
@@ -195,7 +196,8 @@ async function wmApplyScreen(auto) {
   const want = (hmSettings().record_screen || 'none');
   if (!sel) return;
   if (want === 'none') {
-    if (auto) { sel.value = ''; if (typeof syncRecordWindowSelect === 'function') syncRecordWindowSelect(); }
+    if (auto) { sel.value = ''; WM.screenSet = ''; if (typeof syncRecordWindowSelect === 'function') syncRecordWindowSelect(); }
+    else wmScreenBack();
     return;
   }
   const supported = WM.data ? !!WM.data.screen_supported : !!(state.screenCapture && state.screenCapture.supported);
@@ -211,6 +213,7 @@ async function wmApplyScreen(auto) {
     if (r && r.title && win) {
       if (![...win.options].some(o => o.value === r.title)) win.insertAdjacentHTML('afterbegin', `<option value="${escapeHtml(r.title)}">${escapeHtml(r.title)}</option>`);
       sel.value = 'app_window';
+      WM.screenSet = sel.value;
       win.value = r.title;
       win.classList.remove('hidden');
       return;
@@ -218,7 +221,26 @@ async function wmApplyScreen(auto) {
     showToast(t('wmScreenNoWindow'));
   }
   sel.value = 'app_desktop';
+  WM.screenSet = sel.value;
   document.getElementById('record-window-select')?.classList.add('hidden');
+}
+
+// The screen a mode chose for a recording is that mode's, not the user's: with a mode of «Без экрана» in force the
+// list goes back to the user's own choice (the preset's, else the one saved in the Studio). Else the Record button
+// and the Studio recorded the whole screen a mode had chosen earlier, without being asked
+function wmScreenBack() {
+  const sel = document.getElementById('record-video-select');
+  if (!sel || WM.screenSet === null || (typeof isRecording === 'function' && isRecording())) return;
+  if (sel.value === WM.screenSet) {
+    const p = typeof recordPresets === 'function' ? recordPresets().find(x => x.id === state.recPresetId) : null;
+    let own = '';
+    if (p && p.video !== undefined) own = p.video || '';
+    else { try { own = localStorage.getItem('verbaliox_record_video') || ''; } catch (e) { /* none saved */ } }
+    sel.value = [...sel.options].some(o => o.value === own) ? own : '';
+    if (typeof syncRecordWindowSelect === 'function') syncRecordWindowSelect();
+    if (typeof renderStudioState === 'function') renderStudioState();
+  }
+  WM.screenSet = null;
 }
 
 // --- Settings: the rows a mode decides say so, and show what the mode wrote ---
