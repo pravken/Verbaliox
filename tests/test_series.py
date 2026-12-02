@@ -533,6 +533,7 @@ class UrlImportTest(unittest.TestCase):
         from app import url_import
         from app.database import get_meeting, init_db
         from app.paths import UPLOADS_DIR
+        from tests.test_url_playlist import inline_downloads, probe_as_on_windows
 
         init_db()
 
@@ -556,7 +557,7 @@ class UrlImportTest(unittest.TestCase):
 
         fake = types.SimpleNamespace(YoutubeDL=FakeYDL)
         with mock.patch.dict(sys.modules, {"yt_dlp": fake}), \
-             mock.patch("threading.Thread", side_effect=lambda target, args, **kw: types.SimpleNamespace(start=lambda: target(*args))), \
+             inline_downloads(), mock.patch("app.media_date.probe", probe_as_on_windows), \
              mock.patch("app.transcriber.enqueue_meeting_job") as enq:
             m = url_import.start("https://example.com/v/1", "large-v3-turbo", "auto", 0)
         got = get_meeting(m["id"])

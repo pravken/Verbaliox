@@ -326,12 +326,16 @@ class WorkModesTest(unittest.TestCase):
             self.assertEqual(mode[0], "Режим: Только запись")
             tc.on_command("mode:sum")  # the same way as the page
         self.assertEqual(get_all_settings()["work_mode_applied"], "sum")
-        # in force by a schedule: said why, above the modes
-        work_modes.update("rec", {"rules": {"schedule": [{"days": list(range(7)), "from": "00:00", "to": "23:59"}]}})
-        items = work_modes.tray_items("en")
-        self.assertEqual(items[0], ("On by schedule", None, 0x1))
-        self.assertIn(("Recording only", "mode:rec", 0x8), items)
-        self.assertEqual(work_modes.tray_label("en"), "Mode: Recording only · on by schedule")
+        # in force by a schedule: said why, above the modes. Worked out at noon, not at the clock's time: run at
+        # 23:59 the window «00:00–23:59» was over (found in the audit)
+        noon = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
+        real = work_modes.effective
+        with mock.patch.object(work_modes, "effective", lambda now=None, settings=None, meetings=None: real(noon, settings, meetings)):
+            work_modes.update("rec", {"rules": {"schedule": [{"days": list(range(7)), "from": "00:00", "to": "23:59"}]}})
+            items = work_modes.tray_items("en")
+            self.assertEqual(items[0], ("On by schedule", None, 0x1))
+            self.assertIn(("Recording only", "mode:rec", 0x8), items)
+            self.assertEqual(work_modes.tray_label("en"), "Mode: Recording only · on by schedule")
 
 
     def test_the_tray_shows_ampersands_and_tabs_as_text(self):

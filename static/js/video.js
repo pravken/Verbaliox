@@ -343,7 +343,11 @@ function isTypingTarget(el) {
 
 function anyModalOpen() {
   // the settings are a page of the window (#settings-view), not a dialog over it
-  return [...document.querySelectorAll('[id^="modal-"]')].some(m => !m.classList.contains('hidden') && !m.closest('#settings-view'));
+  const open = m => !m.classList.contains('hidden') && !m.closest('#settings-view');
+  // with the windows drawn by a script (the question to delete, the dialogs of the speakers, the templates): marked
+  // aria-modal, found as the focus trap of core.js finds them (found in the audit: Delete opened a second question)
+  return [...document.querySelectorAll('[id^="modal-"]')].some(open)
+    || [...document.querySelectorAll('[aria-modal="true"]')].some(m => open(m) && m.getClientRects().length > 0);
 }
 
 // Ctrl+F and «/»: the search in the text of the open recording; in «Записи», or without a recording, the search

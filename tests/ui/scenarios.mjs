@@ -1015,7 +1015,42 @@ await step('studio options rail', async () => {
 });
 
 // First-run wizard: a set is chosen and its settings are written; nothing is really downloaded here
+// the calls (Windows only) asked as the computer answers: a step of their own in the wizard. Said here, so the steps
+// are the same on every computer (found in the audit: the scenario failed on Windows)
+const callsStatus = supported => page.route('**/api/calls/status', r => r.fulfill({ status: 200, contentType: 'application/json',
+  body: JSON.stringify({ supported, running: supported, mic_now: [] }) }));
+// what a wizard step routed and left open is undone even when it failed (it stood over the later steps)
+const wizardDone = async () => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.evaluate(() => document.getElementById('first-run-wizard')?.remove()).catch(() => {});
+};
+
+// Windows: the step of the calls is counted in the head from the first step on, not added on the second
+await step('first run wizard counts the calls step', async () => {
+  try {
+    await callsStatus(true);
+    await page.route('**/api/settings', r => (r.request().method() === 'POST' ? r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }) : r.continue()));
+    await page.evaluate(() => openFirstRunWizard(state.system));
+    const stepOf = () => page.evaluate(() => {
+      const m = document.querySelector('#first-run-wizard .frw-step')?.textContent.match(/(\d+)\D+(\d+)/);
+      return m ? [+m[1], +m[2], document.querySelectorAll('#first-run-wizard .frw-dot').length] : null;
+    });
+    await until(() => /\D5\D*$/.test(document.querySelector('#first-run-wizard .frw-step')?.textContent || ''), 'the first step does not count five steps');
+    const s1 = await stepOf();
+    await page.click('#first-run-wizard button[data-pick="ai:none"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    const s3 = await stepOf();
+    expect(JSON.stringify([s1, s3]) === '[[1,5,5],[3,5,5]]', `the steps with the calls: ${JSON.stringify([s1, s3])}`);
+    expect(await page.isVisible('#first-run-wizard input[data-auto="calls"]'), 'the third step is not the one of the calls');
+  } finally {
+    await wizardDone();
+  }
+});
+
 await step('first run wizard', async () => {
+  try {
+  await callsStatus(false);
   const sent = [];
   const stub = r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
   await page.route('**/api/settings', r => {
@@ -1075,6 +1110,9 @@ await step('first run wizard', async () => {
   expect(!('calendar_ics' in first), 'the calendar went with the other settings: a refused address would lose them all');
   const cal = sent.find(x => 'calendar_ics' in x) || {};
   expect(cal.calendar_ics === 'https://example.com/basic.ics' && cal.meet_auto_all === 'true', `the calendar not saved: ${JSON.stringify(sent)}`);
+  } finally {
+    await wizardDone();
+  }
 });
 
 // After an update: ONE window — the settings a new version asks answered in place (amber «Нужен ответ», then
@@ -1210,23 +1248,27 @@ await step('own days off', async () => {
 // The choice without analysis keeps the speech settings (no stub here: the real server must accept the
 // request); there is no cloud choice any more
 await step('first run wizard, no analysis', async () => {
-  for (const url of ['**/api/models/setup', '**/api/onnx-models/**', '**/api/ffmpeg/install', '**/api/ollama/**']) {
-    await page.route(url, r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
-  }
   let status = 0;
   const watch = r => { if (r.url().endsWith('/api/settings') && r.request().method() === 'POST' && !status) status = r.status(); };
-  page.on('response', watch);
-  await page.evaluate(() => openFirstRunWizard(state.system));
-  await sleep(300);
-  expect(!(await page.$('#first-run-wizard button[data-pick="ai:cloud"]')), 'the cloud choice is still offered');
-  await page.click('#first-run-wizard button[data-pick="ai:none"]');
-  await page.click('#first-run-wizard button[data-a="next"]');
-  await page.click('#first-run-wizard button[data-a="next"]');
-  await page.click('#first-run-wizard button[data-a="next"]');
-  await page.click('#first-run-wizard button[data-a="next"]');
-  await sleep(800);
-  page.off('response', watch);
-  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  try {
+    await callsStatus(false);
+    for (const url of ['**/api/models/setup', '**/api/onnx-models/**', '**/api/ffmpeg/install', '**/api/ollama/**']) {
+      await page.route(url, r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    }
+    page.on('response', watch);
+    await page.evaluate(() => openFirstRunWizard(state.system));
+    await sleep(300);
+    expect(!(await page.$('#first-run-wizard button[data-pick="ai:cloud"]')), 'the cloud choice is still offered');
+    await page.click('#first-run-wizard button[data-pick="ai:none"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await page.click('#first-run-wizard button[data-a="next"]');
+    await sleep(800);
+  } finally {
+    page.off('response', watch);
+    await wizardDone();
+  }
   expect(status === 200, `the settings were refused (HTTP ${status})`);
   const v = await page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
   expect(v.speech_model_ru === 'gigaam-v3', `Russian model not saved: ${v.speech_model_ru}`);
@@ -2960,6 +3002,16 @@ await step('delete from the open recording', async () => {
     await until(() => !document.getElementById('del-dlg-title'), 'the question did not close');
     return r;
   };
+  // a second Delete over the question opens no other one (found in the audit: two questions, one over the other)
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Delete');
+  await until(() => !!document.getElementById('del-dlg-title'), 'no question to delete');
+  await page.keyboard.press('Delete');
+  await sleep(300);
+  const stacked = await page.evaluate(() => document.querySelectorAll('#del-dlg-title').length);
+  expect(stacked === 1, `Delete over the question opened another one: ${stacked}`);  // the step closes what is left
+  await page.click('[role=dialog] button[data-a="no"]');
+  await until(() => !document.getElementById('del-dlg-title'), 'the question did not close');
   const viaButton = await ask(() => page.click('#rp-delete-btn'));
   expect(viaButton.includes(await page.evaluate(() => state.activeMeeting.title)), `the button asked about another recording: ${viaButton}`);
   await page.evaluate(() => document.activeElement?.blur());
@@ -2973,6 +3025,52 @@ await step('delete from the open recording', async () => {
     expect(!(await page.evaluate(() => !!document.getElementById('del-dlg-title'))), 'Delete in a text field asked to delete the recording');
   }
   expect(await page.evaluate(() => state.meetings.some(m => m.id === 1)), 'the recording was deleted by a cancel');
+});
+
+// «Показать в тексте» of the player docked under another page goes back to the text of the recording (found in the
+// audit: with the tab of the text open behind, the page stayed)
+await step('show in the text from the docked player', async () => {
+  await page.evaluate(async () => { switchAppView('library'); await openMeeting(1); openRecordTab('transcript'); switchAppView('home'); });
+  await until(() => state.appView === 'home', '«Сегодня» did not open');
+  await page.evaluate(() => rpJumpToText((rpSegments()[1] || rpSegments()[0] || { start: 0 }).start));
+  await until(() => state.appView === 'library' && state.activeWorkspaceTab === 'transcript', 'the text of the recording did not open');
+  await page.evaluate(() => switchAppView('home'));
+});
+
+// Settings, «Автоматическая запись»: a tick of a call program is saved at once (found in the audit: never saved); the
+// programs and the preset of calls are locked while calls are not recorded, Nemotron and the voices while the
+// speakers are not separated. The answers of the server are stubbed: its settings stay as they are
+await step('call programs saved, dependent rows locked', async () => {
+  const sent = [];
+  try {
+    await page.route('**/api/calls/status', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ supported: true, running: true, mic_now: [] }) }));
+    await page.route('**/api/settings', r => {
+      if (r.request().method() !== 'POST') return r.continue();
+      sent.push(r.request().postDataJSON().settings);
+      return r.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+    await page.evaluate(() => openModal('settings'));
+    await page.evaluate(() => fillCallSettings({ ...state.system.settings, call_auto_record: 'true', call_apps: 'zoom' }));
+    await until(() => document.querySelectorAll('#call-apps input[data-call-app]').length > 0, 'no call programs in the settings');
+    await page.evaluate(() => document.querySelector('#call-apps input[data-call-app="discord"]').click());
+    for (let i = 0; i < 30 && !sent.some(x => 'call_apps' in x); i++) await sleep(100);
+    const apps = (sent.find(x => 'call_apps' in x) || {}).call_apps;
+    expect(apps === 'zoom,discord', `the tick of a call program was not saved: ${JSON.stringify(sent)}`);
+    const locked = () => page.evaluate(() => [document.querySelector('#call-apps input').disabled, document.getElementById('set-call-preset').disabled,
+      document.getElementById('set-voice-profiles').disabled, document.getElementById('nemotron-box').classList.contains('is-off')]);
+    const on = await locked();
+    await page.evaluate(() => ['set-call-record', 'set-diarization'].forEach(id => document.getElementById(id).click()));
+    const off = await locked();
+    await page.evaluate(() => ['set-call-record', 'set-diarization'].forEach(id => document.getElementById(id).click()));
+    const back = await locked();
+    expect(JSON.stringify([on, off, back]) === JSON.stringify([[false, false, false, false], [true, true, true, true], [false, false, false, false]]),
+      `the rows under a switch turned off: ${JSON.stringify([on, off, back])}`);
+    await page.evaluate(() => document.querySelector('#call-apps input[data-call-app="discord"]').click());
+    await sleep(700);
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.evaluate(() => closeModal('settings')).catch(() => {});
+  }
 });
 
 // «Сегодня» counts the time in meetings so far (asked by the user): the calendar's meetings and the day's recordings,
@@ -2994,6 +3092,20 @@ await step('today counts the time in meetings', async () => {
   });
   expect(Math.abs(r[0] - 50) <= 1, `the minutes in meetings: ${r[0]} (50 expected: 40 overlapping, 10 of the running one)`);
   await until(() => [...document.querySelectorAll('.td-pill')].some(x => /на встречах/.test(x.textContent)), 'no «на встречах» in the head of «Сегодня»');
+  // with a meeting of the calendar today: one pill of the time in meetings, the hours planned in its tip (found in the
+  // audit: «0,8 ч во встречах» and «на встречах 46 мин» side by side)
+  const pills = await page.evaluate(() => {
+    const keep = [home.events, home.calConfigured], now = Date.now();
+    home.events = [{ id: 'g32', title: 'Планёрка', s: new Date(now - 30 * 60e3), e: new Date(now + 15 * 60e3) }];
+    home.calConfigured = true;
+    const html = tdPillsHtml('day');
+    [home.events, home.calConfigured] = keep;
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    return [...box.querySelectorAll('.td-pill')].map(x => [x.textContent, x.title]);
+  });
+  const timed = pills.filter(([text]) => /встреч/.test(text) && /\d/.test(text) && !/^\d+ встреч/.test(text));
+  expect(timed.length === 1 && /^на встречах/.test(timed[0][0]) && /0,8 ч/.test(timed[0][1]), `the time in meetings in the head: ${JSON.stringify(pills)}`);
 });
 
 // «Это другой человек» lists the names in alphabetical order (asked by the user): the speakers of the recording, then

@@ -2,6 +2,7 @@
 video only (app/url_import.py)."""
 import tests  # noqa: F401 - keeps the real user data out of reach (see tests/__init__.py)
 import sys
+import threading
 import types
 import unittest
 from unittest import mock
@@ -15,6 +16,23 @@ except ImportError:  # app dependencies are not installed (e.g. in the release C
 
 VIDEOS = [("https://example.com/v/1", "Первая лекция"), ("https://example.com/v/2", "Вторая лекция"),
           ("https://example.com/v/3", "Третья лекция")]
+
+
+def inline_downloads():
+    """The threads of app/url_import run in place; every other thread stays real. Found in the audit: a fake
+    threading.Thread for the whole process broke subprocess on Windows, which reads the pipes of ffprobe
+    (media_date.probe) in threads of its own and joins them."""
+    fake = types.SimpleNamespace(Thread=lambda target, args=(), **kw: types.SimpleNamespace(start=lambda: target(*args)),
+                                 Event=threading.Event, Lock=threading.Lock)
+    return mock.patch.object(url_import, "threading", fake)
+
+
+def probe_as_on_windows(path, timeout=None):
+    """media_date.probe as it runs on Windows: the output of ffprobe read by a thread started and joined; no date."""
+    reader = threading.Thread(target=lambda: None)
+    reader.start()
+    reader.join()
+    return None
 
 
 class FakeYDL:
@@ -53,7 +71,7 @@ class PlaylistTest(unittest.TestCase):
         FakeYDL.downloaded = []
         with mock.patch.dict(sys.modules, {"yt_dlp": types.SimpleNamespace(YoutubeDL=FakeYDL)}), \
                 mock.patch.object(url_import, "ensure_package"), \
-                mock.patch("threading.Thread", side_effect=lambda target, args, **kw: types.SimpleNamespace(start=lambda: target(*args))), \
+                inline_downloads(), mock.patch("app.media_date.probe", probe_as_on_windows), \
                 mock.patch("app.transcriber.enqueue_meeting_job") as enq:
             m = url_import.start("https://example.com/playlist", "large-v3-turbo", "auto", 0, playlist=playlist)
         return m, enq
@@ -107,7 +125,7 @@ class PlaylistTest(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"yt_dlp": types.SimpleNamespace(YoutubeDL=FakeYDL)}), \
                 mock.patch.object(url_import, "ensure_package"), \
                 mock.patch.object(url_import, "_download_one", one), \
-                mock.patch("threading.Thread", side_effect=lambda target, args, **kw: types.SimpleNamespace(start=lambda: target(*args))), \
+                inline_downloads(), mock.patch("app.media_date.probe", probe_as_on_windows), \
                 mock.patch("app.transcriber.enqueue_meeting_job") as enq:
             url_import.start("https://example.com/playlist", "large-v3-turbo", "auto", 0, playlist=True)
         self.assertEqual(FakeYDL.downloaded, [VIDEOS[1][0]])  # the second still came
