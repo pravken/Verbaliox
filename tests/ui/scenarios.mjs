@@ -4118,6 +4118,8 @@ await step('refusals are not shown as success', async () => {
       const open = !!document.getElementById('recog-dlg');
       const toast1 = document.getElementById('toast').textContent;
       document.querySelector('#recog-dlg button[data-a="no"]')?.click();
+      // the window leaves with its closing animation: waited for, so it stands over no later step
+      for (let i = 0; i < 30 && document.getElementById('recog-dlg'); i++) await new Promise(res => setTimeout(res, 100));
       const before = state.activeMeeting.title;
       document.getElementById('meeting-title-input').value = `${before} (правка)`;
       await saveMeetingTitle();
