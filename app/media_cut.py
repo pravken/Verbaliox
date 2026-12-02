@@ -24,7 +24,9 @@ PAD_SEC = 0.12        # kept around speech so words do not start or end abruptly
 HIGHLIGHT_MIN_SEC, HIGHLIGHT_MAX_SEC = 8.0, 75.0
 # "Clean sound": hum and rumble cut, steady noise removed (FFmpeg's own FFT denoiser, no model),
 # speech levelled. Mild settings: voices must not sound processed.
-DENOISE_FILTER = "highpass=f=70,lowpass=f=12000,afftdn=nr=12:nf=-30:tn=1,dynaudnorm=f=250:g=15:p=0.9"
+# The levelling's boundary mode (b=1) keeps the first and the last seconds at the level of the rest (reported: speech
+# from 0:00 and up to the end was faded out in «Чистый звук»)
+DENOISE_FILTER = "highpass=f=70,lowpass=f=12000,afftdn=nr=12:nf=-30:tn=1,dynaudnorm=f=250:g=15:p=0.9:b=1"
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
