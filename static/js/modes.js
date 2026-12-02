@@ -31,7 +31,7 @@ const WM_SETTINGS_CONTROLS = [
   ['set-meetings-autorecord', 'meet_auto_all', 'check'], ['set-call-record', 'call_auto_record', 'check'],
   ['set-call-preset', 'call_preset', 'value'], ['set-live-captions-auto', 'live_captions_auto', 'check'],
   ['set-analysis-after-meetings', 'analysis_after_meetings', 'check'], ['set-auto-summary', 'auto_summary', 'check'],
-  ['set-obsidian-auto', 'obsidian_auto', 'check'],
+  ['set-obsidian-auto', 'obsidian_auto', 'check'], ['set-record-preset', 'record_default_preset', 'value'],
   ...WM_NOTE_GROUPS.flatMap(([, parts]) => parts.map(([p]) => [`set-obsidian-${p}`, `obsidian_${p}`, 'check'])),
 ];
 
@@ -59,6 +59,14 @@ function wmTake(data) {
     Object.assign(s, data.governed || {});
     if (WM_SETTINGS_CONTROLS.some(([, k]) => before[k] !== s[k]) || before.record_transcribe !== s.record_transcribe) wmSettingsFormSync();
     // the studio's «Субтитры» and its language follow (not while recording: the switch is the recording's then)
+    // the mode's «Набор записи»: the red button and the studio not recording take it too (audit G-10)
+    if (before.record_default_preset !== s.record_default_preset && s.record_default_preset) {
+      if (typeof renderRecordPresetSource === 'function') renderRecordPresetSource();
+      if (!(typeof isRecording === 'function' && isRecording())) {
+        state.recPresetId = s.record_default_preset;
+        if (typeof _studioPrepared !== 'undefined' && _studioPrepared && typeof applyRecordPreset === 'function') applyRecordPreset(s.record_default_preset);
+      }
+    }
     if ((before.live_captions_auto !== s.live_captions_auto || before.live_translate_to !== s.live_translate_to)
       && typeof studioPrefsFromSettings === 'function') studioPrefsFromSettings();
   }
