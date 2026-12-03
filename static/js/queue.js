@@ -59,6 +59,7 @@ function qdImportStart(list, phase) {
   qd.imports.push(...rows);
   if (qd.imports.length > 30) qd.imports.splice(0, qd.imports.length - 30);
   openQueueDrawer(true);
+  renderQueueChip();  // the import at once, over a «Готово» of the job before that was still shown
   return rows;
 }
 function qdImportChanged() {
