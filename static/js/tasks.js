@@ -1052,14 +1052,18 @@ function tkCalDay(iso, items, opts) {
 }
 
 function tkCalTitle() {
-  if (TK.calMode === 'week') {
-    const a = tkDate(TK.week), b = tkDate(tkAddDays(TK.week, 6));
+  return TK.calMode === 'week' ? tkCalTitleOf('week', TK.week) : tkCalTitleOf('month', TK.month);
+}
+// week: the ISO day of its Monday; month: a Date in it
+function tkCalTitleOf(mode, at) {
+  if (mode === 'week') {
+    const a = tkDate(at), b = tkDate(tkAddDays(at, 6));
     const long = (d, opt) => d.toLocaleDateString(tkLocale(), opt);
     return (a.getMonth() === b.getMonth()
       ? `${a.getDate()}–${long(b, { day: 'numeric', month: 'long', year: 'numeric' })}`
       : `${long(a, { day: 'numeric', month: 'long' })} – ${long(b, { day: 'numeric', month: 'long', year: 'numeric' })}`).replace(/\s*г\.$/, '');
   }
-  const name = TK.month.toLocaleDateString(tkLocale(), { month: 'long', year: 'numeric' }).replace(/\s*г\.$/, '');
+  const name = at.toLocaleDateString(tkLocale(), { month: 'long', year: 'numeric' }).replace(/\s*г\.$/, '');
   return name[0].toLocaleUpperCase() + name.slice(1);
 }
 
@@ -1106,6 +1110,11 @@ function renderTasksCalendar() {
         </aside>
       </div>
     </div>`;
+  // the title between ‹ and › keeps the width of the widest week or month, so the arrows and «Сегодня» stay put
+  vxSteadyLabel(box.querySelector('.tk-month'), 'tk-month', [
+    ...vxSteadyDays('week').map(d => tkCalTitleOf('week', tkIso(d))),
+    ...vxSteadyDays('month').map(d => tkCalTitleOf('month', d)),
+  ]);
 }
 
 function tkSelCard() {

@@ -6076,3 +6076,45 @@ button.hm-mt-mode:hover { background: rgb(var(--accent-rgb) / 0.22); }
 .tx-follow[aria-checked="true"] .tx-follow-sw { background: var(--accent); }
 .tx-follow[aria-checked="true"] .tx-follow-sw::after { transform: translateX(10px); background: #FFFFFF; }
 @media (prefers-reduced-motion: reduce) { .tx-follow-sw, .tx-follow-sw::after { transition: none; } }
+/* The chosen segment glides (segGlide in static/js/core.js, asked by the user): one pill under the buttons of a
+   segmented switch, in the look of the chosen segment of its family, slides to the button picked; the buttons keep
+   their sizes and their text stays above it. The chosen button turns transparent only while the pill is there */
+.seg-glide-host { position: relative; isolation: isolate; }
+.seg-glide-host > :not(.seg-glide) { position: relative; z-index: 1; }
+.seg-glide { position: absolute; z-index: 0; left: 0; top: 0; pointer-events: none; border-radius: 6px;
+  background: rgb(var(--accent-rgb) / 0.3); box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.45);
+  transition: left 200ms cubic-bezier(0.2, 0.7, 0.2, 1), top 200ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    width 200ms cubic-bezier(0.2, 0.7, 0.2, 1), height 200ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+.seg-glide.seg-glide-still { transition: none; }
+.xm-seg > .seg-glide { background: #636366; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+.tx-seg > .seg-glide { background: var(--elevated); box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px rgba(0, 0, 0, 0.35); }
+.seg-glide-host:has(> .seg-glide) > :is(.tk-on, .on, .apple-segment-active, .is-on, .is-picked, .cal-seg-on, [aria-checked="true"]) {
+  background: transparent !important; box-shadow: none !important; }
+@media (prefers-reduced-motion: reduce) { .seg-glide { transition: none; } }
+
+/* The name of a period between its arrows keeps the width of its widest value (vxSteadyLabel in core.js), so the
+   switch and the arrows never move (asked by the user); «Текущий период» of «Обзор» comes left of the switch */
+#db-now:empty { display: none; }
+.tk-month, .cal-label { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* «Обзор»: a widget with looks or periods to switch (dbHasViews in dashboard.js) keeps one height of its body,
+   that of its tallest look with the usual data, whatever look, period or data (asked by the user: the cards
+   jumped, and those below with them). The chart grows into the room, the key and the notes under it sit at the
+   bottom, a message alone in the middle; more rows than fit (a quarter by weeks as bars) scroll inside */
+.db-w.db-views > .db-c { display: flex; flex-direction: column; height: var(--db-c-h, 180px); overflow-y: auto; scrollbar-width: thin; }
+.db-w-time.db-views { --db-c-h: 180px; }
+.db-w-load.db-views { --db-c-h: 232px; }
+.db-w-worked.db-views { --db-c-h: 276px; }
+.db-w-apps.db-views { --db-c-h: 230px; }
+.db-w-people.db-views { --db-c-h: 212px; }
+.db-w.db-views > .db-c > * { flex: none; }
+.db-w.db-views > .db-c > :is(.dbc-cols, .dbc-line, .dbc-ring, .db-apps-cols) { flex: 1 0 auto; }
+.db-w.db-views > .db-c > .dbc-cols { min-height: 112px; height: auto; }
+.db-w.db-views > .db-c > .dbc-line { display: flex; flex-direction: column; }
+.db-w.db-views > .db-c > .dbc-line > .dbc-plot { flex: 1 0 88px; height: auto; }
+.db-w.db-views > .db-c > :is(.dbc-key, .db-time-foot) { margin-top: auto; padding-top: 8px; }
+.db-w.db-views > .db-c > .db-note:only-child, .db-w.db-views > .db-c > .db-pp-cap + .db-note:last-child { margin: auto; text-align: center; }
+.db-w.db-views > .db-c > .db-apps-off:only-child { margin: auto 0; }
+/* «Статистика»: the change under each figure keeps two lines, so «к той же неделе год назад» does not make the
+   tiles taller than «к прошлой неделе» */
+.db-kt-d { min-height: calc(2 * 1.35em); }

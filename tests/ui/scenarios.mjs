@@ -2799,7 +2799,7 @@ await step('dashboard: a past year, the comparison', async () => {
   await page.click('#db-periods button >> nth=3');
   await until(() => DB.data && DB.data.period === 'year', 'the year did not come');
   expect(await name() === String(year), `the current year is not named: ${await name()}`);
-  expect(await page.locator('#db-nav button[data-click="dbToCurrent"]').count() === 0, '«Текущий период» on the current period');
+  expect(await page.locator('#db-now button[data-click="dbToCurrent"]').count() === 0, '«Текущий период» on the current period');
   expect(await page.isDisabled('#db-nav button[data-click="dbShiftPeriod"] >> nth=1'), '› is open on the current period');
   expect(await page.evaluate(() => DB.data.buckets.length === 12 && DB.data.buckets[0].kind === 'month'), 'the year is not by month');
   await page.click('#db-nav button[data-click="dbShiftPeriod"] >> nth=0');
@@ -2807,7 +2807,7 @@ await step('dashboard: a past year, the comparison', async () => {
   expect(await name() === String(year - 1), `the year before is not named: ${await name()}`);
   expect(await page.evaluate(() => DB.data.start) === `${year - 1}-01-01`, 'not the year before');
   expect(!(await page.isDisabled('#db-nav button[data-click="dbShiftPeriod"] >> nth=1')), '› is shut on a past period');
-  expect(await page.textContent('#db-nav button[data-click="dbToCurrent"]') === 'Текущий период', 'the way back is not «Текущий период»');
+  expect(await page.textContent('#db-now button[data-click="dbToCurrent"]') === 'Текущий период', 'the way back is not «Текущий период»');
   // the seed has nothing in the year before: «Время без встреч» is «—» with no comparison under it
   const focus = () => page.evaluate(() => {
     const i = dbPrefs().kpis.indexOf('focus'), el = document.querySelectorAll('#db-grid .db-kts .db-kt')[i];
@@ -2830,10 +2830,10 @@ await step('dashboard: a past year, the comparison', async () => {
   await sleep(500);
   page.off('request', count);
   expect(asked === 0, `the same week asked again: ${asked}`);
-  await page.click('#db-nav button[data-click="dbToCurrent"]');
+  await page.click('#db-now button[data-click="dbToCurrent"]');
   await until(() => DB.data && !DB.data.past && DB.data.period === 'year', '«Текущий период» did not return');
   expect(await name() === String(year), '«Текущий период» did not name the current year');
-  expect(await page.locator('#db-nav button[data-click="dbToCurrent"]').count() === 0, '«Текущий период» stayed');
+  expect(await page.locator('#db-now button[data-click="dbToCurrent"]').count() === 0, '«Текущий период» stayed');
   expect(await page.locator('#db-grid .db-w-load .db-week-name').count() === 0, 'the current week is named as a past one');
   // the week: «год назад» says so under the figures, «С предыдущим» back to the week before
   await page.click('#db-periods button >> nth=0');
@@ -2854,7 +2854,7 @@ await step('dashboard: a past year, the comparison', async () => {
   expect(await page.evaluate(() => DB.past.monday === DB.data.start && document.querySelector('#db-grid .db-w-load .db-week-name').textContent === dbSpanName()),
     '«Нагрузка недели» is not of the week shown');
   if (shots) await page.screenshot({ path: `${shots}/db-load-past-week.png` });
-  await page.click('#db-nav button[data-click="dbToCurrent"]');
+  await page.click('#db-now button[data-click="dbToCurrent"]');
   await until(() => DB.data && !DB.data.past, 'the current week did not return');
 });
 
@@ -4932,6 +4932,130 @@ await step('tasks: my own first', async () => {
     await loadTasks();
   });
   await page.setViewportSize({ width: 1300, height: 860 });
+// The chosen segment of a segmented switch glides to the button picked (asked by the user): one pill under the
+// buttons (core.js, segGlide), on the chosen button once it stops, carried by a transition of left and width; a
+// redraw by innerHTML and a switch hidden and shown again leave it on the chosen one; no glide with less motion
+await step('segmented switches: the chosen one glides', async () => {
+  await page.evaluate(() => {
+    switchAppView('dashboard'); DB.at = ''; setDashPeriod('week');
+    window._segRun = [];
+    if (!window._segRunOn) { window._segRunOn = true; document.addEventListener('transitionrun', e => { if (e.target.classList && e.target.classList.contains('seg-glide')) window._segRun.push(e.propertyName); }); }
+  });
+  const fit = (sel) => page.evaluate((sel) => {
+    const box = document.querySelector(sel), p = box && box.querySelector(':scope > .seg-glide'), on = box && box.querySelector(':scope > .tk-on, :scope > .on');
+    if (!p || !on) return false;
+    const a = p.getBoundingClientRect(), b = on.getBoundingClientRect();
+    return ['left', 'top', 'width', 'height'].every(k => Math.abs(a[k] - b[k]) <= 1) && getComputedStyle(on).backgroundColor === 'rgba(0, 0, 0, 0)';
+  }, sel);
+  const settled = (sel, what) => until((sel) => {
+    const box = document.querySelector(sel), p = box && box.querySelector(':scope > .seg-glide'), on = box && box.querySelector(':scope > .tk-on, :scope > .on');
+    if (!p || !on || p.getAnimations().length) return false;
+    const a = p.getBoundingClientRect(), b = on.getBoundingClientRect();
+    return ['left', 'top', 'width', 'height'].every(k => Math.abs(a[k] - b[k]) <= 1);
+  }, what, 5000, sel);
+  await settled('#db-periods', 'no pill on the chosen period');
+  expect(await fit('#db-periods'), 'the chosen period keeps its own fill under the pill');
+  await page.evaluate(() => { window._segRun = []; });
+  await page.click('#db-periods button >> nth=2');
+  await until(() => DB.data && DB.data.period === 'quarter', 'the quarter did not come');
+  await until(() => window._segRun.includes('left') || window._segRun.includes('width'), 'the pill did not glide to the quarter');
+  await settled('#db-periods', 'the pill did not stop on the quarter');
+  // drawn again by innerHTML: still on the chosen one
+  await page.evaluate(() => dbRenderHead());
+  await settled('#db-periods', 'the pill left the chosen period after a redraw');
+  // the chart look of a widget: another family, drawn again with its widget
+  const chsw = '.db-w-load .db-chsw';
+  await page.evaluate(() => { window._segRun = []; });
+  await page.click(`${chsw} button >> nth=1`);
+  await until(() => window._segRun.length > 0, 'the pill of the chart look did not glide');
+  await settled(chsw, 'the pill of the chart look did not stop on it');
+  await page.click(`${chsw} button >> nth=0`);
+  await settled(chsw, 'the pill did not come back to the columns');
+  // hidden and shown again: in place, no glide from the corner
+  await page.evaluate(() => { switchAppView('home'); window._segRun = []; });
+  await sleep(150);
+  await page.evaluate(() => switchAppView('dashboard'));
+  await settled('#db-periods', 'the pill is not on the chosen period after the section came back');
+  expect(!(await page.evaluate(() => window._segRun.length)), 'the pill glided when the section came back');
+  // less motion: in place at once
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  try {
+    await page.evaluate(() => { window._segRun = []; });
+    await page.click('#db-periods button >> nth=0');
+    await until(() => DB.data && DB.data.period === 'week', 'the week did not come back');
+    await settled('#db-periods', 'the pill did not come to the week with less motion');
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('#db-periods > .seg-glide')).transitionDuration.split(',').every(s => parseFloat(s) === 0)),
+      'the pill has a transition with less motion');
+    expect(!(await page.evaluate(() => window._segRun.length)), 'the pill glided with less motion');
+  } finally { await page.emulateMedia({ reducedMotion: null }); }
+});
+
+// A widget with looks to switch keeps one height whatever look and whatever data (asked by the user: «Нагрузка
+// недели» changed height between columns, bars, ring and line, and the cards below jumped with it); «Статистика»
+// keeps its height from «С предыдущим» to «Год назад»
+await step('dashboard widgets keep their height across views', async () => {
+  const heights = async (id) => {
+    const n = await page.locator(`.db-w-${id} .db-chsw button`).count();
+    const hs = [];
+    for (let k = 0; k < n; k++) {
+      await page.click(`.db-w-${id} .db-chsw button >> nth=${k}`);
+      await until(([id, k]) => document.querySelectorAll(`.db-w-${id} .db-chsw button`)[k]?.classList.contains('on'), `the look ${k} of ${id} was not chosen`, 5000, [id, k]);
+      hs.push(await page.evaluate((id) => Math.round(document.querySelector(`.db-w-${id} .db-c`).getBoundingClientRect().height), id));
+    }
+    return hs;
+  };
+  await page.evaluate(() => { switchAppView('dashboard'); DB.at = ''; setDashPeriod('week'); });
+  await until(() => DB.data && DB.data.period === 'week' && !DB.data.past, 'the week did not come');
+  const all = {};
+  for (const id of ['time', 'load']) all[id] = await heights(id);
+  await page.evaluate(() => { DB.at = '2020-01-06'; dbReload(); });
+  await until(() => DB.data && DB.data.past, 'the past week did not come');
+  await sleep(300);
+  for (const id of ['time', 'load']) all[id].push(...await heights(id));
+  await page.evaluate(() => { DB.at = ''; dbReload(); });
+  for (const [id, hs] of Object.entries(all)) expect(new Set(hs).size === 1, `the body of ${id} changes height: ${hs.join(', ')}`);
+  const kh = [];
+  const was = await page.evaluate(() => dbPrefs().compare);
+  for (const k of [0, 1]) {
+    await page.click(`.db-w-kpis .db-wp button >> nth=${k}`);
+    await until((k) => document.querySelectorAll('.db-w-kpis .db-wp button')[k]?.classList.contains('on'), 'the comparison was not chosen', 5000, k);
+    await sleep(200);
+    kh.push(await page.evaluate(() => Math.round(document.querySelector('.db-w-kpis').getBoundingClientRect().height)));
+  }
+  await page.evaluate((was) => setDashCompare(was), was);
+  expect(kh[0] === kh[1], `«Статистика» changes height with the comparison: ${kh.join(', ')}`);
+});
+
+// The period's switch and its arrows in the head of «Обзор» stay put whatever period and whichever one is shown
+// (asked by the user: the group is aligned right, and the name «30 ноября – 6 декабря» or «Декабрь 2026» moved it)
+await step('dashboard head: the period switch and arrows stay put', async () => {
+  const rects = () => page.evaluate(() => ['#db-periods', '#db-nav button[data-click="dbShiftPeriod"]'].flatMap(s => [...document.querySelectorAll(s)])
+    .map(el => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }));
+  const was = await page.evaluate(() => state.uiLang);
+  try {
+    for (const lang of ['ru', 'en']) {
+      await page.evaluate((lang) => { setUILanguage(lang); switchAppView('dashboard'); DB.at = ''; setDashPeriod('week'); }, lang);
+      await until(() => DB.data && DB.data.period === 'week' && !DB.data.past, 'the week did not come');
+      const first = JSON.stringify(await rects()), seen = [];
+      for (const [k, p] of ['week', 'month', 'quarter', 'year'].entries()) {
+        await page.click(`#db-periods button >> nth=${k}`);
+        await until((p) => DB.data && DB.data.period === p, `the ${p} did not come`, 5000, p);
+        seen.push(`${p}: ${await page.textContent('#db-nav .db-nav-name')}`);
+        expect(JSON.stringify(await rects()) === first, `${lang}: the switch or the arrows moved with ${seen.at(-1)}`);
+        for (let i = 0; i < 2; i++) {
+          await page.click('#db-nav button[data-click="dbShiftPeriod"] >> nth=0');
+          await until((i) => DB.data && DB.data.past, 'the period before did not come', 5000, i);
+          await sleep(100);
+          seen.push(`${p} ‹: ${await page.textContent('#db-nav .db-nav-name')}`);
+          expect(JSON.stringify(await rects()) === first, `${lang}: the switch or the arrows moved with ${seen.at(-1)}`);
+        }
+        await page.click('#db-now button[data-click="dbToCurrent"]');
+        await until(() => DB.data && !DB.data.past, 'the current period did not come back');
+      }
+    }
+  } finally {
+    await page.evaluate((was) => { setUILanguage(was); DB.at = ''; setDashPeriod('week'); }, was);
+  }
 });
 
 // The player docked under the other sections (reported by the user: a recording played on after another section was
