@@ -546,7 +546,7 @@ class LiveCaptionFailureTest(unittest.TestCase):
         class Broken:
             calls = 0
 
-            def transcribe(self, audio, lang):
+            def transcribe(self, audio, lang, known=None):
                 Broken.calls += 1
                 raise RuntimeError("Субтитры остановлены: нет модели")
 
@@ -574,7 +574,7 @@ class LiveCaptionFailureTest(unittest.TestCase):
         init_db()
 
         class Heard:
-            def transcribe(self, audio, lang):
+            def transcribe(self, audio, lang, known=None):
                 return [live._Seg(0.0, 1.5, "Что-что-что слышно?"),
                         live._Seg(1.6, 4.0, "Ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-"),
                         live._Seg(4.1, 4.6, "Продолжение следует..."),
@@ -591,6 +591,30 @@ class LiveCaptionFailureTest(unittest.TestCase):
         # what is not shown is in the log with its reason: a missing line is told from one not heard
         self.assertIn("[live] not shown (loop)", out.getvalue())
         self.assertIn("[live] not shown (credits)", out.getvalue())
+
+    def test_the_language_heard_for_sure_goes_with_the_next_windows(self):
+        """With «auto» a window over music can be heard in another language (Korean over a Russian speaker,
+        found by the user): the worker gets the language heard for sure before, to hear an unsure window again."""
+        from unittest import mock
+
+        from app import live
+        from app.database import init_db
+
+        init_db()
+        calls = []
+
+        class Heard:
+            def transcribe(self, audio, lang, known=None):
+                calls.append((lang, known))
+                return [live._Seg(0.0, 1.5, "Обсудим бюджет.")], "ru", 0.97
+
+        s = live.LiveSession("auto", None)
+        s.onnx_model = None
+        with mock.patch.object(live, "_caption_worker", lambda: Heard()):
+            for _ in range(2):
+                s.add_pcm16((np.zeros(9 * live.SR, dtype="<i2")).tobytes())
+                s.step()
+        self.assertEqual(calls, [(None, None), (None, "ru")])
 
     def test_worker_start_backs_off(self):
         from unittest import mock

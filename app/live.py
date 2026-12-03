@@ -143,7 +143,8 @@ class _CaptionWorker:
             text = raw.decode("utf-8", "replace").rstrip()
             self.stderr_tail = (self.stderr_tail + [text])[-20:]
 
-    def transcribe(self, audio: np.ndarray, lang: Optional[str]) -> Tuple[List[_Seg], Optional[str], float]:
+    def transcribe(self, audio: np.ndarray, lang: Optional[str],
+                   known: Optional[str] = None) -> Tuple[List[_Seg], Optional[str], float]:
         pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes()
         with self.lock:
             for attempt in range(2):
@@ -152,7 +153,7 @@ class _CaptionWorker:
                         self._start()
                     from app import vocab
 
-                    head = {"lang": lang, "bytes": len(pcm), "hotwords": vocab.hotwords()}
+                    head = {"lang": lang, "known": known, "bytes": len(pcm), "hotwords": vocab.hotwords()}
                     self.proc.stdin.write((json.dumps(head, ensure_ascii=False) + "\n").encode())
                     self.proc.stdin.write(pcm)
                     self.proc.stdin.flush()
@@ -170,6 +171,10 @@ class _CaptionWorker:
                         self.bad_windows = 0
                         raise RuntimeError(res.get("error") or "ошибка распознавания")
                     self.bad_windows = 0
+                    if res.get("relang"):
+                        heard, p = res["relang"]
+                        print(f"[live] the window was heard as {heard} ({p}): heard again as {res.get('language')}",
+                              flush=True)
                     for text, why, *figures in res.get("dropped") or []:
                         _log_dropped(text, why, figures)
                     segs = [_Seg(float(a), float(b), str(t)) for a, b, t in res["segments"]]
@@ -260,6 +265,7 @@ class LiveSession:
         # between languages); self.lang is the language heard last, for translation and the UI
         self.speech_lang = lang if lang and lang != "auto" else None
         self.lang = self.speech_lang
+        self._sure_lang: Optional[str] = None  # the language of the speech once heard for sure (with "auto")
         settings = get_all_settings()
         self.caption_choice = settings.get("live_whisper_model") or "auto"
         self.onnx_model = caption_onnx_model(settings, self.speech_lang)
@@ -457,7 +463,7 @@ class LiveSession:
             language = asr_onnx.guess_language(" ".join(x.text for x in segs)) if segs else None
             prob = 1.0 if segs and not self.speech_lang else 0.0
         else:
-            segs, language, prob = _caption_worker().transcribe(window, self.speech_lang)
+            segs, language, prob = _caption_worker().transcribe(window, self.speech_lang, self._sure_lang)
         # One caption line per sentence (a phrase without pauses can hold several)
         from app.asr_onnx import _SENT_END, split_sentences_text
 
@@ -470,6 +476,8 @@ class LiveSession:
             self.lang = self.speech_lang
         elif language and prob > 0.5:
             self.lang = language
+            if prob > 0.8:
+                self._sure_lang = language
         self.error = ""
         force = win_sec > LIVE_WINDOW_SEC
         final_until = 0.0
