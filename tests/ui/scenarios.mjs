@@ -5727,6 +5727,209 @@ await step('assistant answer stages', async () => {
   }
 });
 
+// «Сведения» as the processing history (both interfaces): «Звук ✓ → Текст ✓ → Голоса ✓ → Итоги ✓» from the recording's
+// own data; a stage clicked shows what was done in it and «Переделать этот этап» opens the action the program has for it.
+// The box of the details keeps its height from stage to stage (measured), the stages keep their places
+await step('details: the processing history', async () => {
+  await page.evaluate(() => { openMeeting(state.meetings[0].id); });
+  await until(() => state.activeMeeting && (state.activeMeeting.segments || []).length > 0, 'the recording did not open');
+  for (const level of ['full', 'basic']) {
+    await page.evaluate(l => applyUiLevel(l), level);
+    await page.evaluate(() => openRecordTab('info'));
+    await until(() => document.querySelectorAll('#info-content .ih-steps [role="tab"]').length === 4, `${level}: no chain of four stages`);
+    const chain = await page.$$eval('#info-content .ih-step', els => els.map(e => `${e.querySelector('[data-stage]').dataset.stage}:${e.className.replace('ih-step ', '')}`));
+    expect(chain.join() === 'sound:ih-done,text:ih-done,voices:ih-done,summary:ih-done', `${level}: the chain ${chain}`);
+    const sub = await page.textContent('#info-content [data-stage="text"] .ih-sub');
+    expect(/GigaAM/.test(sub), `${level}: the text stage does not name its model: ${sub}`);
+    const boxes = [];
+    for (let i = 0; i < 4; i++) {
+      await page.click(`#ih-tab-${i}`);
+      boxes.push(await page.evaluate(() => { const d = document.getElementById('ih-detail').getBoundingClientRect();
+        const s = document.getElementById('ih-tab-0').getBoundingClientRect(); return `${Math.round(d.height)}/${Math.round(s.x)}`; }));
+    }
+    expect(new Set(boxes).size === 1, `${level}: the details or the stages moved: ${boxes}`);
+    expect(await page.getAttribute('#ih-tab-3', 'aria-selected') === 'true', `${level}: the stage clicked is not the one picked`);
+    expect((await page.textContent('#ih-detail')).includes(await page.evaluate(() => t('ihSections'))), `${level}: the summary stage does not list its sections`);
+    await page.click('#ih-tab-2');
+    expect((await page.textContent('#ih-detail')).includes('Мария'), `${level}: the voices stage does not name the speakers`);
+    await page.click('#ih-redo');
+    await until(() => !!document.getElementById('sp-resplit-dlg'), `${level}: «Переделать этот этап» of the voices did not open the split by voices`);
+    await page.evaluate(() => document.getElementById('sp-resplit-dlg')?.remove());
+    await page.click('#ih-tab-1');
+    await page.click('#ih-redo');
+    await until(() => !!document.getElementById('recog-dlg'), `${level}: «Переделать этот этап» of the text did not open the recognition`);
+    await page.click('#recog-dlg button[data-a="no"]');
+    await until(() => !document.getElementById('recog-dlg'), 'the recognition dialog did not close');
+  }
+  await page.evaluate(() => { applyUiLevel('full'); openRecordTab('transcript'); });
+});
+
+// «Основное» in «Записи»: the name, the date, the length and the state, without the bar of the filters and views and
+// «Обработать всё»; the search stays; the icon and the name of a row stay where they are; «Всё» gets its table back
+await step('the interface «Основное»: «Записи»', async () => {
+  await page.evaluate(() => { applyUiLevel('full'); switchAppView('libtable'); });
+  await until(() => document.querySelectorAll('#lt-body .lt-row').length > 0, 'no rows in «Записи»');
+  const cols = () => page.$$eval('#lt-body .lt-hrow [data-col]', els => els.map(e => e.dataset.col).join());
+  const place = () => page.evaluate(() => { const r = document.querySelector('#lt-body .lt-row'); const k = r.querySelector('.lt-kind').getBoundingClientRect();
+    const n = r.querySelector('.lt-c-name').getBoundingClientRect(); const q = document.getElementById('lt-q').getBoundingClientRect();
+    return [k.x, n.x, q.x, q.width, q.height].map(Math.round).join(); });
+  const full = await cols(), fullPlace = await place();
+  await page.evaluate(() => applyUiLevel('basic'));
+  try {
+    expect(await cols() === 'name,date,duration,status', `the columns of «Основное»: ${await cols()}`);
+    expect(!(await page.isVisible('#lt-bar')) && !(await page.isVisible('#lt-process')), 'the bar of the filters or «Обработать всё» is shown');
+    expect(await place() === fullPlace, `the icon, the name or the search moved: ${fullPlace} -> ${await place()}`);
+    await page.fill('#lt-q', 'Планёрка');
+    await until(() => document.querySelectorAll('#lt-body .lt-row').length === 1, 'the search of «Основное» does not find the recording');
+    await page.fill('#lt-q', '');
+    await page.evaluate(() => onLibTableSearch(''));
+  } finally {
+    await page.evaluate(() => applyUiLevel('full'));
+  }
+  expect(await cols() === full, `«Всё» did not get its columns back: ${await cols()}`);
+  expect(await page.isVisible('#lt-bar'), 'the bar of the filters is not back in «Всё»');
+});
+
+// «Основное» on «Сегодня»: today only (no «Календарь» День · Неделя · Месяц), the mode in one line with «Изменить»,
+// the captions of a recording and their translation in one click (the settings live_captions_auto and live_translate_to,
+// as the studio's chips), «Мои задачи» and the day's meetings; «Всё» gets its cards back
+await step('the interface «Основное»: «Сегодня»', async () => {
+  await page.evaluate(() => { applyUiLevel('full'); switchAppView('home'); });
+  await until(() => document.querySelectorAll('#td-cards .td-card').length > 1, 'no cards of the day in «Всё»');
+  const saved = await page.evaluate(() => ({ cap: state.system.settings.live_captions_auto, tr: state.system.settings.live_translate_to }));
+  const settings = () => page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
+  await page.evaluate(() => applyUiLevel('basic'));
+  try {
+    await until(() => document.querySelectorAll('#td-cards .td-card').length === 1 && !!document.querySelector('#td-cards .td-card-mine'),
+      'the cards of «Основное» are not «Мои задачи» alone');
+    expect(!(await page.isVisible('#td-spans')) && !(await page.isVisible('#td-mode')), 'the calendar or the cards of the modes are shown');
+    expect(await page.isVisible('#td-day'), 'the meetings of the day are not shown');
+    await until(() => /\S/.test(document.querySelector('#td-basic-mode b')?.textContent || ''), 'the line of the mode does not name it');
+    await page.click('#td-mode-change');
+    await until(() => document.querySelectorAll('#text-menu [role="menuitem"], #text-menu button').length > 1, '«Изменить» does not list the modes');
+    await page.evaluate(() => closeTextMenu());
+    // the captions: one click turns them on as the studio's chip does, the setting follows
+    await until(() => document.querySelectorAll('#td-tr-sel option').length > 2, 'the list of the translation is empty');
+    const before = await page.getAttribute('#td-cap-sw', 'aria-checked');
+    await page.click('#td-cap-sw');
+    const after = before === 'true' ? 'false' : 'true';
+    await until(a => document.getElementById('td-cap-sw').getAttribute('aria-checked') === a
+      && document.getElementById('st-cap-pill').getAttribute('aria-checked') === a, 'the switch and the studio do not agree', 3000, after);
+    await until(async a => (await fetch('/api/system').then(r => r.json())).settings.live_captions_auto === a, 'the captions were not saved', 4000, after);
+    await page.selectOption('#td-tr-sel', 'en');
+    await until(() => document.getElementById('live-translate-select').value === 'en', 'the studio did not take the language');
+    await until(async () => (await fetch('/api/system').then(r => r.json())).settings.live_translate_to === 'en', 'the language was not saved', 4000);
+    expect((await settings()).live_translate_to === 'en', 'the translation is not «en»');
+  } finally {
+    await page.evaluate(s => { saveUiSetting('live_captions_auto', s.cap || 'false'); saveUiSetting('live_translate_to', s.tr || '');
+      studioPrefsFromSettings(); }, saved);
+    await page.evaluate(() => applyUiLevel('full'));
+  }
+  await until(() => document.querySelectorAll('#td-cards .td-card').length > 1, '«Всё» did not get its cards back');
+  expect(await page.isVisible('#td-spans'), '«Календарь» is not back in «Всё»');
+});
+
+// «Основное», the recording's screen: the captions' switch and the list of the translation in place of the chips, the
+// models and the gear; the presets, the side rail and «Вопросы» are hidden; the row keeps its height between the levels
+await step('the interface «Основное»: the recording screen', async () => {
+  await page.evaluate(() => { applyUiLevel('full'); openLiveStudio(); });
+  await until(() => !document.getElementById('studio-view').classList.contains('hidden'), 'the studio did not open');
+  const saved = await page.evaluate(() => ({ cap: state.system.settings.live_captions_auto, tr: state.system.settings.live_translate_to }));
+  const rowH = () => page.evaluate(() => Math.round(document.querySelector('#studio-view .st-tabrow').getBoundingClientRect().height));
+  // the side rail is not in «Основное», so the tabs are measured from the start of their row
+  const tabX = () => page.evaluate(() => Math.round(document.getElementById('st-tab-text').getBoundingClientRect().left
+    - document.querySelector('#studio-view .st-tabrow').getBoundingClientRect().left));
+  const fullH = await rowH(), fullX = await tabX();
+  await page.evaluate(() => applyUiLevel('basic'));
+  try {
+    for (const sel of ['#st-cap-pill', '#st-tr-pill', '#st-models-pill', '#st-cap-more-btn', '#st-tab-ask', '#side-studio', '#studio-view .st-presets'])
+      expect(!(await page.isVisible(sel)), `«Основное» shows ${sel} on the recording screen`);
+    expect(await page.isVisible('#live-cap-sw') && await page.isVisible('#live-tr-sel'), 'the switch or the list is not shown');
+    expect(await rowH() === fullH, `the row of the tabs changed its height: ${fullH} -> ${await rowH()}`);
+    expect(await tabX() === fullX, `«Текст» moved: ${fullX} -> ${await tabX()}`);
+    await until(() => document.querySelectorAll('#live-tr-sel option').length > 2, 'the list of the translation is empty');
+    const before = await page.getAttribute('#live-cap-sw', 'aria-checked');
+    const after = before === 'true' ? 'false' : 'true';
+    await page.click('#live-cap-sw');
+    await until(a => document.getElementById('live-cap-sw').getAttribute('aria-checked') === a
+      && String(document.getElementById('live-captions-toggle').checked) === a, 'the switch did not turn the captions', 3000, after);
+    await until(async a => (await fetch('/api/system').then(r => r.json())).settings.live_captions_auto === a, 'the captions were not saved', 4000, after);
+    await page.selectOption('#live-tr-sel', 'de');
+    await until(() => document.getElementById('live-translate-select').value === 'de', 'the studio did not take the language');
+    await until(async () => (await fetch('/api/system').then(r => r.json())).settings.live_translate_to === 'de', 'the language was not saved', 4000);
+  } finally {
+    await page.evaluate(s => { saveUiSetting('live_captions_auto', s.cap || 'false'); saveUiSetting('live_translate_to', s.tr || '');
+      studioPrefsFromSettings(); }, saved);
+    await page.evaluate(() => applyUiLevel('full'));
+  }
+  expect(await page.isVisible('#st-cap-pill') && !(await page.isVisible('#live-cap-sw')), '«Всё» did not get the chips back');
+  await page.evaluate(() => switchAppView('home'));
+});
+
+// «Основное», the open recording: «Расшифровка», «Итоги», «Сведения»; the summary above the text with «Копировать
+// итоги»; «Кто это?» at a voice without a name names it with one click; translation, export and recognition in «⋯»;
+// the title and the tabs stay in place between the levels
+await step('the interface «Основное»: the open recording', async () => {
+  const h = { 'Content-Type': 'application/json' };
+  const id = await page.evaluate(() => state.meetings.find(m => m.title === 'Планёрка отдела')?.id || 1);
+  const was = await page.evaluate(async id => {
+    const m = await fetch(`/api/meetings/${id}`).then(r => r.json());
+    const p = await fetch(`/api/meetings/${id}/people`).then(r => r.json());
+    const [spk] = Object.entries(m.speakers || {}).filter(([, s]) => s.name === 'Анна');
+    return { spk: spk && spk[0], color: spk && spk[1].color, attendees: p.attendees_saved ? p.attendees : null };
+  }, id);
+  expect(!!was.spk, 'the demo recording has no «Анна»');
+  await page.evaluate(async ([id, was, h]) => {
+    await fetch(`/api/meetings/${id}/speakers`, { method: 'PATCH', headers: h, body: JSON.stringify({ speaker_id: was.spk, name: 'Участник 3', color: was.color }) });
+    await fetch(`/api/meetings/${id}/attendees`, { method: 'PUT', headers: h, body: JSON.stringify({ names: ['Мария', 'Олег', 'Анна'] }) });
+  }, [id, was, h]);
+  await page.evaluate(async id => { applyUiLevel('full'); spCtx.data = null; await openMeeting(id); openRecordTab('transcript'); }, id);
+  await until(() => document.querySelectorAll('#transcript-inner .segment-group').length > 2, 'the text is not shown');
+  const place = () => page.evaluate(() => ['meeting-title-input', 'nav-transcript', 'nav-info'].map(i => {
+    const r = document.getElementById(i).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; }));
+  const fullPlace = await place();
+  expect(!(await page.isVisible('#tx-sum')) && !(await page.isVisible('#transcript-inner .spk-ask')), '«Всё» shows the parts of «Основное»');
+  await page.evaluate(() => applyUiLevel('basic'));
+  try {
+    expect(JSON.stringify(await place()) === JSON.stringify(fullPlace), `the title or the tabs moved: ${JSON.stringify(fullPlace)} -> ${JSON.stringify(await place())}`);
+    for (const sel of ['#nav-speakers', '#translate-menu-btn', '#meeting-features', '#tx-quick', '#tx-layout-chat', '#speaker-pills-container', '#chapters-bar'])
+      expect(!(await page.isVisible(sel)), `«Основное» shows ${sel} in the recording`);
+    expect(await page.textContent('#nav-summary .tb-lbl:not(.ui-full-only)') === await page.evaluate(() => t('tabSummaryBasic')), '«Анализ» is not «Итоги»');
+    expect(await page.isVisible('#transcript-search'), 'the search in the text is gone');
+    // the summary above the text and its copy
+    await until(() => !document.getElementById('tx-sum').classList.contains('hidden') && /\S/.test(document.getElementById('tx-sum-body').textContent),
+      'the summary is not above the text');
+    await page.evaluate(() => { window.__copied = null; navigator.clipboard.writeText = async s => { window.__copied = s; }; });
+    await page.click('#copy-sum');
+    await until(() => (window.__copied || '').length > 5, '«Копировать итоги» copied nothing');
+    // «Кто это?»: once, at the first block of the voice, with the free name
+    await until(() => document.querySelectorAll('#transcript-inner .spk-ask').length === 1
+      && [...document.querySelectorAll('#transcript-inner .spk-ask .spk-ask-chip')].some(b => b.textContent === 'Анна'), '«Кто это?» does not offer «Анна»');
+    await page.click('#transcript-inner .spk-ask .spk-ask-chip:text-is("Анна")');
+    await until(sp => state.activeMeeting.speakers[sp].name === 'Анна' && !document.querySelector('#transcript-inner .spk-ask'),
+      'the click did not name the voice', 4000, was.spk);
+    // «⋯»: translation is there for the open recording
+    await page.click('[data-click="openActiveRecordingMenu"]');
+    await until(() => !document.getElementById('ctx-translate-item').classList.contains('hidden'), '«⋯» has no «Перевести…»');
+    await page.evaluate(() => hideContextMenu());
+    await page.click('#tx-sum-more');
+    await until(() => !document.getElementById('wview-summary')?.classList.contains('hidden'), '«Подробнее» did not open «Итоги»');
+    await page.evaluate(() => openRecordTab('transcript'));
+  } finally {
+    await page.evaluate(async ([id, was, h]) => {
+      await fetch(`/api/meetings/${id}/speakers`, { method: 'PATCH', headers: h, body: JSON.stringify({ speaker_id: was.spk, name: 'Анна', color: was.color }) });
+      await fetch(`/api/meetings/${id}/attendees`, { method: 'PUT', headers: h, body: JSON.stringify({ names: was.attendees || [] }) });
+      applyUiLevel('full');
+      spCtx.data = null;
+      await openMeeting(id);
+    }, [id, was, h]);
+  }
+  expect(await page.isVisible('#nav-speakers') && !(await page.isVisible('#tx-sum')), '«Всё» did not get «Участники» back');
+  await page.click('[data-click="openActiveRecordingMenu"]');
+  await until(() => document.getElementById('ctx-translate-item').classList.contains('hidden'), '«Всё» shows «Перевести…» in «⋯»');
+  await page.evaluate(() => hideContextMenu());
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));

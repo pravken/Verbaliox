@@ -273,6 +273,8 @@ function applyUiLevel(level) {
   }
   placeRailIndicator(true);
   if (typeof impPlaceLevel === 'function') impPlaceLevel();  // the import window: the language where the level shows it
+  // the sections drawn by script (the table of «Записи», «Сегодня», the open recording) draw themselves again
+  window.dispatchEvent(new CustomEvent('vx-ui-level', { detail: basic ? 'basic' : 'full' }));
 }
 (() => { let v = null; try { v = localStorage.getItem('verbaliox_ui_level'); } catch (e) {} if (v) applyUiLevel(v); })();
 

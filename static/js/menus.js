@@ -388,6 +388,8 @@ function openRecordingContextMenu(e, meetingId) {
   document.getElementById('ctx-cancel-item').classList.toggle('hidden', DONE_STATUSES.includes(m.status));
   const hasBackup = state.activeMeeting && state.activeMeeting.id === m.id && state.activeMeeting.has_segments_backup;
   document.getElementById('ctx-restore-item').classList.toggle('hidden', !hasBackup);
+  document.getElementById('ctx-translate-item').classList.toggle('hidden',
+    !(state.activeMeeting && state.activeMeeting.id === m.id && document.documentElement.dataset.uiLevel === 'basic'));
   document.getElementById('ctx-series-name').textContent = ((state.series || []).find(s => s.id === m.series_id) || {}).name || '';
   const menu = document.getElementById('recording-context-menu');
   menu.classList.remove('hidden');
@@ -762,6 +764,12 @@ async function ctxRenameRecording() {
 }
 
 // «Распознать заново…» of the recording's menu: the one dialog of recognition (static/js/workspace.js openRecogDialog)
+// «Перевести…» of the open recording in «Основное» (its header has no «Перевод» there)
+function ctxTranslate() {
+  hideContextMenu();
+  if (state.activeMeeting && state.activeMeeting.id === state.contextMeetingId) openTranslateModal();
+}
+
 function ctxOpenReconfigureModal() {
   hideContextMenu();
   if (state.contextMeetingId) openRecogDialog(state.contextMeetingId);

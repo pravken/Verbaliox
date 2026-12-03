@@ -13,7 +13,7 @@
           </div>
           <span id="td-pills" class="td-pills"></span>
           <span class="td-grow"></span>
-          <div class="td-tools">
+          <div class="td-tools ui-full-only">
           <span id="td-nav" class="td-nav hidden">
             <button class="cal-nav" data-click="tdNav" data-click-args='[-1]' data-i18n-title="calPrev" title="Назад" data-i18n-aria="calPrev" aria-label="Назад">‹</button>
             <button class="cal-today-btn" data-click="tdNav" data-click-args='[0]' data-i18n="calToday">Сегодня</button>
@@ -26,7 +26,7 @@
         <!-- The work mode (static/js/modes.js): a card for each mode above what the one in force does (asked by the user:
              the segmented switch read as ordinary tabs). The cards and the tile «Настроить…» share one grid: #td-modes
              (the radiogroup) lays its cards out in the grid of .wm-cards (display: contents) -->
-        <section id="td-mode" class="wm-plan hidden">
+        <section id="td-mode" class="wm-plan hidden ui-full-only">
           <div class="wm-head hidden">
             <div class="wm-cards">
               <div id="td-modes" class="wm-cards-in" role="radiogroup" data-i18n-aria="wmSwitchLabel" aria-label="Режим работы" data-keydown="wmSegKey" data-keydown-args='[{"$": "event"}]'></div>
@@ -39,6 +39,20 @@
           </div>
           <div id="td-mode-head" class="wm-plan-h" aria-live="polite"></div>
           <div id="td-mode-steps" aria-live="polite"></div>
+        </section>
+        <!-- «Основное» (ui_level basic): the mode in one line with «Изменить» (renderModeBasic in static/js/modes.js), and
+             the captions of a recording and their translation in one click (studioBasicSync in static/js/studio.js) -->
+        <section id="td-basic" class="td-basic ui-basic-only">
+          <div id="td-basic-mode" class="td-bl" aria-live="polite"></div>
+          <div class="td-bl">
+            <span class="td-bl-k" data-i18n="tdDuringRec">Во время записи:</span>
+            <button id="td-cap-sw" type="button" role="switch" aria-checked="false" class="td-capsw" data-click="studioCaptionsPill"
+              data-i18n-title="tipLiveCaptions" title="Показывать текст речи во время записи. Выбор сохраняется для следующих записей. После остановки запись, как обычно, расшифровывается полностью и точнее">
+              <span class="vs-track td-sw" aria-hidden="true"></span><span data-i18n="stCapPill">Субтитры</span></button>
+            <label class="td-tr"><span class="td-bl-k" data-i18n="tdTranslation">Перевод:</span>
+              <select id="td-tr-sel" class="td-sel" data-change="studioBasicTranslate" data-change-args='[{"$": "value"}]'
+                data-i18n-title="tipLiveTranslate" title="Переводить субтитры на другой язык через локальную модель Ollama"></select></label>
+          </div>
         </section>
         <div id="td-untx"></div>
 

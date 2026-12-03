@@ -2858,6 +2858,12 @@ button.cal-item:hover { background: rgba(255, 255, 255, 0.12); }
 .lt-bar { display: flex; align-items: center; gap: 6px; height: 36px; flex: none; margin: 0 24px 8px; padding: 0; font-size: var(--fs-ui); }
 .lt-bar.lt-selbar { padding: 0 6px 0 12px; border-radius: 10px; background: rgb(var(--accent-rgb) / 0.14); box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.4); }
 .lt-sel-n { white-space: nowrap; color: #F5F5F7; font-weight: 600; }
+/* «Основное»: no bar of the filters and the views, and no boxes of the selection; their column keeps its width, so the
+   icon and the name stay where they are in every section. A selection made by Ctrl or Shift still shows its bar */
+html[data-ui-level="basic"] .lt-bar:not(.lt-selbar) { display: none; }
+/* «Основное»: no load of the processor, the memory and the video card in the status bar (the queue and a new version stay) */
+html[data-ui-level="basic"] #sb-load { display: none; }
+html[data-ui-level="basic"] .lt-hrow .lt-cbx, html[data-ui-level="basic"] .lt-row:not(.lt-on) .lt-cbx { visibility: hidden; }
 /* the actions of a selection: no frames on the tint, an icon and a word; hover gives a soft fill */
 .lt-selbar { gap: 2px; }
 .lt-sa { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: none;
@@ -3948,6 +3954,27 @@ html[data-ui-level="basic"] .ui-full-only, html:not([data-ui-level="basic"]) .ui
 .td-card .db-note { margin: 2px 0 4px; }
 .td-card-body { min-width: 0; }
 @media (max-width: 1000px) { .td-body { grid-template-columns: minmax(0, 1fr); } }
+/* «Сегодня» in «Основное»: one column — the mode in one line, the captions of a recording, «Мои задачи», the day's meetings */
+html[data-ui-level="basic"] .td-wrap { max-width: 940px; margin: 0 auto; width: 100%; }
+html[data-ui-level="basic"] .td-body { grid-template-columns: minmax(0, 1fr); }
+html[data-ui-level="basic"] .td-side { order: -1; }
+.td-basic { display: flex; flex-direction: column; gap: 8px; }
+.td-bl { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 44px; padding: 8px 14px; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line); font-size: var(--fs-ui); color: #E5E5EA; }
+.td-bl:empty { display: none; }
+.td-bl b { font-weight: 600; color: #F5F5F7; }
+.td-bl-k, .td-bl-d { color: #8E8E93; }
+.td-bl-d { min-width: 0; }
+.td-bl-btn { margin-left: auto; font-size: var(--fs-ui); }
+.td-capsw { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 4px; border: 0; border-radius: 7px; background: none;
+  color: #F5F5F7; font-size: var(--fs-ui); font-weight: 500; cursor: pointer; }
+.td-capsw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.td-capsw .td-sw { pointer-events: none; }
+.td-tr { display: inline-flex; align-items: center; gap: 8px; margin-left: 8px; }
+.td-sel { height: 28px; max-width: 240px; padding: 0 8px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, 0.14); background: var(--bg);
+  color: #F5F5F7; font-size: var(--fs-ui); }
+.td-sel.is-dim { color: #8E8E93; }
+.td-sel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* «Рабочий день»: the bar fills from zero when the page opens (once, not at every redraw); while the day is counted a
    soft light runs along the filled part and its end glows */
@@ -4728,6 +4755,61 @@ button.sc-at:hover { color: var(--accent-text); }
 .kv-mono { font-family: var(--font-mono); font-size: var(--fs-label); }
 .kv-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 @container (max-width: 860px) { .info-grid { grid-template-columns: minmax(0, 1fr); } }
+/* «Как обработана запись» above the cards (infoHistHtml in static/js/app.js): four stages on one line, a picked one
+   shows what was done in it. Every stage has the same width and the same three rows (the dot, the name, the line under
+   it), so a state that changes moves nothing; the box of the details keeps its height from stage to stage */
+.ih { margin-bottom: 12px; }
+.ih-h { justify-content: flex-start; }
+.ih-when { margin-left: auto; font-weight: 400; font-size: var(--fs-caption); color: #8E8E93; }
+.ih-steps { list-style: none; margin: 6px 0 12px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); position: relative; }
+.ih-steps::before { content: ""; position: absolute; left: 12.5%; right: 12.5%; top: 15px; height: 2px; background: rgba(255, 255, 255, 0.14); }
+.ih-step > button { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 4px 6px;
+  border: 0; border-radius: 8px; background: none; color: #8E8E93; font-size: var(--fs-caption); line-height: 1.25; cursor: pointer; }
+.ih-step > button:hover { color: #F5F5F7; background: rgba(255, 255, 255, 0.04); }
+.ih-step > button:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.ih-step > button[aria-selected="true"] { color: #F5F5F7; font-weight: 600; }
+.ih-dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--panel); border: 2px solid rgba(255, 255, 255, 0.18);
+  font-size: 11px; font-weight: 700; color: #fff; }
+.ih-step > button[aria-selected="true"] .ih-dot { box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / .55); }
+.ih-done .ih-dot { background: #30A14E; border-color: #30A14E; }
+.ih-failed .ih-dot { background: #D8473E; border-color: #D8473E; }
+.ih-running .ih-dot { border-color: var(--accent-hi); }
+.ih-running .ih-dot i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-hi); animation: ih-pulse 1.4s ease-in-out infinite; }
+@keyframes ih-pulse { 50% { opacity: .35; } }
+.ih-off .ih-dot { border-style: dashed; }
+.ih-name { white-space: nowrap; }
+.ih-sub { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-label); font-weight: 400; color: #8E8E93; }
+.ih-d { min-height: 226px; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 10px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); }
+.ih-dh { margin: 0; display: flex; align-items: baseline; gap: 10px; font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; }
+.ih-st { font-size: var(--fs-label); font-weight: 500; color: #8E8E93; }
+.ih-st-done { color: #7FD28C; }
+.ih-st-failed { color: #F08A84; }
+.ih-st-running { color: var(--accent-text); }
+.ih-dl { margin: 0; display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 5px 14px; font-size: var(--fs-ui); }
+.ih-dl dt { color: #8E8E93; }
+.ih-dl dd { margin: 0; color: #E5E5EA; overflow-wrap: anywhere; }
+.ih-a { margin-top: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ih-note { font-size: var(--fs-caption); color: #8E8E93; }
+@container (max-width: 640px) { .ih-dl { grid-template-columns: minmax(0, 1fr); gap: 0; } .ih-dl dd { margin-bottom: 6px; } }
+@media (prefers-reduced-motion: reduce) { .ih-running .ih-dot i { animation: none; } }
+
+/* «Основное», the open recording (static/js/workspace.js renderTxSum, txSpkAskHtml): the summary above the text,
+   «Кто это?» at a voice without a name; the speakers' filter is in «Всё» */
+html[data-ui-level="basic"] #speaker-pills-container { display: none; }
+.tx-sum { margin-bottom: 14px; padding: 14px 18px 6px; border-radius: 12px; background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line); }
+.tx-sum-h { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.tx-sum-t { margin: 0 auto 0 0; font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; }
+.tx-sum-link { height: 28px; padding: 0 6px; border-radius: 6px; font-size: var(--fs-label); color: var(--accent-text); background: none; border: 0; cursor: pointer; }
+.tx-sum-link:hover { text-decoration: underline; }
+.tx-sum-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tx-sum-b { max-height: 240px; overflow-y: auto; font-size: var(--fs-ui); }
+.spk-ask { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; min-width: 0; flex-wrap: wrap; font-size: var(--fs-caption); color: #8E8E93; }
+.spk-ask-q { white-space: nowrap; }
+.spk-ask-chip { height: 22px; padding: 0 9px; border-radius: 11px; border: 1px solid rgba(255, 255, 255, 0.14); background: transparent; color: #E5E5EA;
+  font-size: var(--fs-caption); cursor: pointer; transition: background-color var(--dur) ease, border-color var(--dur) ease; }
+.spk-ask-chip:hover { background: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.24); }
+.spk-ask-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.spk-ask-other { color: #8E8E93; border-style: dashed; }
 
 /* A window opens with motion (asked by the user, as on the try-on page): it fades in and grows a little from where
    it was opened. A panel shown again after «hidden» plays it again; one redrawn while open does not */
@@ -5644,6 +5726,10 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); transition: left var(--dur) ease; }
 .st-pill[aria-checked="true"] .st-pill-sw { background: var(--accent); }
 .st-pill[aria-checked="true"] .st-pill-sw::after { left: 12px; }
+/* «Основное»: the captions' switch and the list of the translation in the studio's row (static/parts/workspace.html) */
+.st-basic-cap { display: flex; align-items: center; gap: 10px; }
+.st-basic-tr { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-label); color: var(--hc-dim, #8A8A90); white-space: nowrap; }
+.st-basic-sel { height: 30px; }
 .st-pop-wrap { position: relative; display: flex; flex: none; }
 .st-pop-h { font-size: var(--fs-ui); line-height: 1.35; font-weight: 600; color: #F5F5F7; }
 .st-pop-group { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; }

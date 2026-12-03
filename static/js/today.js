@@ -12,7 +12,9 @@ const TD = { data: null, seq: 0, shownAt: 0, cal: { mode: 'week', anchor: null, 
 const TD_SPANS = ['day', 'week', 'month'];
 const TD_GROW_MS = 1200;  // «Рабочий день»: the bar fills from zero this long, once, as the page opens
 
-function tdSpan() { return TD_SPANS.includes(dbPrefs().span) ? dbPrefs().span : 'day'; }
+// «Основное» (html[data-ui-level="basic"]): today only, no calendar of a week or a month (the choice of «Всё» is kept)
+function tdBasic() { return document.documentElement.dataset.uiLevel === 'basic'; }
+function tdSpan() { return !tdBasic() && TD_SPANS.includes(dbPrefs().span) ? dbPrefs().span : 'day'; }
 
 // the span changes, the day shown stays: a week or a month shows the week or the month of that day
 function tdSetSpan(span) {
@@ -237,6 +239,9 @@ function tdCardsHtml() {
   const d = TD.data, cards = [];
   const note = key => `<div class="db-note">${escapeHtml(t(key))}</div>`;
   const allTasks = `<button class="hm-link" data-click="switchAppView" data-click-args='["tasks"]'>${escapeHtml(t('hmAllTasks'))}</button>`;
+  // «Основное»: the user's own tasks only («Перед встречей», «Рабочий день», «Свободное время» and «Ожидаю от других»
+  // are «Всё»'s)
+  if (tdBasic()) return tdCard('due td-card-mine', t('tdMyTasks'), d ? dbDueHtml(d, 'M') : note('dbLoading'), allTasks);
   if (home.calConfigured && dbNextMeeting()) {
     const e = dbNextMeeting();
     cards.push(tdCard('prep', t('tdPrepFor').replace('{title}', () => e.title || t('hmUntitled')), dbPrepHtml('M')));
@@ -267,6 +272,7 @@ function tdRender() {
   }
   const cards = document.getElementById('td-cards');
   if (cards) cards.innerHTML = tdCardsHtml();
+  if (tdBasic() && typeof studioBasicFill === 'function') studioBasicFill();
   const untx = document.getElementById('td-untx');
   if (untx) untx.innerHTML = (DB.untx || []).length ? dbUntxHtml() : '';
   // the cards rise one after another as «Сегодня» opens (not at a redraw): a card drawn again while they rise goes
@@ -310,6 +316,14 @@ setInterval(() => {
   if (day !== _tdDay) { _tdDay = day; tdLoad(); return; }
   dbLoadWork().then(() => { if (state.appView === 'home') tdRender(); });
 }, 60000);
+
+// «Основное» / «Всё» changed: today's day (a day stepped to stays «Всё»'s), the cards of that interface
+window.addEventListener('vx-ui-level', () => {
+  if (tdBasic()) TD.cal.anchor = null;
+  if (state.appView !== 'home') return;
+  renderHome();
+  if (tdSpan() !== 'day') tdCalLoad();
+});
 
 registerView('home', {
   show: () => {

@@ -1848,7 +1848,8 @@ function fitTranscriptToolbar() {
   bar.classList.remove('tx-compact');
   // the bar wraps as a whole (the speakers stay in one row): the labels go first, before a second line
   const tools = document.getElementById('tx-tools');
-  const wrapped = tools && Math.abs(tools.getBoundingClientRect().top - pills.getBoundingClientRect().top) > 4;
+  // (in «Основное» the speakers are not shown: nothing to wrap beside)
+  const wrapped = tools && pills.offsetParent && Math.abs(tools.getBoundingClientRect().top - pills.getBoundingClientRect().top) > 4;
   const crowded = pills.children.length && (pills.scrollWidth > pills.clientWidth + 1 || pills.offsetHeight > 34);
   if (wrapped || crowded || bar.scrollWidth > bar.clientWidth + 1) bar.classList.add('tx-compact');
 }
@@ -2029,10 +2030,79 @@ function closeSegmentEdit() {
   renderTranscript();
 }
 
+// --- «Основное» (ui_level basic): the summary above the text and «Кто это?» at an unnamed voice ---
+function txBasic() { return document.documentElement.dataset.uiLevel === 'basic'; }
+
+// The summary of the recording above its text: the short summary, or the protocol when there is none; hidden
+// without an analysis (the card is .ui-basic-only, «Всё» shows it on «Анализ» alone)
+function renderTxSum() {
+  const box = document.getElementById('tx-sum');
+  const m = state.activeMeeting;
+  if (!box) return;
+  const sums = (m && m.summaries) || {};
+  const md = String(sums.tldr || sums.protocol || '').trim();
+  box.classList.toggle('hidden', !md);
+  const body = document.getElementById('tx-sum-body');
+  if (!md) { body.innerHTML = ''; body.dataset.md = ''; return; }
+  if (body.dataset.md === `${m.id}:${md}`) return;
+  body.dataset.md = `${m.id}:${md}`;
+  renderMarkdownWithTimestamps(body, md, m.duration);
+}
+
+// «Копировать итоги»: the whole summary of «Анализ» (the short one, the protocol, the chapters), as its own button does
+function txSumCopy() {
+  const text = anSectionText('protocol').replaceAll('[?]', `(${t('unverifiedBadge')})`).trim();
+  if (!text) return;
+  navigator.clipboard.writeText(text);
+  showToast(t('uiCopied'), null, 'success');
+}
+
+// «Кто это?» after the name of the first block of a voice without a name: the names of «Кто был на встрече» still
+// free (spMatchState, people.js), one click names the voice; «Другое имя…» names it in place. In «Всё» the
+// element is hidden (.ui-basic-only): «Участники» does it there
+function txSpkAskHtml(first) {
+  const sp = tx.speakers[first.speaker];
+  if (!sp || !spIsDefault(sp.name)) return '';
+  const head = tx.items.find(seg => seg.speaker === first.speaker);
+  if (!head || head.id !== first.id) return '';
+  return `<span class="spk-ask ui-basic-only" data-spk="${escapeHtml(first.speaker)}">${txSpkAskInner(first.speaker)}</span>`;
+}
+
+function txSpkAskInner(spkId) {
+  const m = state.activeMeeting;
+  const match = m && spCtx.id === m.id ? spMatchState(m, spCtx.data) : null;
+  const names = match ? match.left.slice(0, 4) : [];
+  const arg = v => escapeHtml(JSON.stringify(v));
+  return `<span class="spk-ask-q">${escapeHtml(t('spkAskWho'))}</span>`
+    + names.map(n => `<button type="button" class="spk-ask-chip" data-click="txSpkAskPick" data-click-args='${arg([spkId, n])}'>${escapeHtml(n)}</button>`).join('')
+    + `<button type="button" class="spk-ask-chip spk-ask-other" data-click="renameSpeakerPrompt" data-click-args='${arg([spkId])}'>${escapeHtml(t(names.length ? 'spMatchOther' : 'spkAskName'))}</button>`;
+}
+
+function txSpkAskPick(spkId, name) { spRename(spkId, name); }
+
+// The names of the list come with the context of the speakers: read once a voice asks for one, then the chips are drawn
+function txSpkAskLoad() {
+  const m = state.activeMeeting;
+  if (!m || !txBasic() || !document.querySelector('#transcript-inner .spk-ask')) return;
+  if (spCtx.id === m.id && spCtx.data) return;
+  loadSpeakersContext().then(() => {
+    if (state.activeMeeting !== m) return;
+    document.querySelectorAll('#transcript-inner .spk-ask[data-spk]').forEach(el => { el.innerHTML = txSpkAskInner(el.dataset.spk); });
+  });
+}
+
+window.addEventListener('vx-ui-level', () => {
+  if (!state.activeMeeting) return;
+  renderTxSum();
+  txSpkAskLoad();
+  fitTranscriptToolbar();
+});
+
 function renderTranscriptNow() {
   const container = document.getElementById('transcript-inner');
   const m = state.activeMeeting;
   if (!m) return;
+  renderTxSum();
 
   const segments = m.segments || [];
   const speakers = m.speakers || {};
@@ -2101,6 +2171,7 @@ function renderTranscriptNow() {
   rebuildPlaybackIndex();
   rpOnTranscript();
   txNavRender();  // the margins beside the text (txnav.js)
+  txSpkAskLoad();
 }
 
 function estimateChunkHeight(k) {
@@ -2244,7 +2315,7 @@ function transcriptGroupHtml(group) {
             ${options}
           </select>
           ${speakers[first.speaker] ? `<button data-click="startInlineSpeakerRename" data-click-args='[${ids[0]}]' class="seg-icon-btn"
-            title="${escapeHtml(t('spkRenameOption').replace('{name}', () => speakers[first.speaker].name))}" aria-label="${escapeHtml(t('spkRenameOption').replace('{name}', () => speakers[first.speaker].name))}">${SVG_ICONS.pencil}</button>` : ''}
+            title="${escapeHtml(t('spkRenameOption').replace('{name}', () => speakers[first.speaker].name))}" aria-label="${escapeHtml(t('spkRenameOption').replace('{name}', () => speakers[first.speaker].name))}">${SVG_ICONS.pencil}</button>` : ''}${txSpkAskHtml(first)}
         </div>
         <div class="seg-block text-[13.5px] text-apple-label/90 leading-relaxed">${pieces}</div>
       </div>
@@ -2782,7 +2853,7 @@ function transcriptChatGroupHtml(group) {
             style="color: ${cssColor(spk.color, '#0A84FF')}"
             class="seg-spk bg-transparent text-xs font-semibold focus:outline-none cursor-pointer">${options}</select>
           ${speakers[first.speaker] ? `<button data-click="startInlineSpeakerRename" data-click-args='[${ids[0]}]' class="seg-icon-btn"
-            title="${escapeHtml(t('spkRenameOption').replace('{name}', () => speakers[first.speaker].name))}" aria-label="${escapeHtml(t('spkRenameOption').replace('{name}', () => speakers[first.speaker].name))}">${SVG_ICONS.pencil}</button>` : ''}
+            title="${escapeHtml(t('spkRenameOption').replace('{name}', () => speakers[first.speaker].name))}" aria-label="${escapeHtml(t('spkRenameOption').replace('{name}', () => speakers[first.speaker].name))}">${SVG_ICONS.pencil}</button>` : ''}${txSpkAskHtml(first)}
         </div>
         <div class="ch-bubs">${group.segs.map(bubble).join('')}</div>
       </div>
