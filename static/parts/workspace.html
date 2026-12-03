@@ -707,6 +707,16 @@
                 <button data-click="setTxLayout" data-click-args='["chat"]' id="tx-layout-chat" role="radio" aria-checked="true" data-i18n="txLayoutChat" data-i18n-title="txLayoutChatTip" title="Реплики облачками: аватар и имя один раз на серию реплик">Чат</button>
                 <button data-click="setTxLayout" data-click-args='["text"]' id="tx-layout-text" role="radio" aria-checked="false" data-i18n="txLayoutText" data-i18n-title="txLayoutTextTip" title="Сплошной текст: реплики одного говорящего одним абзацем">Текст</button>
               </div>
+              <!-- Following the speech (txnav.js setAutoScroll): a switch that shows on or off; the item of «Оригинал ▾» says the same -->
+              <button data-click="toggleAutoScroll" id="autoscroll-btn" type="button" role="switch" aria-checked="true" hidden
+                data-i18n-title="tipAutoScroll" title="Прокручивать текст за звучащей речью. Прокрутка вручную приостанавливает следование на несколько секунд"
+                class="ui-btn ui-btn-subtle tx-follow">
+                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h10.5M3.75 12h7.5m-7.5 5.25h10.5"/><path stroke-linecap="round" stroke-linejoin="round" d="M18 8.25v9m0 0l-2.75-2.75M18 17.25l2.75-2.75"/>
+                </svg>
+                <span class="tx-tool-label" data-i18n="followSpeech">Следовать</span>
+                <span class="tx-follow-sw" aria-hidden="true"></span>
+              </button>
               <!-- Quick translation languages (the studio's): show the translation, or make it -->
               <div id="tx-quick-langs" class="flex items-center gap-1"></div>
               <!-- Language of the text: original, a translation, or both side by side (menu filled by renderTranslationControls) -->
@@ -732,16 +742,6 @@
               <button data-click="rpRestoreFillers" id="rp-restore-fillers" class="ui-btn ui-btn-subtle hidden"
                 data-i18n-title="tipFillersRestore" title="Вернуть исходный текст распознавания">
                 <span class="tx-tool-label" data-i18n="rdPlyrRestoreFillers">Вернуть исходный текст</span>
-              </button>
-
-              <button data-click="toggleAutoScroll" id="autoscroll-btn" hidden
-                data-i18n-title="tipAutoScroll"
-                title="Автоматически прокручивать текст за звучащей речью"
-                class="ui-btn ui-btn-active">
-                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12"/>
-                </svg>
-                <span class="tx-tool-label" data-i18n="followSpeech">Автопрокрутка</span>
               </button>
 
               <div class="relative w-40 shrink-0">
@@ -833,6 +833,16 @@
             <!-- Populated dynamically -->
           </div>
         </div>
+
+        <!-- The margins of the text column (txnav.js): «Содержание» on the left, «К звучащей фразе» on the right; layers
+             placed by measure, hidden when the margin is too narrow (the button then sits in the corner of the text) -->
+        <nav id="tx-toc" class="txn-toc" hidden data-i18n-aria="txTocTitle" aria-label="Содержание"></nav>
+        <button id="tx-fab" type="button" class="txn-fab" data-click="txNavBack" tabindex="-1" aria-hidden="true"
+          data-i18n-title="txFabTip" title="Вернуться к звучащей фразе и снова следовать за речью">
+          <span class="txn-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span data-i18n="txFab">К звучащей фразе</span>
+          <svg class="txn-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+        </button>
       </div>
 
       <!-- TAB 2: ANALYSIS — sections on the left (dots: made or not), the open one on the right (app.js: renderAnalysis) -->
