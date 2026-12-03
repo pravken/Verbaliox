@@ -79,7 +79,7 @@
          the left, the recording and what goes on in it on the right
          ===================================================================== -->
     <div id="studio-view" class="hidden flex-1 min-h-0 flex flex-col bg-apple-bg">
-    <div class="st-presets studio-settings">
+    <div class="st-presets studio-settings ui-full-only">
       <span class="st-label" data-i18n="rdSasPresets">Наборы записи</span>
       <div id="st-preset-chips" class="st-chips"></div>
         <div class="flex items-center gap-1.5 st-preset-tools">
@@ -104,7 +104,7 @@
          scrolled): each button shows its state, a click opens its panel beside the rail (studioRail* in static/js/studio.js;
          Esc, a click elsewhere or a second click closes it). The controls live in the panels, so the recording reads them
          with the panels closed -->
-    <div id="side-studio" class="studio-settings st-side">
+    <div id="side-studio" class="studio-settings st-side ui-full-only">
       <nav class="st-rail" data-i18n-aria="stRailAria" aria-label="Параметры записи">
         <button id="st-rail-source" type="button" class="st-rail-btn" data-click="studioRailToggle" data-click-args='["source"]' aria-haspopup="dialog" aria-expanded="false" aria-controls="st-fly-source">
           <span class="st-rail-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v2.5"/></svg><i class="st-rail-dot" aria-hidden="true"></i></span>
@@ -267,7 +267,7 @@
         <div class="st-utabs" role="tablist" data-i18n-title="tipStTabsKeys" title="Клавиши во время записи: M — отметка, N — заметка">
           <button data-click="studioTab" data-click-args='["text"]' id="st-tab-text" class="st-utab" role="tab" data-i18n="rdSasTabText">Текст</button>
           <button data-click="studioTab" data-click-args='["notes"]' id="st-tab-notes" class="st-utab" role="tab" data-i18n="rdSasTabNotes">Мои заметки</button>
-          <button data-click="studioTab" data-click-args='["ask"]' id="st-tab-ask" class="st-utab" role="tab" data-i18n="rdSasTabAsk">Вопросы</button>
+          <button data-click="studioTab" data-click-args='["ask"]' id="st-tab-ask" class="st-utab ui-full-only" role="tab" data-i18n="rdSasTabAsk">Вопросы</button>
         </div>
         <span class="st-keys"><kbd class="st-kbd">M</kbd><span data-i18n="rdSasKeyMark">отметка</span> <kbd class="st-kbd">N</kbd><span data-i18n="rdSasKeyNote">заметка</span></span>
         <!-- The captions: on/off, the language of the translation, the models and the rest under the gear.
@@ -278,19 +278,32 @@
             <input type="checkbox" id="live-captions-toggle" data-change="studioToggleCaptions" data-change-args='[{"$": "checked"}]' tabindex="-1" />
             <select id="live-translate-select" data-change="studioConfigure" tabindex="-1" data-i18n-title="tipLiveTranslate" title="Переводить субтитры на другой язык через локальную модель Ollama"></select>
           </div>
-          <button id="st-cap-pill" data-click="studioCaptionsPill" class="st-pill" role="switch" aria-checked="false" data-i18n-title="tipLiveCaptions"
+          <!-- «Основное» (ui_level basic): the captions' switch and the list of the translation in place of the chips, the
+               models and the gear (studioBasicSync in static/js/studio.js); the same hidden switch and list -->
+          <div class="st-basic-cap ui-basic-only">
+            <button id="live-cap-sw" type="button" data-click="studioCaptionsPill" class="st-pill" role="switch" aria-checked="false" data-i18n-title="tipLiveCaptions"
+              title="Показывать текст речи во время записи. Выбор сохраняется для следующих записей. После остановки запись, как обычно, расшифровывается полностью и точнее">
+              <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.5 10.2a2 2 0 1 0 0 3.6M17 10.2a2 2 0 1 0 0 3.6"/></svg>
+              <span class="st-pill-txt" data-i18n="stCapPill">Субтитры</span>
+              <span class="st-pill-sw" aria-hidden="true"></span>
+            </button>
+            <label class="st-basic-tr"><span data-i18n="tdTranslation">Перевод:</span>
+              <select id="live-tr-sel" class="td-sel st-basic-sel" data-change="studioBasicTranslate" data-change-args='[{"$": "value"}]'
+                data-i18n-title="tipLiveTranslate" title="Переводить субтитры на другой язык через локальную модель Ollama"></select></label>
+          </div>
+          <button id="st-cap-pill" data-click="studioCaptionsPill" class="st-pill ui-full-only" role="switch" aria-checked="false" data-i18n-title="tipLiveCaptions"
             title="Показывать текст речи во время записи. Выбор сохраняется для следующих записей. После остановки запись, как обычно, расшифровывается полностью и точнее">
             <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.5 10.2a2 2 0 1 0 0 3.6M17 10.2a2 2 0 1 0 0 3.6"/></svg>
             <span class="st-pill-txt" data-i18n="stCapPill">Субтитры</span>
             <span class="st-pill-sw" aria-hidden="true"></span>
           </button>
-          <button id="st-tr-pill" data-click="openStudioTranslateMenu" data-click-args='[{"$": "el"}]' class="st-pill" aria-haspopup="menu" aria-expanded="false" data-i18n-title="tipLiveTranslate"
+          <button id="st-tr-pill" data-click="openStudioTranslateMenu" data-click-args='[{"$": "el"}]' class="st-pill ui-full-only" aria-haspopup="menu" aria-expanded="false" data-i18n-title="tipLiveTranslate"
             title="Переводить субтитры на другой язык через локальную модель Ollama" data-i18n-aria="tipLiveTranslate" aria-label="Переводить субтитры на другой язык через локальную модель Ollama">
             <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.5 21 5.25-11.25L21 21m-9-3h7.5M3 5.621a48.474 48.474 0 0 1 6-.371m0 0c1.12 0 2.233.038 3.334.114M9 5.25V3m3.334 2.364C11.176 10.658 7.69 15.08 3 17.502m9.334-12.138c.896.061 1.785.147 2.666.257m-4.589 8.495a18.023 18.023 0 0 1-3.827-5.802"/></svg>
             <span id="st-tr-pill-label" class="st-pill-txt st-pill-lang"></span>
             <svg class="st-pill-chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg>
           </button>
-          <div class="st-pop-wrap">
+          <div class="st-pop-wrap ui-full-only">
             <button id="st-models-pill" data-click="toggleStudioModelsPop" class="st-pill" aria-haspopup="dialog" aria-expanded="false" data-i18n-title="tipStModelsPill"
               title="Модели субтитров и память, которую они займут" data-i18n-aria="tipStModelsPill" aria-label="Модели субтитров и память, которую они займут">
               <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.25 6.75h19.5v10.5H2.25V6.75zM4.5 17.25v2.25M9 13.875a1.875 1.875 0 100-3.75 1.875 1.875 0 000 3.75zM14.25 9.75h4.5m-4.5 2.25h4.5m-4.5 2.25h4.5"/></svg>
@@ -343,7 +356,7 @@
           </div>
           <!-- The rest of the captions' choices, under the gear: how the text comes, the language of the speech,
                the quick languages, how the translation is shown, the size of the text -->
-          <div class="st-pop-wrap">
+          <div class="st-pop-wrap ui-full-only">
             <button id="st-cap-more-btn" data-click="toggleStudioCapMore" class="st-pill st-pill-sq" aria-haspopup="dialog" aria-expanded="false"
               data-i18n-title="tipStCapMore" title="Ещё настройки субтитров" data-i18n-aria="tipStCapMore" aria-label="Ещё настройки субтитров">
               <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z"/><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>

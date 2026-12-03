@@ -5643,6 +5643,43 @@ await step('the interface «Основное»: «Сегодня»', async () =>
   expect(await page.isVisible('#td-spans'), '«Календарь» is not back in «Всё»');
 });
 
+// «Основное», the recording's screen: the captions' switch and the list of the translation in place of the chips, the
+// models and the gear; the presets, the side rail and «Вопросы» are hidden; the row keeps its height between the levels
+await step('the interface «Основное»: the recording screen', async () => {
+  await page.evaluate(() => { applyUiLevel('full'); openLiveStudio(); });
+  await until(() => !document.getElementById('studio-view').classList.contains('hidden'), 'the studio did not open');
+  const saved = await page.evaluate(() => ({ cap: state.system.settings.live_captions_auto, tr: state.system.settings.live_translate_to }));
+  const rowH = () => page.evaluate(() => Math.round(document.querySelector('#studio-view .st-tabrow').getBoundingClientRect().height));
+  // the side rail is not in «Основное», so the tabs are measured from the start of their row
+  const tabX = () => page.evaluate(() => Math.round(document.getElementById('st-tab-text').getBoundingClientRect().left
+    - document.querySelector('#studio-view .st-tabrow').getBoundingClientRect().left));
+  const fullH = await rowH(), fullX = await tabX();
+  await page.evaluate(() => applyUiLevel('basic'));
+  try {
+    for (const sel of ['#st-cap-pill', '#st-tr-pill', '#st-models-pill', '#st-cap-more-btn', '#st-tab-ask', '#side-studio', '#studio-view .st-presets'])
+      expect(!(await page.isVisible(sel)), `«Основное» shows ${sel} on the recording screen`);
+    expect(await page.isVisible('#live-cap-sw') && await page.isVisible('#live-tr-sel'), 'the switch or the list is not shown');
+    expect(await rowH() === fullH, `the row of the tabs changed its height: ${fullH} -> ${await rowH()}`);
+    expect(await tabX() === fullX, `«Текст» moved: ${fullX} -> ${await tabX()}`);
+    await until(() => document.querySelectorAll('#live-tr-sel option').length > 2, 'the list of the translation is empty');
+    const before = await page.getAttribute('#live-cap-sw', 'aria-checked');
+    const after = before === 'true' ? 'false' : 'true';
+    await page.click('#live-cap-sw');
+    await until(a => document.getElementById('live-cap-sw').getAttribute('aria-checked') === a
+      && String(document.getElementById('live-captions-toggle').checked) === a, 'the switch did not turn the captions', 3000, after);
+    await until(async a => (await fetch('/api/system').then(r => r.json())).settings.live_captions_auto === a, 'the captions were not saved', 4000, after);
+    await page.selectOption('#live-tr-sel', 'de');
+    await until(() => document.getElementById('live-translate-select').value === 'de', 'the studio did not take the language');
+    await until(async () => (await fetch('/api/system').then(r => r.json())).settings.live_translate_to === 'de', 'the language was not saved', 4000);
+  } finally {
+    await page.evaluate(s => { saveUiSetting('live_captions_auto', s.cap || 'false'); saveUiSetting('live_translate_to', s.tr || '');
+      studioPrefsFromSettings(); }, saved);
+    await page.evaluate(() => applyUiLevel('full'));
+  }
+  expect(await page.isVisible('#st-cap-pill') && !(await page.isVisible('#live-cap-sw')), '«Всё» did not get the chips back');
+  await page.evaluate(() => switchAppView('home'));
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));

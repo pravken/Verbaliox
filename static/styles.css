@@ -5714,6 +5714,10 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); transition: left var(--dur) ease; }
 .st-pill[aria-checked="true"] .st-pill-sw { background: var(--accent); }
 .st-pill[aria-checked="true"] .st-pill-sw::after { left: 12px; }
+/* «Основное»: the captions' switch and the list of the translation in the studio's row (static/parts/workspace.html) */
+.st-basic-cap { display: flex; align-items: center; gap: 10px; }
+.st-basic-tr { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-label); color: var(--hc-dim, #8A8A90); white-space: nowrap; }
+.st-basic-sel { height: 30px; }
 .st-pop-wrap { position: relative; display: flex; flex: none; }
 .st-pop-h { font-size: var(--fs-ui); line-height: 1.35; font-weight: 600; color: #F5F5F7; }
 .st-pop-group { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; }
