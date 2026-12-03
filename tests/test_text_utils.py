@@ -4,6 +4,7 @@ import unittest
 from app.text_utils import (
     clean_filler_words_in_segments,
     is_live_noise,
+    live_noise_reason,
     is_low_quality_segment,
     is_repetition_loop,
     is_silence_phrase,
@@ -146,6 +147,12 @@ class LiveNoiseTest(unittest.TestCase):
     def test_a_syllable_sung_over_a_melody(self):
         self.assertTrue(is_repetition_loop("Ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-"))
         self.assertTrue(is_live_noise("Ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-"))
+
+    def test_each_dropped_line_has_its_reason_for_the_log(self):
+        self.assertEqual(live_noise_reason("Ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-"), "loop")
+        self.assertEqual(live_noise_reason("Thank you.", 0.5, -0.8, 1.0), "silence phrase")
+        self.assertEqual(live_noise_reason("Обсудим бюджет.", 0.7, -1.3, 1.2), "low confidence")
+        self.assertEqual(live_noise_reason("Обсудим бюджет.", 0.1, -0.3, 1.2), "")
 
     def test_words_said_again_in_real_speech_stay(self):
         self.assertFalse(is_repetition_loop("Да, да, да, я понял"))

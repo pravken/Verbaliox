@@ -170,6 +170,8 @@ class _CaptionWorker:
                         self.bad_windows = 0
                         raise RuntimeError(res.get("error") or "ошибка распознавания")
                     self.bad_windows = 0
+                    for text, why, *figures in res.get("dropped") or []:
+                        _log_dropped(text, why, figures)
                     segs = [_Seg(float(a), float(b), str(t)) for a, b, t in res["segments"]]
                     return segs, res.get("language"), float(res.get("prob") or 0.0)
                 except (OSError, ValueError, RuntimeError) as e:
@@ -207,6 +209,31 @@ class _CaptionWorker:
 
 _worker: Optional[_CaptionWorker] = None
 _worker_lock = threading.Lock()
+
+
+_logged_drops: list = []  # the last lines logged: the window hears the same audio again for several steps
+
+
+def _log_dropped(text: str, why: str, figures=()) -> None:
+    """A caption not shown, in the log with its reason (text_utils.live_noise_reason) and, from Whisper, its
+    no_speech_prob / avg_logprob / compression_ratio: a line missing from the captions is told from one not heard."""
+    t = " ".join(str(text).split())
+    if t in _logged_drops:
+        return
+    _logged_drops[:] = (_logged_drops + [t])[-20:]
+    more = f" {'/'.join(str(x) for x in figures)}" if figures else ""
+    print(f"[live] not shown ({why}{more}): {t[:80]}{'…' if len(t) > 80 else ''}", flush=True)
+
+
+def _noise(text: str, log: bool = True) -> bool:
+    """The text checks of live_noise_reason for the engines without the model's probabilities (and the window).
+    Drafts (log=False) are heard again each step: only a final line goes to the log."""
+    from app.text_utils import live_noise_reason
+
+    why = live_noise_reason(text)
+    if why and log:
+        _log_dropped(text, why)
+    return bool(why)
 
 
 def _caption_worker() -> _CaptionWorker:
@@ -437,9 +464,7 @@ class LiveSession:
         from app import vocab
 
         rules = vocab.current()
-        from app.text_utils import is_live_noise
-
-        segs = [_Seg(a, b, vocab.fix_text(t, rules)) for x in segs if not is_live_noise(x.text)
+        segs = [_Seg(a, b, vocab.fix_text(t, rules)) for x in segs if not _noise(x.text)
                 for a, b, t in split_sentences_text(x.start, x.end, x.text.strip())]
         if self.speech_lang:
             self.lang = self.speech_lang
@@ -541,9 +566,7 @@ class LiveSession:
         parts = f.pace.run(self.received, lambda: asr_onnx.recognize_phrase(self.onnx_model, phrase))
         f.drafted_to = end
         text = vocab.fix_text(" ".join(t for _, _, t in parts), vocab.current()).strip()
-        from app.text_utils import is_live_noise
-
-        if not text or is_live_noise(text):
+        if not text or _noise(text, log=False):
             return  # nothing heard (or noise heard as words): the window's draft stays
         self.partial = " ".join(keep + [text])
         tr = self.translator  # once: configure() in another request may set it to None meanwhile
@@ -555,7 +578,6 @@ class LiveSession:
         ended (a pause of 0.5 s, or 20 s of speech without one) is recognized once and its sentences are final;
         the phrase still being spoken is the draft, recognized again every 0.3 s or more (live_phrases.DraftPace)."""
         from app import asr_onnx, live_phrases as lp, vocab
-        from app.text_utils import is_live_noise
 
         onnx_id = self.onnx_model
         if not asr_onnx.is_loaded(onnx_id):
@@ -596,7 +618,7 @@ class LiveSession:
                 text = vocab.fix_text(t, rules).strip()
                 if ph.seam and k == 0:  # the seam of a forced cut: the word cut in half is not heard twice
                     text = lp.drop_seam_repeat(ph.seam, text)
-                if text and not is_live_noise(text):
+                if text and not _noise(text):
                     parts.append((s, e, text))
             if ph.after_cut and parts and lp.tail_fragment(b - a, " ".join(t for _, _, t in parts)):
                 parts = []  # only the tail of the cut word: no line of one letter
@@ -620,7 +642,7 @@ class LiveSession:
             ph.drafted_to = c.pos
             parts = ph.pace.run(self.received, lambda: asr_onnx.recognize_phrase(onnx_id, phrase))
             draft = vocab.fix_text(" ".join(t for _, _, t in parts), rules).strip()
-            draft = "" if is_live_noise(draft) else draft
+            draft = "" if _noise(draft, log=False) else draft
             self.partial = lp.drop_seam_repeat(ph.seam, draft) if ph.seam and c.continued else draft
         with self._audio_lock:
             self._cut(max(0, ph.keep_from() - self.base))

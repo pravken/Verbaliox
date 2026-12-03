@@ -103,17 +103,27 @@ def is_repetition_loop(text: str) -> bool:
     return top / len(words) >= 0.6
 
 
-def is_live_noise(text: str, no_speech_prob: Optional[float] = None, avg_logprob: Optional[float] = None,
-                  compression_ratio: Optional[float] = None) -> bool:
-    """A live caption not to show: the checks of a recording's transcription (is_hallucination,
+def live_noise_reason(text: str, no_speech_prob: Optional[float] = None, avg_logprob: Optional[float] = None,
+                      compression_ratio: Optional[float] = None) -> str:
+    """Why a live caption is not shown ('' — it is): the checks of a recording's transcription (is_hallucination,
     is_low_quality_segment), a repetition loop, and Whisper's lines of silence when it doubted there was speech.
     Live captions have no retry at a higher temperature and no noise filter before them: music and noise from the
-    computer reach the model as they are (found by the user: «Ла-ла-ла…», «안녕», «you», «Thank you.» over a melody)."""
-    if is_hallucination(text) or is_repetition_loop(text):
-        return True
+    computer reach the model as they are (found by the user: «Ла-ла-ла…», «안녕», «you», «Thank you.» over a melody).
+    The reason goes to the log (app/live.py), so a line missing from the captions can be told from one never heard."""
+    if is_hallucination(text):
+        return "credits"
+    if is_repetition_loop(text):
+        return "loop"
     if is_low_quality_segment(no_speech_prob, avg_logprob, compression_ratio):
-        return True
-    return is_silence_phrase(text) and (no_speech_prob is None or no_speech_prob > 0.3)
+        return "low confidence"
+    if is_silence_phrase(text) and (no_speech_prob is None or no_speech_prob > 0.3):
+        return "silence phrase"
+    return ""
+
+
+def is_live_noise(text: str, no_speech_prob: Optional[float] = None, avg_logprob: Optional[float] = None,
+                  compression_ratio: Optional[float] = None) -> bool:
+    return bool(live_noise_reason(text, no_speech_prob, avg_logprob, compression_ratio))
 
 
 def _clean_words(words: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], int]:

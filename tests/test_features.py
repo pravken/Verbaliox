@@ -564,6 +564,8 @@ class LiveCaptionFailureTest(unittest.TestCase):
     def test_music_heard_as_words_is_not_a_caption(self):
         """Over a melody the caption model wrote «Ла-ла-ла…» and «Thank you.» (found by the user): only the speech is
         a line (the Whisper worker drops what it doubted by its probabilities; the window drops loops and known lines)."""
+        import contextlib
+        import io
         from unittest import mock
 
         from app import live
@@ -580,11 +582,15 @@ class LiveCaptionFailureTest(unittest.TestCase):
 
         s = live.LiveSession("ru", None)
         s.onnx_model = None
-        with mock.patch.object(live, "_caption_worker", lambda: Heard()):
+        out = io.StringIO()
+        with mock.patch.object(live, "_caption_worker", lambda: Heard()), contextlib.redirect_stdout(out):
             s.add_pcm16((np.zeros(9 * live.SR, dtype="<i2")).tobytes())
             s.step()
         texts = [x["text"] for x in s.lines]
         self.assertEqual(texts, ["Что-что-что слышно?", "Обсудим бюджет."])
+        # what is not shown is in the log with its reason: a missing line is told from one not heard
+        self.assertIn("[live] not shown (loop)", out.getvalue())
+        self.assertIn("[live] not shown (credits)", out.getvalue())
 
     def test_worker_start_backs_off(self):
         from unittest import mock
