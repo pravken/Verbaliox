@@ -1461,7 +1461,9 @@ await step('today open a day', async () => {
   for (let attempt = 0; attempt < 3 && !(await page.isVisible('#td-day')); attempt++) {
     let box = null;
     for (let i = 0; i < 30 && !box; i++) { box = await col.boundingBox().catch(() => null); if (!box) await sleep(100); }
+    console.log('DBG', attempt, JSON.stringify(box), await page.evaluate(() => [document.querySelectorAll('#td-cal .cal-col').length, document.getElementById('td-cal').className, !!document.getElementById('td-day').offsetParent, document.querySelector('.td-scroll, main')?.scrollTop, String(TD.cal && TD.cal.anchor), innerHeight]));
     expect(!!box, 'the column of the day is gone');
+    console.log('DBG hit', await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); const out = []; for (let x = e; x && out.length < 6; x = x.parentElement) out.push(x.tagName + '#' + x.id + '.' + String(x.className).slice(0, 40)); return out.join(' < ') + ' / ' + (e ? getComputedStyle(e).position : ''); }, [box.x + box.width / 2, box.y + box.height - 12]));
     await page.mouse.click(box.x + box.width / 2, box.y + box.height - 12);
     await sleep(900);
   }
@@ -4543,49 +4545,56 @@ await step('export menu', async () => {
   await page.setViewportSize({ width: 1300, height: 860 });
 });
 
-// Work modes (asked by the user): «Режим» and its switch in the head of «Сегодня» (an icon each, the name on the one in
-// force), arrows move along it, the strip under the head says what the mode does; the gear opens «Режимы работы», where a
-// change (the transcription, the note and one of its parts, the screen) is saved at once and the strip and the settings
-// follow. The switch stands on the head's row in one height with «День · Неделя · Месяц» (measured, not by eye)
+// Work modes (asked by the user): a card for each mode in the strip of «Сегодня» (the icon, the name, a line of what it
+// does), the one in force marked; arrows move along them, the strip under them says what the mode does; the tile
+// «Настроить…» opens «Режимы работы», where a change (the transcription, the note and one of its parts, the screen) is
+// saved at once and the strip and the settings follow. Every card the same width and height in one row, whichever is on
+// (measured, not by eye)
 await step('work modes: switch, editor, strip', async () => {
   const strip = () => page.evaluate(() => document.getElementById('td-mode').textContent);
   await page.evaluate(() => { document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(m => m.classList.add('hidden')); dbSave({ span: 'day' }); switchAppView('home'); });
   await until(() => document.querySelectorAll('#td-modes [role="radio"]').length >= 4 && !document.getElementById('td-mode').classList.contains('hidden'),
-    'the mode switch or its strip is not drawn');
+    'the mode cards or their strip are not drawn');
+  const cards = () => page.evaluate(() => [...document.querySelectorAll('#td-modes [role="radio"], #td-modes-gear')].map(c => {
+    const r = c.getBoundingClientRect();
+    return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(',');
+  }));
   const box = await page.evaluate(() => {
-    const r = el => el.getBoundingClientRect();
-    const seg = r(document.getElementById('td-modes')), spans = r(document.getElementById('td-spans')), gear = r(document.getElementById('td-modes-gear'));
-    const btns = [...document.querySelectorAll('#td-modes [role="radio"]')].map(r);
-    const shown = [...document.querySelectorAll('#td-modes .wm-lbl')].filter(x => getComputedStyle(x).display !== 'none').length;
-    return { seg: Math.round(seg.height), spans: Math.round(spans.height), mid: Math.round(seg.top + seg.height / 2), gearMid: Math.round(gear.top + gear.height / 2),
-      tops: [...new Set(btns.map(b => Math.round(b.top)))], heights: [...new Set(btns.map(b => Math.round(b.height)))], shown,
-      titled: [...document.querySelectorAll('#td-modes [role="radio"]')].every(b => b.title),
-      width: Math.round(seg.width),
+    const all = [...document.querySelectorAll('#td-modes [role="radio"], #td-modes-gear')].map(c => c.getBoundingClientRect());
+    const radios = [...document.querySelectorAll('#td-modes [role="radio"]')];
+    const on = radios.filter(b => b.getAttribute('aria-checked') === 'true');
+    return { widths: [...new Set(all.map(b => Math.round(b.width)))], heights: [...new Set(all.map(b => Math.round(b.height)))],
+      tops: [...new Set(all.map(b => Math.round(b.top)))], n: all.length,
+      named: radios.every(b => b.querySelector('.wm-card-n').textContent.trim() && b.querySelector('.wm-card-d').textContent.trim()
+        && b.title.startsWith(b.querySelector('.wm-card-n').textContent)),
+      on: on.length, marked: on.length === 1 && on[0].classList.contains('on') && !!on[0].querySelector('.wm-card-mark svg')
+        && radios.filter(b => b.querySelector('.wm-card-mark svg')).length === 1,
       inStrip: document.getElementById('td-mode').contains(document.getElementById('td-modes')),
       headRows: new Set([...document.querySelector('.td-head').children].filter(c => c.offsetParent)
         .map(c => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2))).size };
   });
-  // the switch in the strip it rules (not in the head with the calendar between them), the head in one row
-  expect(box.inStrip && box.headRows === 1, `the switch is not with its strip or the head wraps: ${JSON.stringify(box)}`);
-  // every mode named (asked by the user), the width the same whichever is on (checked after a click below)
-  expect(box.seg === box.spans && box.tops.length === 1 && box.heights.length === 1 && Math.abs(box.mid - box.gearMid) <= 1
-    && box.shown >= 4 && box.titled,
-    `the mode switch is not aligned: ${JSON.stringify(box)}`);
+  expect(box.inStrip && box.headRows === 1, `the cards are not in their strip or the head wraps: ${JSON.stringify(box)}`);
+  // four modes and «Настроить…» in one row at 1300 px, all of one size; every mode named and described; one marked
+  expect(box.widths.length === 1 && box.heights.length === 1 && box.tops.length === 1 && box.n >= 5 && box.named && box.marked,
+    `the mode cards are not aligned or not marked: ${JSON.stringify(box)}`);
+  const before = await cards();
   const first = await page.evaluate(() => document.querySelector('#td-modes [aria-checked="true"]').dataset.mode);
   // a click turns a mode on: its settings written, the strip says what it does
   await page.click('#td-modes [data-mode="sum"]');
   await until(() => document.querySelector('#td-modes [data-mode="sum"]').getAttribute('aria-checked') === 'true'
+    && document.querySelector('#td-modes [data-mode="sum"]').classList.contains('on')
     && state.system.settings.meet_auto_all === 'true' && state.system.settings.call_auto_record === 'true', '«Запись и итоги» did not turn on');
   expect((await strip()).includes(await page.evaluate(() => t('wmRec_calendar_calls'))), `the strip: ${await strip()}`);
-  const width2 = await page.evaluate(() => Math.round(document.getElementById('td-modes').getBoundingClientRect().width));
-  expect(width2 === box.width, `the switch changed its width with the mode: ${box.width} → ${width2}`);
-  // the arrows move along the switch
+  const after = await cards();
+  expect(JSON.stringify(after) === JSON.stringify(before), `a card moved or changed its size with the mode: ${before} → ${after}`);
+  // the arrows move along the cards
   await page.focus('#td-modes [data-mode="sum"]');
   await page.keyboard.press('ArrowLeft');
   await until(() => document.querySelector('#td-modes [data-mode="rec"]').getAttribute('aria-checked') === 'true'
     && document.activeElement === document.querySelector('#td-modes [data-mode="rec"]') && state.system.settings.call_auto_record === 'false',
     'ArrowLeft did not move to «Только запись»');
-  // the gear opens the editor on the mode in force
+  expect(JSON.stringify(await cards()) === JSON.stringify(before), 'a card moved or changed its size after the arrow');
+  // «Настроить…» opens the editor on the mode in force
   await page.click('#td-modes-gear');
   await until(() => !document.getElementById('modal-modes').classList.contains('hidden') && document.getElementById('wm-name').value === t('wmName_rec'),
     'the editor did not open on «Только запись»');
@@ -4675,7 +4684,7 @@ await step('work modes: drawn again in the language of the interface', async () 
     const was = state.uiLang;
     setUILanguage(was === 'en' ? 'ru' : 'en');
     const strip = document.getElementById('td-mode').textContent, sw = document.querySelector('#td-modes [data-mode="off"]').title;
-    const ok = strip.includes(t('wmGrpWhen')) && strip.includes(t('wmGrpAfter')) && sw === t('wmName_off');
+    const ok = strip.includes(t('wmGrpWhen')) && strip.includes(t('wmGrpAfter')) && sw.startsWith(t('wmName_off')) && sw.includes(t('wmDo_none'));
     setUILanguage(was);
     return { ok, strip: strip.slice(0, 80), sw };
   });

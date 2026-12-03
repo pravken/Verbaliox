@@ -5873,29 +5873,46 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 
 /* --- The work modes (static/js/modes.js): «Режим» and its switch in the head of «Сегодня», the strip of what the mode
    does under it, the chip of a meeting with a mode of its own, the window «Режимы работы» --- */
-.wm-head { display: flex; align-items: center; gap: 10px; }
+/* the cards of the modes (asked by the user: the segmented switch read as ordinary tabs): one grid across the strip,
+   equal columns, as many as fit (a narrow window: two); more modes wrap to the next row, every mode in sight (a row
+   scrolled sideways hid the modes past its edge). The radiogroup lays its cards out in the grid itself (display:
+   contents), the tile «Настроить…» last. Every card the same size whichever is on: one border width, the check and the
+   tag of a rule in the top row every card has, the line of what the mode does two lines high on every card */
 .wm-head.hidden { display: none; }
-.wm-switch { display: inline-flex; align-items: center; gap: 2px; height: var(--ctl-h); box-sizing: border-box; padding: 0 3px 0 0;
-  border-radius: var(--ctl-r); background: rgba(255, 255, 255, 0.06); }
-.wm-switch .wm-seg { background: none; }
-/* the icon and the name of every mode (asked by the user: an icon alone did not say what the mode is); all named, so
-   the switch keeps its width whichever is on (the name on the one in force alone made it jump) */
-.wm-btn { padding: 0 10px; gap: 6px; }
-.wm-btn svg { width: 16px; height: 16px; flex: none; }
-.wm-btn .wm-lbl { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wm-btn:focus-visible, .wm-gear:focus-visible, .hm-mt-mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.wm-btn.wm-i-off.tk-on svg { color: var(--hc-dim, #8E8E93); }
-.wm-btn.wm-i-rec.tk-on svg { color: #FF453A; }
-.wm-gear { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; color: var(--hc-dim, #AEAEB2);
-  border-left: 1px solid var(--line); border-top-left-radius: 0; border-bottom-left-radius: 0; }
-.wm-gear:hover { color: #F5F5F7; background: rgba(255, 255, 255, 0.08); }
-.wm-gear svg { width: 15px; height: 15px; }
+.wm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.wm-cards-in { display: contents; }
+.wm-card { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; box-sizing: border-box;
+  padding: 10px 12px 11px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03);
+  text-align: left; color: #E5E5EA; cursor: pointer; transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s; }
+.wm-card:hover { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.16); }
+.wm-card.on { border-color: var(--accent); background: rgb(var(--accent-rgb) / 0.13); box-shadow: inset 0 0 0 1px var(--accent); }
+.wm-card:focus-visible, .hm-mt-mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wm-card-top { display: flex; align-items: center; gap: 5px; height: 30px; margin-bottom: 6px; min-width: 0; position: relative; }
+.wm-card-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 30px; height: 30px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07); color: #C7C7CC; }
+.wm-card-ic svg { width: 16px; height: 16px; }
+.wm-card.on .wm-card-ic { background: rgb(var(--accent-rgb) / 0.3); color: #F5F5F7; }
+.wm-card-tag { margin-left: auto; min-width: 0; padding: 1px 6px; border-radius: 999px; font-size: var(--fs-label); line-height: 16px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgb(var(--accent-rgb) / 0.22); color: var(--accent-text); }
+/* the check on the corner of the icon (the top row's right end is the tag's, «по расписанию» whole at 1100 px) */
+.wm-card-mark { position: absolute; left: 19px; top: 17px; display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; border-radius: 50%; color: #fff; }
+.wm-card.on .wm-card-mark { background: var(--accent); box-shadow: 0 0 0 2px var(--panel); }
+.wm-card-mark svg { width: 10px; height: 10px; }
+.wm-card-n { font-size: var(--fs-ui); font-weight: 600; line-height: 18px; color: #F5F5F7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wm-card-d { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; height: 32px;
+  font-size: var(--fs-caption); line-height: 16px; color: var(--hc-dim, #8E8E93); }
+.wm-card.on .wm-card-d { color: #D1D1D6; }
+/* «Настроить…»: a quiet tile, the dashed edge of a place to change things rather than a mode */
+.wm-card-setup { border-style: dashed; background: none; }
+.wm-card-setup .wm-card-ic { background: none; color: var(--hc-dim, #8E8E93); }
+.wm-card-setup .wm-card-n { font-weight: 500; color: var(--hc-dim, #AEAEB2); }
+.wm-card-setup:hover .wm-card-n, .wm-card-setup:hover .wm-card-ic { color: #F5F5F7; }
+@media (prefers-reduced-motion: reduce) { .wm-card { transition: none; } }
 
 .wm-plan { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.035);
   border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.07)); }
 .wm-plan.hidden { display: none; }
-.wm-plan-top { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
-.wm-plan-top .wm-head { margin-left: auto; }
 .wm-plan-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
 .wm-plan-h b { font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; }
 .wm-why { font-size: var(--fs-caption); color: var(--accent-text); }
