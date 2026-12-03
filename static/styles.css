@@ -2887,6 +2887,8 @@ button.cal-item:hover { background: rgba(255, 255, 255, 0.12); }
 .lt-sa svg { width: 16px; height: 16px; flex: none; opacity: 0.85; }
 .lt-sa:hover { background: rgba(255, 255, 255, 0.09); color: #FFFFFF; }
 .lt-sa-more { width: 28px; padding: 0; justify-content: center; font-size: 16px; letter-spacing: 1px; }
+/* «Выбрать все (N)» beside the count: the rest of the recordings shown, in the accent (a choice, not an action on them) */
+.lt-sa-all { margin-left: 4px; color: var(--accent-text); }
 /* «Удалить» stands out (asked by the user): a red fill of its own, the rest stay quiet */
 .lt-sa-danger { margin-left: 2px; padding: 0 12px; background: rgba(255, 69, 58, 0.18); box-shadow: inset 0 0 0 1px rgba(255, 69, 58, 0.45); color: #FF9F97; font-weight: 600; }
 .lt-sa-danger svg { opacity: 1; }
@@ -2973,6 +2975,9 @@ button.cal-item:hover { background: rgba(255, 255, 255, 0.12); }
 .lt-cbx { position: relative; width: 15px; height: 15px; box-sizing: border-box; border: 1.5px solid rgba(255, 255, 255, 0.3); border-radius: 4px; display: inline-block; }
 .lt-cbx:hover { border-color: rgba(255, 255, 255, 0.6); }
 .lt-cbx.on { border-color: var(--accent); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.3l2.9 2.9 6-6.4' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat; }
+/* the box over the rows' boxes in the bar of the column names: «Выбрать все», a dash while some are selected */
+.lt-cbx-all { padding: 0; margin: 0; vertical-align: middle; background: none; cursor: pointer; }
+.lt-cbx.mixed { border-color: var(--accent); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E") center / 12px no-repeat; }
 .lt-name { display: flex; flex-direction: column; justify-content: center; min-width: 0; font-weight: 500; color: #F5F5F7; }
 .lt-name mark, .lt-snip mark { background: rgba(255, 214, 10, 0.25); color: #FFD60A; border-radius: 3px; padding: 0 2px; }
 .lt-snip { display: flex; gap: 8px; min-width: 0; max-width: 100%; padding: 2px 0; border: 0; background: none; font-size: var(--fs-caption); font-weight: 400; color: var(--hc-dim, #AEAEB2); text-align: left; cursor: pointer; }

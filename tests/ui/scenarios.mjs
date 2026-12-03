@@ -2872,8 +2872,9 @@ await step('a large library is drawn in parts', async () => {
 });
 
 // «Записи» as a file manager's list (asked by the user): a group's row folds its rows and keeps its count, the folded
-// groups are kept per grouping and their rows are out of the order of Shift and the arrows
-await step('records: group rows', async () => {
+// groups are kept per grouping and their rows are out of the order of Shift and the arrows; the box over the rows'
+// boxes selects all shown, shows a dash for some and clears all; the bar offers «Выбрать все (N)»
+await step('records: group rows and select all', async () => {
   await page.evaluate(() => { switchAppView('libtable'); state.multi.clear(); LT.chip = 'all'; ltSave({ sort: 'date', dir: 'desc', group: 'day', view: 'table', collapsed: {}, feature: '', folderFilter: '' }); renderLibTable(); });
   await until(() => document.querySelectorAll('#lt-body .lt-grp').length >= 2, 'no group rows');
   const look = () => page.evaluate(() => {
@@ -2898,6 +2899,26 @@ await step('records: group rows', async () => {
   await until(() => document.querySelector('#lt-body .lt-grp')?.getAttribute('aria-expanded') === 'true', 'the group did not open');
   const c = await look();
   expect(c.n === a.n && c.drawn === a.mine.length && !c.kept, `the group opened again: ${JSON.stringify(c)}`);
+
+  // «Выбрать все»: the box in the bar of the column names stands over the rows' boxes
+  const allBox = () => page.$eval('#lt-body [data-cbx-all]', el => el.getAttribute('aria-checked'));
+  const xs = await page.evaluate(() => [document.querySelector('#lt-body [data-cbx-all]'), document.querySelector('#lt-body .lt-row .lt-cbx')]
+    .map(el => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }));
+  expect(Math.abs(xs[0][0] - xs[1][0]) <= 1 && xs[0][1] === xs[1][1], `the box over the boxes: ${JSON.stringify(xs)}`);
+  expect(await allBox() === 'false', 'the box is ticked with nothing selected');
+  await page.click('#lt-body [data-cbx-all]');
+  await until(() => state.multi.size === LT.ids.length && document.querySelector('#lt-body [data-cbx-all]').getAttribute('aria-checked') === 'true', '«Выбрать все» did not select every recording');
+  expect(await page.locator('#lt-bar .lt-sa-all').count() === 0, '«Выбрать все» is offered with all selected');
+  await page.click('#lt-body .lt-row .lt-cbx');
+  await until(() => document.querySelector('#lt-body [data-cbx-all]').getAttribute('aria-checked') === 'mixed', 'the box is not mixed with some selected');
+  expect(await page.$eval('#lt-body [data-cbx-all]', el => el.classList.contains('mixed')), 'the mixed box has no dash');
+  const offer = await page.evaluate(() => [document.querySelector('#lt-bar .lt-sa-all')?.textContent, t('ltSelectAllN').replace('{n}', LT.ids.length)]);
+  expect(offer[0] === offer[1], `the bar's «Выбрать все»: ${JSON.stringify(offer)}`);
+  await page.click('#lt-bar .lt-sa-all');
+  await until(() => state.multi.size === LT.ids.length && document.querySelector('#lt-body [data-cbx-all]').getAttribute('aria-checked') === 'true', 'the bar\'s «Выбрать все» did not select all');
+  await page.click('#lt-body [data-cbx-all]');
+  await until(() => !state.multi.size && document.querySelector('#lt-body [data-cbx-all]').getAttribute('aria-checked') === 'false'
+    && !document.getElementById('lt-bar').classList.contains('lt-selbar'), 'the box did not clear the selection');
 });
 
 // «Записи»: the dates are full dates under a day's row too; the durations of the list share one form (H:MM:SS for all

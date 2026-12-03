@@ -34,7 +34,7 @@ const LT_KEY = 'verbaliox_library_table';
 // The box and the kind of file before the name, in every view
 const LT_LEAD = '22px 18px';
 
-// ids: every recording shown (the search and the filters applied: the selection, Ctrl+A); vis: those of
+// ids: every recording shown (the search and the filters applied: the selection, Ctrl+A, «Выбрать все»); vis: those of
 // them in the groups not folded, in their order (Shift, the arrows)
 const LT = { prefs: null, cur: null, anchor: null, q: '', ids: [], vis: [], longDur: false, taskCounts: null, hits: null, hitsQ: '', chip: 'all', colsOpen: false,
   pressed: false, later: false,  // a press in the table (a click, a column dragged): the progress waits for its end
@@ -425,6 +425,32 @@ function ltGroupHead(x) {
     + `<span class="lt-grp-n">${x.n}</span><span class="lt-grp-line" aria-hidden="true"></span></span></button>`;
 }
 
+// The box over the boxes of the rows: none, all («Снять выбор» on a click) or some of the recordings shown selected;
+// out of the order of Tab (Ctrl+A in the table selects all from the keyboard)
+function ltAllState() {
+  const n = state.multi.size;
+  return !n || !LT.ids.length ? 'none' : n >= LT.ids.length ? 'all' : 'some';
+}
+
+function ltAllBox() {
+  const s = ltAllState();
+  const tip = escapeHtml(t(s === 'all' ? 'ltClearSel' : 'ltSelectAll'));
+  return `<button type="button" tabindex="-1" class="lt-cbx lt-cbx-all${s === 'all' ? ' on' : s === 'some' ? ' mixed' : ''}" data-cbx-all role="checkbox"`
+    + ` aria-checked="${s === 'all' ? 'true' : s === 'some' ? 'mixed' : 'false'}" title="${tip}" aria-label="${tip}"></button>`;
+}
+
+function ltPaintAll() {
+  const old = document.querySelector('#lt-body [data-cbx-all]');
+  if (old) old.outerHTML = ltAllBox();
+}
+
+// Every recording shown selected (the search and the filters applied), or none when all of them are
+function ltSelectAll() {
+  if (ltAllState() === 'all') { clearLibSelection(); return; }
+  state.multi = new Set(LT.ids);
+  ltPaintPick();
+}
+
 // --- Drawing ---
 function ltWidth(col) {
   const w = Number(ltPrefs().widths[col]);
@@ -467,7 +493,7 @@ function ltTableHtml(groups, inFolders = false, budget = Infinity) {
   const p = ltPrefs();
   const cols = ltShownCols().filter(c => !(inFolders && c === 'folder'));
   const arrow = p.dir === 'asc' ? '▴' : '▾';
-  const head = '<span></span><span></span>' + cols.map(c => `<span data-col="${c}" class="lt-hc${p.sort === c ? ' lt-sorted' : ''}" title="${escapeHtml(t('ltSortTip'))}">`
+  const head = `<span>${ltAllBox()}</span><span></span>` + cols.map(c => `<span data-col="${c}" class="lt-hc${p.sort === c ? ' lt-sorted' : ''}" title="${escapeHtml(t('ltSortTip'))}">`
     + `<span class="lt-th">${escapeHtml(t(`ltCol_${c}`))}${p.sort === c ? `<span class="lt-arrow">${arrow}</span>` : ''}</span>`
     + (c === 'name' ? '' : `<span class="lt-rs" data-rs="${c}" title="${escapeHtml(t('ltResizeTip'))}"></span>`) + '</span>').join('');
   LT.row = m => `<div ${ltRowAttrs(m)}>${ltBox(m)}${ltKind(m)}` + cols.map(c => `<span class="lt-c lt-c-${c}">${ltCell(c, m)}</span>`).join('') + '</div>';
@@ -609,7 +635,6 @@ function renderLibTable(opts = {}) {
   // drawn again (a progress, a change of the selection's features) with as many rows as were scrolled to
   const budget = Math.max(LT_CHUNK, LT.drawn || 0);
   renderLibTableCount(all, shown);
-  if (!(opts.live && LT.colsOpen)) renderLibTableBar();
   let html = '', tpl = '', minW = 0;
   if (p.view === 'table') {
     ({ html, tpl, minW } = ltTableHtml(ltGroups(shown), false, budget));
@@ -633,7 +658,6 @@ function renderLibTable(opts = {}) {
     const kept = [...state.multi].filter(id => seen.has(id));
     if (kept.length !== state.multi.size) {
       state.multi = new Set(kept);
-      if (!(opts.live && LT.colsOpen)) renderLibTableBar();
       renderMeetingsSidebar();
     }
   }
@@ -642,6 +666,8 @@ function renderLibTable(opts = {}) {
   box.style.minWidth = minW ? `${minW}px` : '';
   const mark = ltFocusMark();
   box.innerHTML = html + (LT.rest.length ? '<div id="lt-more" class="lt-more" aria-hidden="true"></div>' : '');
+  // after the table is made: the bar's «Выбрать все» counts the recordings shown, the box over the rows follows
+  if (!(opts.live && LT.colsOpen)) renderLibTableBar();
   ltRove();
   ltFocusBack(mark);
   LT.drawn = LT.vis.length - LT.rest.filter(x => x.m).length;
@@ -780,6 +806,7 @@ function renderLibTableBar() {
   const p = ltPrefs();
   const n = state.multi.size;
   bar.classList.toggle('lt-selbar', n > 0);
+  ltPaintAll();
   if (n) {
     // quiet actions with their icons on the tint of the selection (asked by the user: a row of framed buttons
     // looked crude); ✕ with the count clears it, «Удалить» stands apart at the end
@@ -787,7 +814,10 @@ function renderLibTableBar() {
       + (args ? ` data-click-args='${args}'` : '') + (tip ? ` title="${escapeHtml(tip)}"` : '') + `>${pultIcon(ic)}<span>${escapeHtml(label)}</span></button>`;
     const ev = '[{"$": "event"}]';
     bar.innerHTML = `<button type="button" class="lt-sa-x" data-click="clearLibSelection" title="${escapeHtml(t('ltClearSel'))} (Esc)" aria-label="${escapeHtml(t('ltClearSel'))}">✕</button>`
-      + `<span class="lt-sel-n">${escapeHtml(t('libSelected').replace('{n}', () => n))}</span><span class="tk-grow"></span>`
+      + `<span class="lt-sel-n">${escapeHtml(t('libSelected').replace('{n}', () => n))}</span>`
+      // the rest of the recordings shown, as the box over the rows does
+      + (n < LT.ids.length ? `<button type="button" class="lt-sa lt-sa-all" data-click="ltSelectAll">${escapeHtml(t('ltSelectAllN').replace('{n}', () => LT.ids.length))}</button>` : '')
+      + '<span class="tk-grow"></span>'
       + act('ltBulkFolder', 'folder', t('ltToFolder'), { args: ev })
       + act('ltBulkFeature', 'tag', t('ltToFeature'), { args: ev })
       + act('ltBulkExport', 'down', t('export'), { args: ev })
@@ -1062,6 +1092,7 @@ function ltOpen(id) {
     if (e.target.closest('.lt-rs')) return;
     const folder = e.target.closest('[data-folder]');
     if (folder) { ltSave({ folder: folder.dataset.folder }); renderLibTable(); return; }
+    if (e.target.closest('[data-cbx-all]')) { ltSelectAll(); return; }
     const grp = e.target.closest('[data-grp]');
     if (grp) { ltToggleGroup(grp.dataset.grp); return; }
     const hc = e.target.closest('.lt-hc[data-col]');
