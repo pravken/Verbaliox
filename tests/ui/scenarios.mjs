@@ -1462,10 +1462,11 @@ await step('today open a day', async () => {
   for (let attempt = 0; attempt < 3 && !(await page.isVisible('#td-day')); attempt++) {
     let box = null;
     for (let i = 0; i < 30 && !box; i++) { box = await col.boundingBox().catch(() => null); if (!box) await sleep(100); }
-    console.log('DBG', attempt, JSON.stringify(box), await page.evaluate(() => [document.querySelectorAll('#td-cal .cal-col').length, document.getElementById('td-cal').className, !!document.getElementById('td-day').offsetParent, document.querySelector('.td-scroll, main')?.scrollTop, String(TD.cal && TD.cal.anchor), innerHeight]));
     expect(!!box, 'the column of the day is gone');
-    console.log('DBG hit', await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); const out = []; for (let x = e; x && out.length < 6; x = x.parentElement) out.push(x.tagName + '#' + x.id + '.' + String(x.className).slice(0, 40)); return out.join(' < ') + ' / ' + (e ? getComputedStyle(e).position : ''); }, [box.x + box.width / 2, box.y + box.height - 12]));
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 12);
+    // an empty spot low in the column that is in sight: the docked player (or the window's edge) may cover its foot
+    const edge = await page.evaluate(() => { const d = document.getElementById('player-dock');
+      const r = d && d.offsetParent ? d.getBoundingClientRect() : null; return r && r.height ? r.top : innerHeight; });
+    await page.mouse.click(box.x + box.width / 2, Math.min(box.y + box.height, edge) - 12);
     await sleep(900);
   }
   expect(await page.isVisible('#td-day') && !(await page.isVisible('#td-cal')), 'the click on a day did not open «День»');
@@ -1538,6 +1539,10 @@ await step('records section', async () => {
   await page.click('#rail-libtable');  // the rail's «Записи» (the old sidebar's button is gone)
   await sleep(500);
   expect(await page.isVisible('#libtable-view'), 'the section did not open');
+  // no groups by default: the date is in its column (asked by the user); the days come back from the menu
+  expect(await page.evaluate(() => ltPrefs().group === 'none' && !document.querySelector('#lt-body .lt-grp')), 'the list is grouped by default');
+  await page.evaluate(() => { ltSave({ group: 'day' }); renderLibTable(); });
+  await until(() => !!document.querySelector('#lt-body .lt-grp'), 'no day rows with «По дням записи»');
   const rows = await page.$$eval('#lt-body .lt-tbl [data-mid]', els => els.length);
   expect(rows > 0, 'the table has no rows');
   expect(await page.locator('#lt-body .lt-tbl').count() === 1 && await page.locator('#lt-body .lt-card').count() === 0, 'the recordings are not one table');
