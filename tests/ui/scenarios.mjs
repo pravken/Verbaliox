@@ -6299,6 +6299,39 @@ await step('update card', async () => {
   }
 });
 
+// «Основное»: the status bar tells which models are loaded and what is at work (asked by the user: otherwise it is not
+// clear whether the processing works at all), without the processor and the memory; the window lists the models
+await step('the interface «Основное»: the models in the status bar', async () => {
+  await page.evaluate(() => applyUiLevel('basic'));
+  // the models are put and read in one call: the poll of the memory (every 5 s) would put the real ones back
+  const show = chips => page.evaluate(c => {
+    vram.data = { ...(vram.data || {}), chips: c }; onVramData();
+    return document.getElementById('sb-load-lead').textContent;
+  }, chips);
+  const whisper = busy => ({ kind: 'whisper', name: 'large-v3-turbo', label: 'Whisper', loaded: true, in_use: busy, where: 'cpu' });
+  const demo = { kind: 'ollama', name: 'demo', label: 'Demo', loaded: true, in_use: false, where: 'cpu', size_gb: 2 };
+  try {
+    let lead = await show([]);
+    expect(await page.isVisible('#sb-load') && await page.isVisible('#sb-load-lead'), 'no models in the status bar of «Основное»');
+    expect(!(await page.isVisible('#sb-cpu')) && !(await page.isVisible('#sb-ram')), 'the processor or the memory is shown in «Основное»');
+    expect(/при начале обработки|when processing starts/.test(lead), `nothing loaded: ${lead}`);
+    lead = await show([whisper(true), demo]);
+    expect(/В работе: расшифровка|At work: transcription/.test(lead), `at work: ${lead}`);
+    lead = await show([whisper(false), demo]);
+    expect(/Готово к работе · в памяти 2 модели|Ready · 2 models in memory/.test(lead), `ready: ${lead}`);
+    const text = await page.evaluate(c => {
+      vram.data = { ...vram.data, chips: c }; toggleLoadPop();
+      return document.getElementById('load-pop').textContent;
+    }, [whisper(false), demo]);
+    expect(await page.isVisible('#load-pop'), 'the models window did not open');
+    expect(!text.includes('CPU') && text.includes('Whisper') && text.includes('Demo'), `the models window of «Основное»: ${text.slice(0, 200)}`);
+    await page.keyboard.press('Escape');
+  } finally {
+    await page.evaluate(() => applyUiLevel('full'));
+  }
+  expect(await page.isVisible('#sb-cpu'), 'the processor is not back in «Всё»');
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));

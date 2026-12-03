@@ -467,6 +467,24 @@ function loadModelUse(c, own) {
   return { mem, more };
 }
 
+// «Основное»: the status bar and the load window tell only of the models (asked by the user: whether the processing
+// works at all), without the processor, the memory and the video card
+function loadBasic() { return document.documentElement.dataset.uiLevel === 'basic'; }
+
+// The purpose of a model in a word or two: «расшифровка», «анализ» (without «Ollama» and «отдельный процесс»)
+function loadModelTask(c) { return loadModelPurpose(c).split(/[,·]/)[0].trim(); }
+
+// The words of the status bar: a model loading, what is at work now, what is ready in memory, or nothing loaded
+function loadLead(models, loading) {
+  if (loading) return t('ldLeadLoading').replace('{name}', () => loadModelName(loading.c));
+  const busy = [...new Set(models.filter(({ c }) => c.in_use).map(({ c }) => loadModelTask(c)))];
+  if (busy.length) return t('ldLeadWorking').replace('{what}', () => busy.join(', '));
+  const basic = loadBasic();
+  if (!models.length) return t(basic ? 'ldLeadNoneBasic' : 'ldLeadNone');
+  const n = plural(models.length, t('ldModelForms'));
+  return basic ? t('ldLeadReady').replace('{n}', () => n) : t('ldLeadLoaded').replace('{n}', () => n);
+}
+
 function renderLoadIndicator() {
   const data = vram.data;
   const btn = document.getElementById('sb-load');
@@ -476,9 +494,7 @@ function renderLoadIndicator() {
   const loading = models.find(({ c }) => c.loading);
   const dot = document.getElementById('sb-load-dot');
   dot.className = `sb-dot${loading ? ' sb-dot-busy' : models.length ? ' sb-dot-on' : ''}`;
-  const lead = loading ? t('ldLeadLoading').replace('{name}', () => loadModelName(loading.c))
-    : models.length ? t('ldLeadLoaded').replace('{n}', () => plural(models.length, t('ldModelForms'))) : t('ldLeadNone');
-  document.getElementById('sb-load-lead').textContent = lead;
+  document.getElementById('sb-load-lead').textContent = loadLead(models, loading);
   const cpu = sys.cpu_percent, ram = sys.ram;
   const set = (id, w) => { const el = document.getElementById(id); if (el) el.style.width = `${Math.max(0, Math.min(100, w || 0))}%`; };
   set('sb-cpu-all', cpu);
@@ -505,6 +521,7 @@ function renderLoadIndicator() {
       gEl.className = `sb-num${loadLevel(vp)}`;
     }
   }
+  if (loadBasic()) { btn.title = t('sbLoadTipBasic'); return; }
   btn.title = `${t('sbLoadTip')}${own.ram_gb != null ? `\nVerbaliox: CPU ${Math.round(own.cpu_percent || 0)}%, RAM ${gbText(own.ram_gb)}` : ''}`;
 }
 
@@ -556,12 +573,16 @@ function renderLoadPop() {
   const hw = (state.system && state.system.hardware) || {};
   // one line per resource (asked by the user, «вариант A»): the label, the bar, the whole computer and Verbaliox's own
   // share in the accent (the colour of its part of the bar) under the column titles; the hardware under the bar
-  let html = panelHead('load-pop-title', 'chart', t('ldTitle')) + `<div class="vx-sub">${escapeHtml(t('ldSub'))}</div>` + ldHeadHtml();
-  html += ldRowsHtml(sys, own, gpu, ram, {
-    CPU: [sys.cpu_name, sys.cores ? t('hwThreads').replace('{n}', () => sys.cores) : ''].filter(Boolean).join(' · '),
-    RAM: ram ? t('ldRamNote').replace('{gb}', () => Math.round(ram.total_gb)) : '',
-    GPU: hw.cuda_available && hw.device_name ? `${hw.device_name}${hw.vram_total_gb ? ` · ${t('ldVramNote').replace('{gb}', () => hw.vram_total_gb)}` : ''}` : '',
-  });
+  const basic = loadBasic();
+  let html = panelHead('load-pop-title', 'chart', t(basic ? 'ldTitleBasic' : 'ldTitle'))
+    + `<div class="vx-sub">${escapeHtml(t(basic ? 'ldSubBasic' : 'ldSub'))}</div>`;
+  if (!basic) {
+    html += ldHeadHtml() + ldRowsHtml(sys, own, gpu, ram, {
+      CPU: [sys.cpu_name, sys.cores ? t('hwThreads').replace('{n}', () => sys.cores) : ''].filter(Boolean).join(' · '),
+      RAM: ram ? t('ldRamNote').replace('{gb}', () => Math.round(ram.total_gb)) : '',
+      GPU: hw.cuda_available && hw.device_name ? `${hw.device_name}${hw.vram_total_gb ? ` · ${t('ldVramNote').replace('{gb}', () => hw.vram_total_gb)}` : ''}` : '',
+    });
+  }
   const models = loadModels();
   const vramSum = models.reduce((s, { c }) => s + (c.kind === 'ollama' && c.where === 'gpu' ? Number(c.size_gb || 0) : 0), 0);
   const ramSum = models.reduce((s, { c }) => s + (c.ram_gb != null ? Number(c.ram_gb) : c.kind === 'ollama' && c.where !== 'gpu' ? Number(c.size_gb || 0) : 0), 0);
@@ -617,6 +638,9 @@ function onVramData() {
   renderLoadIndicator();
   renderLoadPop();
 }
+
+// the level of the interface changed (shell.js applyUiLevel): the words of the status bar and the open window follow
+window.addEventListener('vx-ui-level', () => { load.html = ''; if (vram.data) onVramData(); });
 
 // Outside click and Escape close the window of the load
 document.addEventListener('pointerdown', e => {

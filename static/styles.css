@@ -2861,8 +2861,10 @@ button.cal-item:hover { background: rgba(255, 255, 255, 0.12); }
 /* «Основное»: no bar of the filters and the views, and no boxes of the selection; their column keeps its width, so the
    icon and the name stay where they are in every section. A selection made by Ctrl or Shift still shows its bar */
 html[data-ui-level="basic"] .lt-bar:not(.lt-selbar) { display: none; }
-/* «Основное»: no load of the processor, the memory and the video card in the status bar (the queue and a new version stay) */
-html[data-ui-level="basic"] #sb-load { display: none; }
+/* «Основное»: the status bar tells of the models only (what is loaded, what is at work), without the load of the processor,
+   the memory and the video card; a click opens the list of the models (static/js/pult.js loadLead) */
+html[data-ui-level="basic"] #sb-load > :not(#sb-load-dot):not(#sb-load-lead) { display: none; }
+html[data-ui-level="basic"] .sb-load-lead { max-width: 420px; }
 html[data-ui-level="basic"] .lt-hrow .lt-cbx, html[data-ui-level="basic"] .lt-row:not(.lt-on) .lt-cbx { visibility: hidden; }
 /* the actions of a selection: no frames on the tint, an icon and a word; hover gives a soft fill */
 .lt-selbar { gap: 2px; }
