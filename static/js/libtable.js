@@ -33,7 +33,7 @@ const LT_KEY = 'verbaliox_library_table';
 // The box and the kind of file before the name, in every view
 const LT_LEAD = '22px 18px';
 
-const LT = { prefs: null, cur: null, anchor: null, q: '', ids: [], taskCounts: null, hits: null, hitsQ: '', chip: 'all', colsOpen: false,
+const LT = { prefs: null, cur: null, anchor: null, q: '', ids: [], longDur: false, taskCounts: null, hits: null, hitsQ: '', chip: 'all', colsOpen: false,
   pressed: false, later: false,  // a press in the table (a click, a column dragged): the progress waits for its end
   rest: [], drawn: 0, row: null, endWatch: null };  // the rows not drawn yet (ltRenderMore), how many are drawn
 // Rows drawn at a time: «Записи» of a library of 1200 recordings drew every row at once, 59 000 elements and a
@@ -152,26 +152,25 @@ function ltRecFrom(m) {
 function ltRecTip(m) {
   const at = m.recorded_at || m.created_at;
   const from = ltRecFrom(m);
-  return `${t('ltCol_date')}: ${ltDate(at, false, true)}${from ? ` — ${t(`ltRecFrom_${from}`)}` : ''}`;
+  return `${t('ltCol_date')}: ${ltDate(at, true)}${from ? ` — ${t(`ltRecFrom_${from}`)}` : ''}`;
 }
 
-// The day headings of «Таблица»: «По дням записи» (recorded_at) or «По дням добавления» (created_at)
-function ltDayField() {
-  return ltPrefs().group === 'added' ? 'created_at' : 'recorded_at';
-}
-
-// «Дата» in one form down the column: the time under a day's heading, the day and the time without one
-function ltDate(s, timeOnly = false, fullYear = false) {
+// «Дата записи» and «Добавлено» in one form down the column: the day and the time, under a day's group row too
+// (asked by the user: a column named a date showed only the time)
+function ltDate(s, fullYear = false) {
   const d = ltParseDate(s);
   if (!d) return '';
   const time = `${ltPad(d.getHours())}:${ltPad(d.getMinutes())}`;
-  if (timeOnly) return time;
   const year = fullYear ? `.${d.getFullYear()}` : d.getFullYear() === new Date().getFullYear() ? '' : `.${String(d.getFullYear()).slice(2)}`;
   return `${ltPad(d.getDate())}.${ltPad(d.getMonth() + 1)}${year} ${time}`;
 }
 
-function ltByDay() {
-  return ['day', 'added'].includes(ltPrefs().group) && ltPrefs().view !== 'cards' && ltPrefs().view !== 'folders';
+// «Длительность» in one form for every row of the list (asked by the user: 00:03, 01:00:57 and 18:51 side by side):
+// H:MM:SS for all once one recording shown lasts an hour or more (LT.longDur, renderLibTable), MM:SS otherwise
+function ltDur(sec) {
+  sec = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return LT.longDur ? `${h}:${ltPad(m)}:${ltPad(s)}` : `${ltPad(m + h * 60)}:${ltPad(s)}`;
 }
 
 // --- The cells ---
@@ -295,9 +294,9 @@ function ltCell(col, m) {
   switch (col) {
     case 'name': return ltNameCell(m);
     case 'feature': return ltFeatureCell(m);
-    case 'date': return `<span class="lt-mono" title="${escapeHtml(ltRecTip(m))}">${escapeHtml(ltDate(m.recorded_at || m.created_at, ltByDay() && ltDayField() === 'recorded_at'))}</span>`;
-    case 'added': return `<span class="lt-mono" title="${escapeHtml(`${t('ltCol_added')}: ${ltDate(m.created_at, false, true)}`)}">${escapeHtml(ltDate(m.created_at, ltByDay() && ltDayField() === 'created_at'))}</span>`;
-    case 'duration': return m.duration ? `<span class="lt-mono">${escapeHtml(formatTime(m.duration))}</span>` : LT_DASH;
+    case 'date': return `<span class="lt-mono" title="${escapeHtml(ltRecTip(m))}">${escapeHtml(ltDate(m.recorded_at || m.created_at))}</span>`;
+    case 'added': return `<span class="lt-mono" title="${escapeHtml(`${t('ltCol_added')}: ${ltDate(m.created_at, true)}`)}">${escapeHtml(ltDate(m.created_at))}</span>`;
+    case 'duration': return m.duration ? `<span class="lt-mono">${escapeHtml(ltDur(m.duration))}</span>` : LT_DASH;
     case 'size': return m.size_bytes ? `<span class="lt-mono">${escapeHtml(formatSize(m.size_bytes))}</span>` : LT_DASH;
     case 'people': {
       const ps = ltPeople(m);
@@ -474,7 +473,7 @@ function ltTile(m) {
   const pre = m.is_video
     ? `<div class="lt-tile-pre lt-vid"><img src="/api/meetings/${m.id}/thumb" loading="lazy" alt="" draggable="false" data-error="removeElement" data-error-args='[{"$": "el"}]'><span class="lt-play">▶</span></div>`
     : `<div class="lt-tile-pre">${Array.from({ length: 34 }, (_, k) => `<i style="height:${18 + Math.round(70 * Math.abs(Math.sin(k * 0.6 + m.id) * Math.cos(k * 0.2)))}%;background:${colors[k % colors.length]}"></i>`).join('')}</div>`;
-  const when = [on('date') ? ltDate(m.recorded_at || m.created_at) : '', on('duration') && m.duration ? formatTime(m.duration) : ''].filter(Boolean).join(' · ');
+  const when = [on('date') ? ltDate(m.recorded_at || m.created_at) : '', on('duration') && m.duration ? ltDur(m.duration) : ''].filter(Boolean).join(' · ');
   const chip = libFeatureChip(m);
   const more = [['added', () => `${t('ltCol_added')} ${ltDate(m.created_at)}`], ['folder', () => ltFolder(m)], ['tasks', () => { const n = ltTaskCount(m.id); return n ? `${t('ltCol_tasks')}: ${n}` : ''; }],
     ['lang', () => ltLang(m)], ['model', () => m.transcript_model || m.model_name || ''], ['size', () => (m.size_bytes ? formatSize(m.size_bytes) : '')]]
@@ -576,6 +575,7 @@ function renderLibTable(opts = {}) {
   LT.taskCounts = null;
   LT.ids = [];
   LT.rest = [];
+  LT.longDur = shown.some(m => Number(m.duration) >= 3600);
   // drawn again (a progress, a change of the selection's features) with as many rows as were scrolled to
   const budget = Math.max(LT_CHUNK, LT.drawn || 0);
   renderLibTableCount(all, shown);

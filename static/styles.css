@@ -2969,6 +2969,8 @@ button.cal-item:hover { background: rgba(255, 255, 255, 0.12); }
 .lt-snip-t { flex: none; font-family: var(--font-mono); font-size: var(--fs-label); color: var(--accent-text); }
 .lt-ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lt-mono { font-family: var(--font-mono); font-size: var(--fs-label); color: #D1D1D6; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* «Длительность» at the right edge of its column, one form for all rows (ltDur): the colons stand in one line */
+.lt-c-duration, .lt-hc[data-col="duration"] .lt-th { padding-right: 6px; text-align: right; }
 .lt-dim { color: var(--hc-dim, #8E8E93); }
 .lt-ft { display: flex; min-width: 0; }
 .lt-ft .lib-ft { max-width: 100%; min-width: 0; }
