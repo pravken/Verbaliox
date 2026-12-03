@@ -5604,6 +5604,45 @@ await step('the interface «Основное»: «Записи»', async () => {
   expect(await page.isVisible('#lt-bar'), 'the bar of the filters is not back in «Всё»');
 });
 
+// «Основное» on «Сегодня»: today only (no «Календарь» День · Неделя · Месяц), the mode in one line with «Изменить»,
+// the captions of a recording and their translation in one click (the settings live_captions_auto and live_translate_to,
+// as the studio's chips), «Мои задачи» and the day's meetings; «Всё» gets its cards back
+await step('the interface «Основное»: «Сегодня»', async () => {
+  await page.evaluate(() => { applyUiLevel('full'); switchAppView('home'); });
+  await until(() => document.querySelectorAll('#td-cards .td-card').length > 1, 'no cards of the day in «Всё»');
+  const saved = await page.evaluate(() => ({ cap: state.system.settings.live_captions_auto, tr: state.system.settings.live_translate_to }));
+  const settings = () => page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
+  await page.evaluate(() => applyUiLevel('basic'));
+  try {
+    await until(() => document.querySelectorAll('#td-cards .td-card').length === 1 && !!document.querySelector('#td-cards .td-card-mine'),
+      'the cards of «Основное» are not «Мои задачи» alone');
+    expect(!(await page.isVisible('#td-spans')) && !(await page.isVisible('#td-mode')), 'the calendar or the cards of the modes are shown');
+    expect(await page.isVisible('#td-day'), 'the meetings of the day are not shown');
+    await until(() => /\S/.test(document.querySelector('#td-basic-mode b')?.textContent || ''), 'the line of the mode does not name it');
+    await page.click('#td-mode-change');
+    await until(() => document.querySelectorAll('#text-menu [role="menuitem"], #text-menu button').length > 1, '«Изменить» does not list the modes');
+    await page.evaluate(() => closeTextMenu());
+    // the captions: one click turns them on as the studio's chip does, the setting follows
+    await until(() => document.querySelectorAll('#td-tr-sel option').length > 2, 'the list of the translation is empty');
+    const before = await page.getAttribute('#td-cap-sw', 'aria-checked');
+    await page.click('#td-cap-sw');
+    const after = before === 'true' ? 'false' : 'true';
+    await until(a => document.getElementById('td-cap-sw').getAttribute('aria-checked') === a
+      && document.getElementById('st-cap-pill').getAttribute('aria-checked') === a, 'the switch and the studio do not agree', 3000, after);
+    await until(async a => (await fetch('/api/system').then(r => r.json())).settings.live_captions_auto === a, 'the captions were not saved', 4000, after);
+    await page.selectOption('#td-tr-sel', 'en');
+    await until(() => document.getElementById('live-translate-select').value === 'en', 'the studio did not take the language');
+    await until(async () => (await fetch('/api/system').then(r => r.json())).settings.live_translate_to === 'en', 'the language was not saved', 4000);
+    expect((await settings()).live_translate_to === 'en', 'the translation is not «en»');
+  } finally {
+    await page.evaluate(s => { saveUiSetting('live_captions_auto', s.cap || 'false'); saveUiSetting('live_translate_to', s.tr || '');
+      studioPrefsFromSettings(); }, saved);
+    await page.evaluate(() => applyUiLevel('full'));
+  }
+  await until(() => document.querySelectorAll('#td-cards .td-card').length > 1, '«Всё» did not get its cards back');
+  expect(await page.isVisible('#td-spans'), '«Календарь» is not back in «Всё»');
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));

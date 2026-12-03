@@ -205,7 +205,28 @@ function wmLangLabel(code) {
   return langName(code);
 }
 
+// «Основное»: the mode in one line, what it does after a dash, «Изменить» opens the list of the modes (the cards and the
+// strip of three steps are «Всё»'s)
+function renderModeBasic() {
+  const box = document.getElementById('td-basic-mode');
+  if (!box) return;
+  const m = wmInForce();
+  const html = !m ? '' : `<span class="td-bl-k">${escapeHtml(t('tdModeLabel'))}</span><b>${escapeHtml(wmName(m))}</b>`
+    + `<span class="td-bl-d">— ${escapeHtml(wmDoes(m).replace(/^\p{Lu}(?!\p{Lu})/u, c => c.toLocaleLowerCase()))}</span>`
+    + `<button type="button" id="td-mode-change" class="hm-link td-bl-btn" aria-haspopup="menu" ${pageCall('click', 'wmBasicMenu', [{ $: 'el' }])}>${escapeHtml(t('tdModeChange'))}</button>`;
+  if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+}
+
+function wmBasicMenu(el) {
+  const r = el.getBoundingClientRect();
+  const on = WM.data ? WM.data.effective.id : '';
+  const items = [...wmModes().map(m => ({ label: wmName(m), on: m.id === on, run: () => wmPick(m.id) })),
+    { sep: true }, { label: t('wmSetup'), run: () => openModesEditor() }];
+  setTimeout(() => openTextMenuAt(items, r.right, r.bottom + 6, { owner: el, right: true }), 0);
+}
+
 function renderModeStrip() {
+  renderModeBasic();
   const box = document.getElementById('td-mode');
   if (!box) return;
   const m = wmInForce();

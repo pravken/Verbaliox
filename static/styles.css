@@ -3977,6 +3977,27 @@ html[data-ui-level="basic"] .ui-full-only, html:not([data-ui-level="basic"]) .ui
 .td-card .db-note { margin: 2px 0 4px; }
 .td-card-body { min-width: 0; }
 @media (max-width: 1000px) { .td-body { grid-template-columns: minmax(0, 1fr); } }
+/* «Сегодня» in «Основное»: one column — the mode in one line, the captions of a recording, «Мои задачи», the day's meetings */
+html[data-ui-level="basic"] .td-wrap { max-width: 940px; margin: 0 auto; width: 100%; }
+html[data-ui-level="basic"] .td-body { grid-template-columns: minmax(0, 1fr); }
+html[data-ui-level="basic"] .td-side { order: -1; }
+.td-basic { display: flex; flex-direction: column; gap: 8px; }
+.td-bl { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 44px; padding: 8px 14px; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line); font-size: var(--fs-ui); color: #E5E5EA; }
+.td-bl:empty { display: none; }
+.td-bl b { font-weight: 600; color: #F5F5F7; }
+.td-bl-k, .td-bl-d { color: #8E8E93; }
+.td-bl-d { min-width: 0; }
+.td-bl-btn { margin-left: auto; font-size: var(--fs-ui); }
+.td-capsw { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 4px; border: 0; border-radius: 7px; background: none;
+  color: #F5F5F7; font-size: var(--fs-ui); font-weight: 500; cursor: pointer; }
+.td-capsw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.td-capsw .td-sw { pointer-events: none; }
+.td-tr { display: inline-flex; align-items: center; gap: 8px; margin-left: 8px; }
+.td-sel { height: 28px; max-width: 240px; padding: 0 8px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, 0.14); background: var(--bg);
+  color: #F5F5F7; font-size: var(--fs-ui); }
+.td-sel.is-dim { color: #8E8E93; }
+.td-sel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* «Рабочий день»: the bar fills from zero when the page opens (once, not at every redraw); while the day is counted a
    soft light runs along the filled part and its end glows */

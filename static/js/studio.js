@@ -1459,6 +1459,48 @@ function renderStudioCapBar() {
   trPill.classList.toggle('is-dim', !on);
   document.getElementById('st-models-pill').classList.toggle('is-dim', !on);
   renderStudioModels(sel.value);
+  studioBasicSync();
+}
+
+// «Основное» (html[data-ui-level="basic"]) has no «Студия» button: the captions and their translation are a switch and a
+// list in the recording's screen (#live-cap-sw, #live-tr-sel) and on «Сегодня» (#td-cap-sw, #td-tr-sel). They are the
+// same hidden switch and list as the studio's chips: a click goes through studioCaptionsPill and studioConfigure (the
+// setting, and the captions of a recording going on), and they show what those hold
+function studioBasicSync() {
+  const box = document.getElementById('live-captions-toggle');
+  const sel = document.getElementById('live-translate-select');
+  if (!box || !sel) return;
+  for (const id of ['live-cap-sw', 'td-cap-sw']) {
+    const b = document.getElementById(id);
+    if (!b) continue;
+    b.setAttribute('aria-checked', String(box.checked));
+    b.classList.toggle('is-on', box.checked);
+  }
+  const html = sel.innerHTML;
+  for (const id of ['live-tr-sel', 'td-tr-sel']) {
+    const s = document.getElementById(id);
+    if (!s) continue;
+    if (s.dataset.html !== html) { s.innerHTML = html; s.dataset.html = html; }
+    s.value = sel.value;
+    s.classList.toggle('is-dim', !box.checked);
+  }
+}
+
+// The languages are put in the list once, when the studio has not been opened yet (initLiveCaptionControls fills it there)
+async function studioBasicFill() {
+  const sel = document.getElementById('live-translate-select');
+  if (sel && !sel.options.length && !liveCap.session) {
+    fillTranslateSelect(await textLanguages(), liveSettings().live_translate_to || '');
+    studio.lastTarget = sel.value || null;
+  }
+  studioBasicSync();
+}
+
+function studioBasicTranslate(value) {
+  const sel = document.getElementById('live-translate-select');
+  if (!sel || ![...sel.options].some(o => o.value === value)) return;
+  sel.value = value;
+  studioConfigure();
 }
 
 // «Субтитры»: the switch inside the chip turns the captions on or off
