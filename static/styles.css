@@ -5877,11 +5877,11 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 .wm-switch { display: inline-flex; align-items: center; gap: 2px; height: var(--ctl-h); box-sizing: border-box; padding: 0 3px 0 0;
   border-radius: var(--ctl-r); background: rgba(255, 255, 255, 0.06); }
 .wm-switch .wm-seg { background: none; }
-/* the icon of each mode; its name only on the one in force (the head does not grow), the tooltip on all */
-.wm-btn { padding: 0 8px; gap: 6px; }
+/* the icon of each mode, every one of the same width, the name in its tooltip and in the strip under the head (reported:
+   the name on the one in force made the switch, and the head with it, change width with every mode) */
+.wm-btn { width: 32px; padding: 0; justify-content: center; }
 .wm-btn svg { width: 16px; height: 16px; flex: none; }
 .wm-btn .wm-lbl { display: none; }
-.wm-btn.tk-on .wm-lbl { display: inline; }
 .wm-btn:focus-visible, .wm-gear:focus-visible, .hm-mt-mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .wm-btn.wm-i-off.tk-on svg { color: var(--hc-dim, #8E8E93); }
 .wm-btn.wm-i-rec.tk-on svg { color: #FF453A; }
@@ -5893,7 +5893,9 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 .wm-plan { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.035);
   border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.07)); }
 .wm-plan.hidden { display: none; }
-.wm-plan-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.wm-plan-top { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.wm-plan-top .wm-head { margin-left: auto; }
+.wm-plan-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
 .wm-plan-h b { font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; }
 .wm-why { font-size: var(--fs-caption); color: var(--accent-text); }
 .wm-sub { font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
@@ -5901,12 +5903,14 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 .wm-step { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 11px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
 .wm-step h4 { margin: 0; font-size: var(--fs-label); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hc-dim, #8E8E93); }
 .wm-step ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+/* on: a green check and the text as it is; off: a grey dash and the text dimmed (asked by the user: what is on and
+   what is off seen at a glance); a warning: orange */
 .wm-step li { display: flex; align-items: baseline; gap: 7px; font-size: var(--fs-caption); color: #E5E5EA; min-width: 0; }
-.wm-step li::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 3px; background: #30D158; transform: translateY(-1px); }
+.wm-step li::before { content: '\2713'; flex: none; width: 12px; text-align: center; font-weight: 700; color: #30D158; }
 .wm-step li.wm-no { color: var(--hc-dim, #8E8E93); }
-.wm-step li.wm-no::before { background: transparent; box-shadow: inset 0 0 0 1px #636366; }
+.wm-step li.wm-no::before { content: '\2014'; font-weight: 400; color: #636366; }
 .wm-step li.wm-warn { color: #FF9F0A; }
-.wm-step li.wm-warn::before { box-shadow: inset 0 0 0 1px #FF9F0A; }
+.wm-step li.wm-warn::before { content: '!'; color: #FF9F0A; }
 @media (max-width: 900px) { .wm-steps { grid-template-columns: minmax(0, 1fr); } }
 
 /* the meeting's own mode: one slot of one width in every card, empty without one (the ⋯ stays in its place) */
