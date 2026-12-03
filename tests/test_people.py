@@ -59,6 +59,18 @@ class PeopleDirectoryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             people.merge(["Мария Иванова"])
 
+    def test_me_keys_take_the_variants_merged_into_my_name(self):
+        """«Мои задачи»: the user's names and the spellings merged into them, one rule for the tasks and the dashboard."""
+        self.assertEqual(people.me_keys(), set())  # no name chosen: nobody is the user
+        self._meeting(names=("Мария Иванова", "Маша", "Олег"))
+        people.merge(["Мария Иванова", "Маша"])
+        database.update_settings({"my_name": "Маша"})  # a variant chosen as the name: the merged name is the user too
+        self.assertEqual(people.me_keys(), {"маша", "мария иванова"})
+        database.update_settings({"my_name": "Мария Иванова, Мари"})
+        self.assertEqual(people.me_keys(), {"мария иванова", "маша", "мари"})
+        self.assertNotIn("олег", people.me_keys())
+        database.update_settings({"my_name": ""})
+
     def test_damaged_variants_do_not_break_rename_and_merge(self):
         people.add("Олег")
         people.add("Анна")

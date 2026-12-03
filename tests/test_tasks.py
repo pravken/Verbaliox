@@ -265,6 +265,27 @@ class TasksApiTest(unittest.TestCase):
             self.assertEqual(c.delete(f"/api/tasks/{tid}").status_code, 404)
             self.assertEqual(c.post("/api/tasks/export", json={"fmt": "pdf", "ids": [1]}).status_code, 400)
 
+    def test_who_the_user_is_and_what_they_asked_for(self):
+        """«Мои задачи» and «Жду от других» of the page: the spellings that mean the user come with the tasks,
+        and a task added by hand keeps who asked for it."""
+        from app import database
+
+        with self._client() as c:
+            database.update_settings({"my_name": ""})
+            self.assertEqual(c.get("/api/tasks").json()["me"], [])
+            database.update_settings({"my_name": "Мария"})
+            try:
+                r = c.post("/api/tasks", json={"what": "Прислать отчёт", "who": "Олег", "to_whom": "Мария"})
+                self.assertEqual(r.status_code, 200, r.text)
+                tid = r.json()["id"]
+                listed = c.get("/api/tasks").json()
+                self.assertEqual(listed["me"], ["мария"])
+                task = next(t for t in listed["tasks"] if t["id"] == tid)
+                self.assertEqual((task["who"], task["to_whom"]), ("Олег", "Мария"))
+                self.assertEqual(c.post("/api/tasks", json={"what": "Без просьбы", "who": "Анна"}).json()["to_whom"], "")
+            finally:
+                database.update_settings({"my_name": ""})
+
 
 
 class RouterImportTest(unittest.TestCase):
