@@ -5926,7 +5926,7 @@ await step('the interface «Основное»: the open recording', async () =>
   await page.evaluate(() => applyUiLevel('basic'));
   try {
     expect(JSON.stringify(await place()) === JSON.stringify(fullPlace), `the title or the tabs moved: ${JSON.stringify(fullPlace)} -> ${JSON.stringify(await place())}`);
-    for (const sel of ['#nav-speakers', '#translate-menu-btn', '#meeting-features', '#tx-quick', '#tx-layout-chat', '#speaker-pills-container', '#chapters-bar'])
+    for (const sel of ['#nav-speakers', '#translate-menu-btn', '#meeting-features', '#tx-model-chip', '#tx-more-btn', '#tx-layout-chat', '#speaker-pills-container', '#chapters-bar'])
       expect(!(await page.isVisible(sel)), `«Основное» shows ${sel} in the recording`);
     expect(await page.textContent('#nav-summary .tb-lbl:not(.ui-full-only)') === await page.evaluate(() => t('tabSummaryBasic')), '«Анализ» is not «Итоги»');
     expect(await page.isVisible('#transcript-search'), 'the search in the text is gone');
