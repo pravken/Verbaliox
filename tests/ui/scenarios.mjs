@@ -6310,6 +6310,25 @@ await step('update card', async () => {
 
 // «Основное»: the status bar tells which models are loaded and what is at work (asked by the user: otherwise it is not
 // clear whether the processing works at all), without the processor and the memory; the window lists the models
+// «Основное»: the text of a recording has «Распознать заново…» in its toolbar (asked by the user: there was no way to
+// recognize it again; in «Всё» it is in «⋯»); it opens the dialog of the recognition
+await step('the interface «Основное»: recognize again', async () => {
+  await page.evaluate(() => { applyUiLevel('full'); openMeeting(1); });
+  await until(() => document.querySelectorAll('#transcript-container .segment-row').length > 0, 'no transcript lines', 8000);
+  await page.evaluate(() => applyUiLevel('basic'));
+  try {
+    expect(await page.isVisible('#tx-redo-basic'), 'no «Распознать заново…» in «Основное»');
+    expect(!(await page.isVisible('#tx-model-chip')) && !(await page.isVisible('#tx-more-btn')), 'the version or «⋯» is shown in «Основное»');
+    await page.click('#tx-redo-basic');
+    await until(() => !!document.getElementById('recog-dlg-title'), '«Распознать заново…» did not open the dialog');
+    await page.keyboard.press('Escape');
+    await until(() => !document.getElementById('recog-dlg-title'), 'the dialog did not close');
+  } finally {
+    await page.evaluate(() => applyUiLevel('full'));
+  }
+  expect(!(await page.isVisible('#tx-redo-basic')) && await page.isVisible('#tx-more-btn'), '«Всё» did not get «⋯» back');
+});
+
 await step('the interface «Основное»: the models in the status bar', async () => {
   await page.evaluate(() => applyUiLevel('basic'));
   // the models are put and read in one call: the poll of the memory (every 5 s) would put the real ones back

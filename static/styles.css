@@ -2573,6 +2573,7 @@ input[type="range"].rp-volume::-webkit-slider-thumb { -webkit-appearance: none; 
 .tx-quick { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .tx-quick.hidden { display: none; }
 .tx-quick .tx-model-chip:disabled { opacity: 0.4; }
+.tx-quick .tx-model-chip[aria-disabled="true"] { opacity: 0.45; cursor: help; }
 .tx-quick .tx-more { width: 30px; padding: 0; justify-content: center; font-size: 15px; }
 #text-menu .tm-danger { color: #FF6B60; }
 #clean-fillers-btn[hidden], #autoscroll-btn[hidden] { display: none; }

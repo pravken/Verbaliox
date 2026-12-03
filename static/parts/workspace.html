@@ -713,10 +713,13 @@
           <div class="tx-toolbar max-w-6xl mx-auto flex items-center justify-between gap-3">
             <!-- With a text there, recognition is two controls: the version shown («Текст: … ▾», a menu of the versions)
                  and «⋯» with the actions of the «Распознавание» panel (the panel is the one place of them) -->
-            <div id="tx-quick" class="tx-quick hidden ui-full-only">
-              <button id="tx-model-chip" data-click="openTxVersionMenu" data-click-args='[{"$": "el"}]' class="tx-model-chip" aria-haspopup="menu"
+            <div id="tx-quick" class="tx-quick hidden">
+              <!-- «Основное»: one button instead of the version and «⋯» (asked by the user: no way to recognize again) -->
+              <button id="tx-redo-basic" data-click="txRedoBasic" type="button" class="tx-model-chip ui-basic-only"
+                data-i18n="recRedo" data-i18n-title="tipCtxReconfigure" title="Выбрать модели и обработку и распознать запись заново">Распознать заново…</button>
+              <button id="tx-model-chip" data-click="openTxVersionMenu" data-click-args='[{"$": "el"}]' class="tx-model-chip ui-full-only" aria-haspopup="menu"
                 data-i18n-title="tipTxModelChip" title="Версия текста: модель, которой он распознан. Показать другую"></button>
-              <button id="tx-more-btn" data-click="openTxMoreMenu" data-click-args='[{"$": "el"}]' class="tx-model-chip tx-more" aria-haspopup="menu"
+              <button id="tx-more-btn" data-click="openTxMoreMenu" data-click-args='[{"$": "el"}]' class="tx-model-chip tx-more ui-full-only" aria-haspopup="menu"
                 data-i18n-title="txMoreTip" title="Распознавание: распознать заново, голоса, версии" data-i18n-aria="txMoreTip" aria-label="Распознавание: распознать заново, голоса, версии">⋯</button>
             </div>
                         <!-- Left: Speaker Filter Pills (they wrap within their part; the tools stay on one line) -->

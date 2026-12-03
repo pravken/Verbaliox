@@ -313,6 +313,7 @@ function renderTxModelBar() {
   document.getElementById('tx-rc-foot').classList.toggle('hidden', progress);
   document.getElementById('tx-rc-prog').classList.toggle('hidden', !progress);
   document.getElementById('tx-quick').classList.toggle('hidden', !shown);
+  txSetAction(document.getElementById('tx-redo-basic'), txActionWhy('recog', m), t('tipCtxReconfigure'));
   chip.innerHTML = `<span class="tx-model-chip-more">${escapeHtml(t('txVersion'))}</span><span>${escapeHtml(formatModelName(shown))}</span><svg class="vx-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
   renderTxModelChips(m, versions, shown, busy, working);
   // the head: what the card is about now
@@ -420,6 +421,14 @@ function openTxVersionMenu(el) {
 }
 
 // «⋯»: the actions of the panel «Распознавание», in its order, and the panel itself
+// «Основное»: «Распознать заново…» of the toolbar of the text (in «Всё» it is in «⋯»); unavailable while the recording
+// is processed or without its sound (the tooltip says why)
+function txRedoBasic() {
+  const why = txActionWhy('recog', state.activeMeeting);
+  if (why) { showToast(why); return; }
+  openRecogDialog();
+}
+
 function openTxMoreMenu(el) {
   const m = state.activeMeeting;
   if (!m) return;
