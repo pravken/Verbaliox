@@ -163,6 +163,33 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual({m["id"] for m in person["meetings"]}, {good, empty})
         self.assertEqual([t["what"] for t in person["owes_me"]], ["Прислать смету"])
 
+    def test_my_tasks_by_a_variant_merged_into_my_name(self):
+        """«Срочные задачи» and «Ожидаю от других» follow the rule of the Tasks page: a spelling merged into the
+        user's name in the directory is the user too."""
+        from app import people
+
+        people.init_table()
+        with database._db_lock:
+            conn = database.get_connection()
+            conn.execute("DELETE FROM people_directory")
+            conn.commit()
+            conn.close()
+        a = self._meeting("Синк", "2026-11-17", names=("Олег", "Олежек", "Мария"))
+        people.merge(["Олег", "Олежек"])
+        commitments.create("Прислать смету", "Олежек", due_date="2026-11-16", meeting_id=a)
+        commitments.create("Сверить план", "Мария", meeting_id=a, to_whom="Олежек")
+        commitments.create("Чужая задача", "Мария", meeting_id=a)
+        d = dashboard.build("week", today=self.TODAY)
+        self.assertEqual([t["what"] for t in d["tasks"]], ["Прислать смету"])
+        self.assertEqual((d["kpi"]["open"], d["kpi"]["overdue"], d["kpi"]["waiting"]), (1, 1, 1))
+        self.assertEqual([t["what"] for t in dashboard.detail("tasks", "week", today=self.TODAY)["tasks"]], ["Прислать смету"])
+        self.assertEqual([t["what"] for t in dashboard.detail("waiting", "week", today=self.TODAY)["tasks"]], ["Сверить план"])
+        with database._db_lock:
+            conn = database.get_connection()
+            conn.execute("DELETE FROM people_directory")
+            conn.commit()
+            conn.close()
+
     def test_a_person_reads_the_directory_once(self):
         """Audit K21: «a person» named each speaker of each recording and each task by the directory, read anew
         (two connections) each time: thousands of connections for a large library. A variant still finds them."""

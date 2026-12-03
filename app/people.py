@@ -19,7 +19,7 @@ import json
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from app.database import _db_lock, get_all_settings, get_connection, update_settings
 
@@ -33,6 +33,22 @@ _CAL_HEAD_RE = re.compile(r"^(?:Участники по календарю|Parti
 def my_names() -> List[str]:
     """The user's names from the setting my_name, lower case."""
     return [n.strip().lower() for n in str(get_all_settings().get("my_name") or "").split(",") if n.strip()]
+
+
+def me_keys(rows: Optional[List[Dict[str, Any]]] = None) -> Set[str]:
+    """Every spelling (lower case) that means the user: the names of the setting my_name, the directory's
+    name each of them was merged into and that name's other variants («Маша» merged into «Мария»). One rule
+    for «Мои задачи» of the Tasks page, the dashboard and the MCP server; empty while no name is chosen."""
+    names = my_names()
+    if not names:
+        return set()
+    rows = rows if rows is not None else _rows()
+    aliases = _alias_map(rows)
+    keys = set(names) | {aliases.get(n, n).lower() for n in names}
+    for r in rows:
+        if r["name"].lower() in keys:
+            keys.update(a.lower() for a in r["aliases"])
+    return keys
 
 
 def _set_me(name: str, on: bool) -> None:

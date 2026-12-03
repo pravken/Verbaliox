@@ -746,8 +746,9 @@ def _clean_date(value: Any) -> str:
 
 
 def create(what: str, who: str = "", who_kind: str = "", due_date: str = "", meeting_id: int = 0,
-           at: Optional[float] = None) -> Dict[str, Any]:
-    """A task added by hand, with or without a recording (and a moment of it)."""
+           at: Optional[float] = None, to_whom: str = "") -> Dict[str, Any]:
+    """A task added by hand, with or without a recording (and a moment of it); to_whom: who asked for it
+    (the user, for «Жду от других»)."""
     what = (what or "").strip()[:300]
     if not what:
         raise ValueError("Пустая задача")
@@ -756,14 +757,15 @@ def create(what: str, who: str = "", who_kind: str = "", due_date: str = "", mee
     who = (who or "").strip()[:80]
     kind = norm_kind(who_kind) if who else "none"
     due = _clean_date(due_date)
+    to_whom = (to_whom or "").strip()[:80]
     _init()
     now = datetime.now().isoformat(timespec="seconds")
     with _db_lock:
         conn = get_connection()
         cur = conn.execute(
             "INSERT INTO commitments (meeting_id, who, to_whom, what, due, at, status, created_at, who_kind, due_date,"
-            " source, updated_at) VALUES (?,?, '', ?, '', ?, 'open', ?,?,?, 'manual', ?)",
-            (int(meeting_id or 0), who, what, at if meeting_id else None, now, kind, due, now))
+            " source, updated_at) VALUES (?,?,?,?, '', ?, 'open', ?,?,?, 'manual', ?)",
+            (int(meeting_id or 0), who, to_whom, what, at if meeting_id else None, now, kind, due, now))
         new_id = cur.lastrowid
         conn.commit()
         conn.close()

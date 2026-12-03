@@ -688,7 +688,8 @@ await step('undo a removal', async () => {
 // The tasks as a calendar of due dates: the grouping greys (its place kept), today framed, a task with its
 // whole text, «Без срока» with its empty slot; the week view has seven tall days
 await step('task calendar', async () => {
-  await page.evaluate(() => { switchAppView('tasks'); setTasksView('cal'); setTasksCalMode('month'); });
+  // the full list («Все задачи»): with no name chosen the tab opens on the summary by person
+  await page.evaluate(() => { TK.scope = 'all'; switchAppView('tasks'); setTasksView('cal'); setTasksCalMode('month'); });
   await sleep(500);
   const r = await page.evaluate(() => ({
     off: document.getElementById('tk-groups-box').classList.contains('tk-tbg-off'),
@@ -723,7 +724,7 @@ await step('task calendar', async () => {
   await page.evaluate(() => setTasksView('cards'));
   await sleep(300);
   expect(await page.evaluate(() => !document.querySelector('#tk-list .tk-colbar') && document.querySelectorAll('#tk-list .tk-tcard').length > 0), 'the cards view is not cards');
-  await page.evaluate(() => { setTasksView('list'); TK.rep = true; resetTasksCols(); });
+  await page.evaluate(() => { setTasksView('list'); TK.rep = true; TK.scope = null; resetTasksCols(); });
 });
 
 // «Словарь» is a section of the rail: a word added with its variants and group shows in its group with the
@@ -4283,7 +4284,8 @@ await step('task text edited in the cards', async () => {
   await page.evaluate(() => switchAppView('tasks'));
   await until(() => (TK.data.tasks || []).length > 0, 'no tasks', 5000);
   const r = await page.evaluate(() => {
-    const view = TK.view;
+    const view = TK.view, scope = TK.scope;
+    TK.scope = 'all';  // the full list: the summary by person has no cards
     setTasksView('cards');
     const id = TK.data.tasks[0].id;
     editTaskText(id);
@@ -4291,6 +4293,7 @@ await step('task text edited in the cards', async () => {
     const ok = !!input && document.activeElement === input;
     if (input) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     setTasksView(view);
+    TK.scope = scope;
     return ok;
   });
   expect(r, 'no field to edit the text of a card');
@@ -4820,6 +4823,115 @@ await step('recognition in one place', async () => {
   await page.click('#recog-dlg button[data-a="no"]');
   await until(() => !document.getElementById('recog-dlg'), 'the dialog did not close');
   await page.evaluate(async () => { toggleTxModelBar(false); await selectMeeting(1, false); });
+});
+
+// «Задачи» personal (asked by the user: «95% of the tasks are not mine»): no name chosen, the tab asks for it and sums the
+// others up by person, one row each with the right counts, a row unfolding to that person's tasks, the rows on the
+// grid of the column names; with «Мария» chosen it opens on her own tasks (the done ones folded), «Жду от других»
+// holds what she asked others for, and «Остальные» has no row of hers
+await step('tasks: no name, the summary by person', async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(async () => {
+    await tkSaveMyName('');
+    const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv'); };
+    const add = (what, who, due, to_whom = '') => fetch('/api/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ what, who, who_kind: 'part', due_date: due, to_whom }) }).then(r => r.json());
+    const made = [await add('Согласовать бюджет', 'Мария', day(-2)), await add('Отправить протокол', 'Мария', day(0)),
+      await add('Разослать приглашения', 'Мария', day(1)), await add('Прислать смету', 'Олег', day(-3), 'Мария'),
+      await add('Проверить договор', 'Анна', day(2), 'Мария'), await add('Сверить расписание', 'Анна', '')];
+    await fetch(`/api/tasks/${made[2].id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'done' }) });
+    window.__tkMade = made.map(x => x.id);
+    Object.assign(TK, { scope: null, people: [], q: '', filter: 'open', view: 'list', by: 'due', rep: true });
+    TK.pOpen.clear();
+    document.getElementById('tk-q').value = '';
+    switchAppView('tasks');
+  });
+  await until(() => TK.loaded && (TK.data.tasks || []).some(x => x.what === 'Сверить расписание') && document.querySelector('#tk-list .tk-prow'), 'no summary by person', 8000);
+  const r = await page.evaluate(() => {
+    const open = TK.data.tasks.filter(x => x.status !== 'done');
+    const want = {};
+    for (const x of open) {
+      const k = (x.who || '').toLocaleLowerCase();
+      const w = want[k] || (want[k] = { open: 0, over: 0 });
+      w.open += 1;
+      if (x.due_date && x.due_date < TK.data.today) w.over += 1;
+    }
+    const rows = [...document.querySelectorAll('#tk-list .tk-prow')];
+    const got = Object.fromEntries(rows.map(row => [row.dataset.person, { open: +row.children[3].textContent, over: +row.children[4].textContent }]));
+    return { ask: (document.querySelector('#tk-list .tk-meask')?.textContent || '').includes('Чтобы видеть свои задачи, выберите своё имя'),
+      scope: document.querySelector('#tk-filters .tk-chip.tk-on')?.dataset.scope, want, got,
+      keys: rows.map(row => row.dataset.person), taskRows: document.querySelectorAll('#tk-list .tk-row[data-tid]').length };
+  });
+  expect(r.ask, 'no prompt to choose one\'s name');
+  expect(r.scope === 'others', `the tab did not open on the summary: ${r.scope}`);
+  expect(new Set(r.keys).size === r.keys.length, `a person has two rows: ${r.keys}`);
+  expect(JSON.stringify(Object.keys(r.want).sort()) === JSON.stringify([...r.keys].sort()), `not one row per person with open tasks: ${r.keys} / ${Object.keys(r.want)}`);
+  expect(Object.entries(r.want).every(([k, w]) => r.got[k] && r.got[k].open === w.open && r.got[k].over === w.over), `the counts: ${JSON.stringify(r.got)} / ${JSON.stringify(r.want)}`);
+  expect(r.taskRows === 0, 'the summary lists the tasks themselves');
+  // the rows on the grid of the column names: each column at one x in the bar and in every row, the rows one height
+  const g = await page.evaluate(() => {
+    const x = el => Math.round(el.getBoundingClientRect().left);
+    const bar = [...document.querySelectorAll('#tk-list > .tk-colbar[data-pbar] > span')];
+    const rows = [...document.querySelectorAll('#tk-list .tk-prow')];
+    return { n: bar.length, cols: [2, 3, 4, 5, 6].map(i => [x(bar[i]), ...rows.map(row => x(row.children[i]))]),
+      h: rows.map(row => Math.round(row.getBoundingClientRect().height)) };
+  });
+  expect(g.n === 8 && g.cols.every(c => c.every(v => Math.abs(v - c[0]) <= 1)), `the columns of the summary are off: ${JSON.stringify(g)}`);
+  expect(g.h.every(v => v === g.h[0]), `the rows of the summary differ in height: ${g.h}`);
+  // a row unfolds to that person's open tasks, and folds again
+  await page.click('#tk-list .tk-prow[data-person="анна"]');
+  await until(() => document.querySelector('#tk-list .tk-ptasks .tk-row[data-tid]'), 'the row did not unfold', 3000);
+  const opened = await page.evaluate(() => ({
+    who: [...document.querySelectorAll('#tk-list .tk-ptasks .tk-row[data-tid]')].map(row => TK.data.tasks.find(x => x.id === +row.dataset.tid)?.who),
+    want: TK.data.tasks.filter(x => x.who === 'Анна' && x.status !== 'done').length,
+    expanded: document.querySelector('#tk-list .tk-prow[data-person="анна"] .tk-pchev').getAttribute('aria-expanded'),
+  }));
+  expect(opened.who.length === opened.want && opened.who.every(w => w === 'Анна') && opened.expanded === 'true', `the person's tasks: ${JSON.stringify(opened)}`);
+  await page.click('#tk-list .tk-prow[data-person="анна"] .tk-pchev');
+  await until(() => !document.querySelector('#tk-list .tk-ptasks'), 'the chevron did not fold the row', 3000);
+  // «Мои» without a name: the prompt only
+  await page.click('#tk-filters .tk-chip[data-scope="mine"]');
+  await until(() => document.querySelector('#tk-list .tk-meask') && !document.querySelector('#tk-list .tk-row'), '«Мои» without a name shows tasks', 3000);
+});
+
+await step('tasks: my own first', async () => {
+  // the name picked from the prompt: the tab opens on «Мои»
+  await page.click('#tk-list .tk-meask .tk-mini:has-text("Мария")');
+  await until(() => tkMe() === 'мария' && tkScope() === 'mine' && !document.querySelector('#tk-list .tk-meask') && document.querySelector('#tk-list .tk-row[data-tid]'), 'the name did not open «Мои»', 5000);
+  const r = await page.evaluate(() => {
+    const ids = sel => [...document.querySelectorAll(sel)].map(row => TK.data.tasks.find(x => x.id === +row.dataset.tid));
+    const shown = ids('#tk-list .tk-group:not(.tk-fold) .tk-row[data-tid]');
+    return { who: shown.map(x => x.who), n: shown.length, want: TK.data.tasks.filter(x => x.who === 'Мария' && x.status !== 'done').length,
+      first: document.querySelector('#tk-list .tk-group')?.classList.contains('pcard-over'),
+      fold: document.querySelector('#tk-list .tk-fold .pcd-n')?.textContent, foldRows: document.querySelectorAll('#tk-list .tk-fold .tk-row').length,
+      head: document.getElementById('tk-sub').textContent, chip: document.querySelector('#tk-filters .tk-chip[data-scope="mine"] .tk-chip-n')?.textContent };
+  });
+  expect(r.n === r.want && r.who.every(w => w === 'Мария'), `«Мои» holds others' tasks: ${JSON.stringify(r)}`);
+  expect(r.first, 'the overdue ones are not first');
+  expect(r.fold === '1' && r.foldRows === 0, `the done ones are not folded: ${JSON.stringify(r)}`);
+  expect(r.head.startsWith('Мои задачи') && r.chip === String(r.want), `the head and the chip do not count mine: ${r.head} / ${r.chip}`);
+  await page.click('#tk-list .tk-fold .tk-fold-btn');
+  await until(() => document.querySelectorAll('#tk-list .tk-fold .tk-row.tk-done').length === 1, '«Выполнено» did not unfold', 3000);
+  // «Жду от других»: what Мария asked others for
+  await page.click('#tk-filters .tk-chip[data-scope="waiting"]');
+  await sleep(200);
+  const w = await page.evaluate(() => [...document.querySelectorAll('#tk-list .tk-row[data-tid]')].map(row => TK.data.tasks.find(x => x.id === +row.dataset.tid)?.what).sort());
+  expect(JSON.stringify(w) === JSON.stringify(['Прислать смету', 'Проверить договор']), `«Жду от других»: ${w}`);
+  // «Остальные»: no row of hers; «Все задачи» the full list
+  await page.click('#tk-filters .tk-chip[data-scope="others"]');
+  await until(() => document.querySelector('#tk-list .tk-prow'), 'no summary in «Остальные»', 3000);
+  expect(await page.evaluate(() => !document.querySelector('#tk-list .tk-prow[data-person="мария"]') && document.getElementById('tk-status-box').classList.contains('tk-tbg-off')),
+    'the user has a row among the others, or the state is not greyed in the summary');
+  await page.click('#tk-filters .tk-chip[data-scope="all"]');
+  await until(() => document.querySelectorAll('#tk-list .tk-row[data-tid]').length === TK.data.tasks.filter(x => x.status !== 'done').length, '«Все задачи» is not the full list', 3000);
+  if (shots) await page.screenshot({ path: `${shots}/tasks-mine.png` });
+  await page.evaluate(async () => {
+    for (const id of window.__tkMade || []) await fetch(`/api/tasks/${id}`, { method: 'DELETE' });
+    await tkSaveMyName('');
+    TK.scope = null; TK.doneOpen = false; TK.pOpen.clear();
+    await loadTasks();
+  });
+  await page.setViewportSize({ width: 1300, height: 860 });
 });
 
 // The player docked under the other sections (reported by the user: a recording played on after another section was
