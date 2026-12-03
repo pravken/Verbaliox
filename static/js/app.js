@@ -194,7 +194,7 @@ async function saveOrphanRecordings() {
 document.addEventListener('DOMContentLoaded', () => {
   setTimeout(saveOrphanRecordings, 2000);
   setTimeout(saveOrphanRecordings, 35000);  // past the 30 s of silence the server waits for
-  state.autoScroll = true;
+  setAutoScroll(txNavFollowSaved());  // the switch beside «Чат | Текст» (txnav.js), kept between sessions
   loadSummaryTemplates();
   setUILanguage(state.uiLang);
   updateVolumeUI();
@@ -250,6 +250,7 @@ document.addEventListener('DOMContentLoaded', () => {
         activeSegEl.scrollIntoView({ behavior: scrollMotion(), block: 'center' });
       }
     }
+    txNavTick();  // the contents in the margin and «К звучащей фразе» (txnav.js)
   });
 
   loadSystemInfo();
@@ -444,6 +445,7 @@ function renderChaptersBar() {
   document.getElementById('chapters-all').textContent = t('chaptersAll').replace('{n}', () => _chapters.length);
   rpRenderChapters();  // the same chapters as bands of the player's wave
   updateActiveChapter(document.getElementById('media-player')?.currentTime || 0);
+  txNavRender();  // and as «Содержание» in the margin of the text (txnav.js)
 }
 
 function updateActiveChapter(cur) {

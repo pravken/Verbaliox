@@ -326,16 +326,6 @@ async function toggleVideoPip() {
   }
 }
 
-function toggleAutoScroll() {
-  state.autoScroll = state.autoScroll === false ? true : false;
-  const btn = document.getElementById('autoscroll-btn');
-  if (btn) {
-    btn.className = state.autoScroll
-      ? 'ui-btn ui-btn-active'
-      : 'ui-btn ui-btn-subtle';
-  }
-}
-
 // --- Keyboard shortcuts (listed in the "?" window). Codes, not letters: they work in any layout ---
 function isTypingTarget(el) {
   return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));

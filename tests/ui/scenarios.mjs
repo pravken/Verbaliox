@@ -94,7 +94,7 @@ await step('import window', async () => {
 
 // Reading: a recording opens with its text; the recognition is one button that says it opens («версии и
 // действия ▾», asked by the user: two rows always in sight for what is done once); it opens the row, with
-// the precise mode among its choices. «Без запинок» and «Автопрокрутка» are in the view menu
+// the precise mode among its choices. «Без запинок» and «Следовать за речью» are in the view menu
 await step('read a recording', async () => {
   await page.evaluate(() => openMeeting(1));
   await until(() => document.querySelectorAll('#transcript-container .segment-row').length > 0, 'no transcript lines', 8000);
@@ -123,7 +123,7 @@ await step('read a recording', async () => {
   expect(!(await page.isVisible('#chapters-bar')), 'the chapters are shown twice');
   await page.click('#tx-view-btn');
   const items = await page.$$eval('#tx-view-menu button', els => els.map(e => e.textContent.trim()));
-  expect(items.some(x => /Без запинок/.test(x)) && items.some(x => /Автопрокрутка/.test(x)), 'the display toggles are not in the view menu');
+  expect(items.some(x => /Без запинок/.test(x)) && items.some(x => /Следовать за речью/.test(x)), 'the display toggles are not in the view menu');
   const before = await page.evaluate(() => !!state.noFillers);
   await page.click('#tx-view-menu button:has-text("Без запинок")');
   expect(await page.evaluate(() => !!state.noFillers) !== before, '«Без запинок» did not switch');
@@ -312,6 +312,94 @@ await step('recording details', async () => {
   const acts = await page.$$eval('#info-content .kv-acts button', els => els.map(e => e.dataset.click));
   for (const fn of ['recReconfigure', 'openResplitDialog', 'recRegenFromInfo', 'recMoveFromInfo']) expect(acts.includes(fn), `no ${fn} in «Сведения»`);
   await page.evaluate(() => openRecordTab('transcript'));
+});
+
+// The margins of the text (asked by the user: wide empty margins beside the column): «Содержание» on the left lists
+// the chapters, the current one marked, a click moves the player; «К звучащей фразе» comes while it plays and the text
+// was scrolled away, and brings the phrase back with following on. The switch «Следовать» beside «Чат | Текст» and the
+// item of «Оригинал ▾» say the same. A narrow window hides the contents; the button sits in the corner; nothing
+// covers the player or the bars above the text
+await step('margins of the text: contents and back to the phrase', async () => {
+  const rect = (sel) => page.evaluate(s => { const b = document.querySelector(s).getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; }, sel);
+  const playAway = () => page.evaluate(async () => {
+    const p = document.getElementById('media-player');
+    p.muted = true;
+    p.currentTime = 50;
+    await p.play().catch(() => {});
+    document.getElementById('transcript-inner').style.paddingBottom = '1400px';  // ten demo lines: room to scroll away
+    document.getElementById('transcript-container').scrollTop = 0;
+  });
+  const stop = () => page.evaluate(() => {
+    document.getElementById('media-player').pause();
+    document.getElementById('transcript-inner').style.paddingBottom = '';
+    setAutoScroll(true);
+  });
+  try {
+    await page.setViewportSize({ width: 1680, height: 900 });
+    await page.evaluate(async () => { switchAppView('library'); await openMeeting(1); openRecordTab('transcript'); setTxLayout('chat'); });
+    await until(() => !document.getElementById('tx-toc').hidden && document.querySelectorAll('#tx-toc .txn-row').length === 3,
+      'the contents is not shown beside the text');
+    const titles = await page.$$eval('#tx-toc .txn-title', els => els.map(e => e.textContent));
+    expect(titles.join() === 'Начало,Сроки,Итоги', `the contents lists: ${titles}`);
+    const [toc, inner, box] = [await rect('#tx-toc'), await rect('#transcript-inner'), await rect('#transcript-container')];
+    expect(toc.r <= inner.l - 8 && toc.t >= box.t && toc.b <= box.b, `the contents overlaps the text or leaves its area: ${JSON.stringify({ toc, inner, box })}`);
+    // a click moves the player to the chapter and marks it; the text column stays where it was
+    await page.evaluate(() => document.getElementById('media-player').pause());
+    await page.click('#txn-1');
+    await until(() => Math.abs(document.getElementById('media-player').currentTime - 18) < 0.6, 'a chapter did not move the player');
+    await until(() => document.getElementById('txn-1').classList.contains('txn-on'), 'the chapter clicked is not marked');
+    expect((await rect('#transcript-inner')).l === inner.l, 'the text column moved');
+
+    // the switch and the menu item say the same
+    expect(await page.isVisible('#autoscroll-btn'), 'no visible switch to follow the speech');
+    const menuSays = async () => { await page.click('#tx-view-btn'); const x = await page.$eval('#tx-view-menu', el => [...el.querySelectorAll('button')].find(b => /Следовать за речью/.test(b.textContent))?.textContent.includes('✓')); await page.keyboard.press('Escape'); await page.evaluate(() => hideTxViewMenu()); return x; };
+    expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'true' && await menuSays() === true, 'following is not on at first');
+    await page.click('#autoscroll-btn');
+    expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'false', 'the switch did not turn off');
+    expect(await menuSays() === false, 'the menu still ticks following');
+    await page.click('#tx-view-btn');
+    await page.click('#tx-view-menu button:has-text("Следовать за речью")');
+    expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'true', 'the menu item did not turn the switch on');
+
+    // following off, playing, the text scrolled to the top: the button points down to the phrase heard
+    await page.evaluate(() => setAutoScroll(false));
+    await playAway();
+    await until(() => document.getElementById('tx-fab').classList.contains('txn-fab-on') && txNav.dir === 'down', 'no «К звучащей фразе» after scrolling away');
+    const [fab, inner2, footer] = [await rect('#tx-fab'), await rect('#transcript-inner'), await rect('#player-footer')];
+    expect(fab.l >= inner2.r && fab.b <= footer.t, `the button is not in the right margin above the player: ${JSON.stringify({ fab, inner2, footer })}`);
+    await page.click('#tx-fab');
+    await until(() => { const el = document.querySelector('#transcript-inner .segment-active'); const c = document.getElementById('transcript-container').getBoundingClientRect();
+      if (!el) return false; const r = el.getBoundingClientRect(); return r.top >= c.top && r.bottom <= c.bottom; }, 'the phrase heard did not come back into view');
+    expect(await page.evaluate(() => state.autoScroll === true && document.getElementById('autoscroll-btn').getAttribute('aria-checked') === 'true'), 'the button did not turn following on');
+    await until(() => !document.getElementById('tx-fab').classList.contains('txn-fab-on'), 'the button stayed after the phrase came back');
+    await stop();
+
+    // no chapters: the speakers with their share; a click goes to that speaker's next phrase
+    const saved = await page.evaluate(() => { const c = state.activeMeeting.summaries.chapters; state.activeMeeting.summaries.chapters = ''; renderChaptersBar(); return c; });
+    try {
+      expect(await page.locator('#tx-toc .txn-spk').count() === 3, 'without chapters the speakers are not listed');
+      await page.evaluate(() => { document.getElementById('media-player').currentTime = 0; document.getElementById('transcript-container').scrollTop = 0; });
+      const who = await page.evaluate(() => txNav.items[0].id);
+      await page.click('#txn-0');
+      await until((id) => { const at = document.getElementById('media-player').currentTime;
+        return state.activeMeeting.segments.some(s => s.speaker === id && Math.abs(s.start - at) < 0.3 && s.start > 0.1); }, 'a speaker did not lead to their next phrase', 3000, who);
+    } finally {
+      await page.evaluate((c) => { state.activeMeeting.summaries.chapters = c; renderChaptersBar(); }, saved);
+    }
+
+    // a narrow window: no contents, the button in the corner of the text, over neither the player nor the bars
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await until(() => document.getElementById('tx-toc').hidden, 'the contents stays in a narrow window');
+    await page.evaluate(() => setAutoScroll(false));
+    await playAway();
+    await until(() => document.getElementById('tx-fab').classList.contains('txn-fab-on'), 'no «К звучащей фразе» in a narrow window');
+    const [fab2, box2, footer2, bar2] = [await rect('#tx-fab'), await rect('#transcript-container'), await rect('#player-footer'), await rect('#tx-subbar')];
+    expect(fab2.r <= box2.r && fab2.t >= box2.t && fab2.b <= footer2.t && fab2.t >= bar2.b, `the button in a narrow window: ${JSON.stringify({ fab2, box2, footer2, bar2 })}`);
+    expect(await page.evaluate(() => document.getElementById('tx-fab').classList.contains('txn-fab-corner')), 'the button is not in the corner');
+  } finally {
+    await stop().catch(() => {});
+    await page.setViewportSize({ width: 1300, height: 860 });
+  }
 });
 
 // The player minimized to one line and back; the choice is kept; the thin track still seeks

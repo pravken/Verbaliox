@@ -2077,6 +2077,7 @@ function renderTranscriptNow() {
           <button type="button" id="tx-show-all" class="ui-btn ui-btn-subtle" data-click="showAllTxLines">${escapeHtml(t('txShowAllLines'))}</button></div>`
       : `<div class="py-20 text-center text-xs text-apple-tertiary">${escapeHtml(t(why))}</div>`;
     rebuildPlaybackIndex();
+    txNavRender();
     return;
   }
 
@@ -2099,6 +2100,7 @@ function renderTranscriptNow() {
   }
   rebuildPlaybackIndex();
   rpOnTranscript();
+  txNavRender();  // the margins beside the text (txnav.js)
 }
 
 function estimateChunkHeight(k) {
