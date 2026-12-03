@@ -2888,6 +2888,8 @@ button.cal-item:hover { background: rgba(255, 255, 255, 0.12); }
 .lt-sa svg { width: 16px; height: 16px; flex: none; opacity: 0.85; }
 .lt-sa:hover { background: rgba(255, 255, 255, 0.09); color: #FFFFFF; }
 .lt-sa-more { width: 28px; padding: 0; justify-content: center; font-size: 16px; letter-spacing: 1px; }
+/* «Выбрать все (N)» beside the count: the rest of the recordings shown, in the accent (a choice, not an action on them) */
+.lt-sa-all { margin-left: 4px; color: var(--accent-text); }
 /* «Удалить» stands out (asked by the user): a red fill of its own, the rest stay quiet */
 .lt-sa-danger { margin-left: 2px; padding: 0 12px; background: rgba(255, 69, 58, 0.18); box-shadow: inset 0 0 0 1px rgba(255, 69, 58, 0.45); color: #FF9F97; font-weight: 600; }
 .lt-sa-danger svg { opacity: 1; }
@@ -2927,13 +2929,23 @@ button.cal-item:hover { background: rgba(255, 255, 255, 0.12); }
 .lt-colpop-f { display: flex; justify-content: space-between; margin-top: 8px; }
 .lt-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 24px 20px; outline: none; }
 .lt-body { font-size: var(--fs-ui); color: #E5E5EA; }
-/* One card per group: the frame, the icon of its kind, its name and how many it holds */
-.lt-card { margin-bottom: 12px; padding: 10px 12px 6px; border-radius: 12px; background: var(--card); border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.08)); }
-.lt-card-h { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 0 4px; font-size: var(--fs-ui); font-weight: 600; line-height: 24px; color: #F5F5F7; }
-.lt-card-ic { flex: none; width: 24px; height: 24px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; background: rgb(var(--accent-rgb) / 0.12); color: var(--accent-text); }
-.lt-card-n { margin-left: 2px; font-weight: 500; font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
-/* The rows: one grid for the header and every row (the columns of «Колонки» in the table) */
-.lt-hrow, .lt-row:not(.lt-tile) { display: grid; grid-template-columns: var(--lt-tpl); column-gap: 12px; align-items: center; }
+/* One table under the bar of the column names (asked by the user: as a file manager's list, not a card per day):
+   its frame and padding are the former card's, so the rows stand where they stood */
+.lt-tbl { margin-bottom: 12px; padding: 4px 12px 6px; border-radius: 12px; background: var(--card); border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.08)); }
+/* A group as a row of the table: the chevron over the boxes, the name from the column of the kind, in the accent's
+   smaller type (a section's label, not a recording's title), the count and a hairline to the edge; a click folds it */
+.lt-grp { width: 100%; height: 30px; margin: 8px 0 0; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: inherit; font-family: inherit; text-align: left; cursor: pointer; user-select: none; }
+.lt-tbl > .lt-grp:first-child { margin-top: 0; }
+.lt-grp:hover { background: rgba(255, 255, 255, 0.035); }
+.lt-grp-chev { display: inline-flex; justify-content: center; width: 15px; color: var(--hc-dim, #8E8E93); transform: rotate(90deg); transition: transform var(--dur-fast); }
+.lt-grp-shut .lt-grp-chev { transform: none; }
+.lt-grp:hover .lt-grp-chev { color: #F5F5F7; }
+.lt-grp-b { grid-column: 2 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lt-grp-l { flex: 0 1 auto; font-size: var(--fs-label); font-weight: 600; letter-spacing: 0.02em; color: var(--accent-text); }
+.lt-grp-n { flex: none; font-size: var(--fs-label); font-weight: 500; color: var(--hc-dim, #8E8E93); font-variant-numeric: tabular-nums; }
+.lt-grp-line { flex: 1 1 0; min-width: 16px; height: 1px; background: var(--hc-line, rgba(255, 255, 255, 0.08)); }
+/* The rows: one grid for the header, every row and the group rows (the columns of «Колонки» in the table) */
+.lt-hrow, .lt-row:not(.lt-tile), .lt-grp { display: grid; grid-template-columns: var(--lt-tpl); column-gap: 12px; align-items: center; }
 /* The names of the columns: one bar framed like a card above all the cards, sticky; 1px border + 24px
    padding = the card's border + its padding + the row's padding, so each name stands over its column */
 .lt-hrow { position: sticky; top: 0; z-index: 3; margin-bottom: 10px; padding: 7px 24px; border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.08)); border-radius: 10px; background: var(--sidebar); font-size: var(--fs-label); font-weight: 600; color: var(--hc-dim, #A1A1A6); white-space: nowrap; }
@@ -2948,10 +2960,11 @@ button.cal-item:hover { background: rgba(255, 255, 255, 0.12); }
 .lt-rs:hover::after, .lt-resizing .lt-rs::after { background: var(--accent); width: 2px; }
 .lt-resizing, .lt-resizing * { cursor: col-resize !important; user-select: none; }
 .lt-row { cursor: pointer; user-select: none; }
-.lt-row:not(.lt-tile) { min-height: 38px; padding: 4px 12px; border-top: 1px solid rgba(255, 255, 255, 0.05); border-radius: 6px; }
-.lt-card-h + .lt-row { border-top-color: transparent; }
+/* denser than they were, as a file manager's list (asked by the user); «Задачи» keeps the same heights */
+.lt-row:not(.lt-tile) { min-height: 34px; padding: 3px 12px; border-top: 1px solid rgba(255, 255, 255, 0.05); border-radius: 6px; }
+.lt-grp + .lt-row, .lt-tbl > .lt-row:first-child { border-top-color: transparent; }
 /* «Строки: Компактные» of «Колонки»: lower rows, without the second line of the places found */
-.lt-dense .lt-row:not(.lt-tile) { min-height: 30px; padding-top: 2px; padding-bottom: 2px; }
+.lt-dense .lt-row:not(.lt-tile) { min-height: 28px; padding-top: 2px; padding-bottom: 2px; }
 .lt-dense .lt-row .lt-snip { display: none; }
 .lt-row:not(.lt-tile):hover { background: rgba(255, 255, 255, 0.035); }
 .lt-row.lt-on:not(.lt-tile) { background: rgb(var(--accent-rgb) / 0.12); }
@@ -2963,6 +2976,9 @@ button.cal-item:hover { background: rgba(255, 255, 255, 0.12); }
 .lt-cbx { position: relative; width: 15px; height: 15px; box-sizing: border-box; border: 1.5px solid rgba(255, 255, 255, 0.3); border-radius: 4px; display: inline-block; }
 .lt-cbx:hover { border-color: rgba(255, 255, 255, 0.6); }
 .lt-cbx.on { border-color: var(--accent); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.3l2.9 2.9 6-6.4' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat; }
+/* the box over the rows' boxes in the bar of the column names: «Выбрать все», a dash while some are selected */
+.lt-cbx-all { padding: 0; margin: 0; vertical-align: middle; background: none; cursor: pointer; }
+.lt-cbx.mixed { border-color: var(--accent); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E") center / 12px no-repeat; }
 .lt-name { display: flex; flex-direction: column; justify-content: center; min-width: 0; font-weight: 500; color: #F5F5F7; }
 .lt-name mark, .lt-snip mark { background: rgba(255, 214, 10, 0.25); color: #FFD60A; border-radius: 3px; padding: 0 2px; }
 .lt-snip { display: flex; gap: 8px; min-width: 0; max-width: 100%; padding: 2px 0; border: 0; background: none; font-size: var(--fs-caption); font-weight: 400; color: var(--hc-dim, #AEAEB2); text-align: left; cursor: pointer; }
@@ -2970,6 +2986,8 @@ button.cal-item:hover { background: rgba(255, 255, 255, 0.12); }
 .lt-snip-t { flex: none; font-family: var(--font-mono); font-size: var(--fs-label); color: var(--accent-text); }
 .lt-ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lt-mono { font-family: var(--font-mono); font-size: var(--fs-label); color: #D1D1D6; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* «Длительность» at the right edge of its column, one form for all rows (ltDur): the colons stand in one line */
+.lt-c-duration, .lt-hc[data-col="duration"] .lt-th { padding-right: 6px; text-align: right; }
 .lt-dim { color: var(--hc-dim, #8E8E93); }
 .lt-ft { display: flex; min-width: 0; }
 .lt-ft .lib-ft { max-width: 100%; min-width: 0; }
@@ -4307,7 +4325,7 @@ body.db-dragging-now, body.db-dragging-now * { cursor: grabbing !important; }
 .sx-card-hd > .pcd-ic + h4 { grid-column: 2; line-height: 24px; }
 .sx-card-hd > .pcd-ic + h4 + * { margin-top: 6px; }
 
-/* «Задачи» to the pixel as «Записи» (the values of .lt-head, .lt-bar, .lt-card, .lt-row and .lt-hrow of
+/* «Задачи» to the pixel as «Записи» (the values of .lt-head, .lt-bar, .lt-tbl, .lt-row and .lt-hrow of
    static/js/libtable.js): the head, one bar of 36px (filters on the left; the view, the grouping and
    «Колонки» on the right), the cards, the rows and the bar of the column names */
 :is(#tasks-view, #people-view, #dashboard-view) .tk-head.tk-head-lt { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; min-height: 64px; padding: 12px 24px 8px; box-sizing: border-box; background: none; border-bottom: 0; }
@@ -4330,8 +4348,8 @@ body.db-dragging-now, body.db-dragging-now * { cursor: grabbing !important; }
 #tasks-view .tk-list { padding: 0 24px 20px; gap: 0; }
 #tasks-view .tk-group.pcard { display: block; margin-bottom: 12px; padding: 10px 12px 6px; }
 #tasks-view .tk-group .tk-group-head { margin: 0 0 6px; padding: 0 4px; line-height: 24px; }
-#tasks-view .tk-group .tk-row { min-height: 38px; padding: 4px 12px; column-gap: 12px; row-gap: 0; box-sizing: border-box; }
-#tasks-view .tk-dense .tk-group .tk-row { min-height: 30px; padding-top: 2px; padding-bottom: 2px; }
+#tasks-view .tk-group .tk-row { min-height: 34px; padding: 3px 12px; column-gap: 12px; row-gap: 0; box-sizing: border-box; }
+#tasks-view .tk-dense .tk-group .tk-row { min-height: 28px; padding-top: 2px; padding-bottom: 2px; }
 #tasks-view .tk-colbar { margin-bottom: 10px; padding: 7px 24px; column-gap: 12px; border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.08)); border-radius: 10px; background: var(--sidebar); font-size: var(--fs-label); font-weight: 600; color: var(--hc-dim, #A1A1A6); white-space: nowrap; }
 #tasks-view .tk-colbar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #tasks-view .tk-tcards { padding: 0 0 6px; }
@@ -4732,7 +4750,7 @@ button.sc-at:hover { color: var(--accent-text); }
 #home-view, #dashboard-view, #libtable-view, #ask-view, #settings-view, .settings-page { background: var(--bg-deep); }
 /* the cards of the sections a step darker than --card (asked by the user); menus and windows keep --card */
 :root { --sec-card: #1C1E22; }
-.hm-card, .db-w, .settings-card, .lt-card, .pcard, .imp-cardsec { background: var(--sec-card); border: 1px solid var(--line); border-radius: 12px; }
+.hm-card, .db-w, .settings-card, .lt-tbl, .pcard, .imp-cardsec { background: var(--sec-card); border: 1px solid var(--line); border-radius: 12px; }
 /* «Словарь» and «Настройки»: the same head metrics as «Записи», «Задачи», «Обзор» — a 36px icon square 24px from
    the edge, a 20px title beside it (measured: they sat 4–8px apart) */
 .dc-head { gap: 12px; min-height: 64px; padding: 12px 24px 8px; box-sizing: border-box; }

@@ -1,7 +1,8 @@
 // Verbaliox page script: the section «Записи» (static/parts/libtable.html, docs/pult-plan.md, stage 4).
 // Four views of the library: «Таблица» (the columns chosen in «Колонки», sorted by a click on a header,
 // widths dragged at its edge), «Компактно», «Карточки» and «Папки» (the folder tree beside the list).
-// The recordings are grouped by day in cards; the search finds titles, people and features here and the
+// One table under the bar of the column names: the groups (by day, feature or folder) are rows in it, a click on one
+// folds it (as «Группировать» of a file manager); the search finds titles, people and features here and the
 // words of the transcripts on the server (/api/meetings/search), whose places are shown under the title.
 // A click opens a recording; the box at its left, Ctrl and Shift select, and the bar of the selection
 // takes the place of the filters. Kept per computer in localStorage.
@@ -33,9 +34,11 @@ const LT_KEY = 'verbaliox_library_table';
 // The box and the kind of file before the name, in every view
 const LT_LEAD = '22px 18px';
 
-const LT = { prefs: null, cur: null, anchor: null, q: '', ids: [], taskCounts: null, hits: null, hitsQ: '', chip: 'all', colsOpen: false,
+// ids: every recording shown (the search and the filters applied: the selection, Ctrl+A, «Выбрать все»); vis: those of
+// them in the groups not folded, in their order (Shift, the arrows)
+const LT = { prefs: null, cur: null, anchor: null, q: '', ids: [], vis: [], longDur: false, taskCounts: null, hits: null, hitsQ: '', chip: 'all', colsOpen: false,
   pressed: false, later: false,  // a press in the table (a click, a column dragged): the progress waits for its end
-  rest: [], drawn: 0, row: null, endWatch: null };  // the rows not drawn yet (ltRenderMore), how many are drawn
+  rest: [], drawn: 0, row: null, endWatch: null };  // the rows and group rows not drawn yet (ltRenderMore), how many rows are drawn
 // Rows drawn at a time: «Записи» of a library of 1200 recordings drew every row at once, 59 000 elements and a
 // second before the page answered (audit K19); the next ones are drawn as the table is scrolled to its end
 const LT_CHUNK = 150;  // a press in the table (a click, a column dragged): the progress waits for its end
@@ -46,6 +49,7 @@ const LT_ICON = {
   feature: '<path d="M4 12V5a1 1 0 011-1h7l8 8-8 8z"/><circle cx="8.5" cy="8.5" r="1.3"/>',
   folder: '<path d="M3.5 7.5a2 2 0 012-2h4l2 2h7a2 2 0 012 2v8a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/>',
   none: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 10h8M8 14h5"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
   reset: '<path d="M4 12a8 8 0 108-8 8.3 8.3 0 00-6 2.6L4 9"/><path d="M4 4v5h5"/>',
   // «Колонки»: the sliders, as in «Задачи» (a gear here, sliders there)
   cols: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
@@ -75,6 +79,8 @@ function ltPrefs() {
     view: LT_VIEWS.includes(p.view) ? p.view : 'table',
     dense: p.dense === true || p.view === 'compact',  // «Строки: Компактные» (the former view «Компактно»)
     folder: typeof p.folder === 'string' ? p.folder : '',  // the folder open in «Папки»: its id, or 'none'
+    // the groups folded, per grouping: { day: ['2026-03-12', …], feature: ['4', ''] }
+    collapsed: p.collapsed && typeof p.collapsed === 'object' && !Array.isArray(p.collapsed) ? p.collapsed : {},
     addedShown: true,
     addedGroup: true,
   };
@@ -152,26 +158,25 @@ function ltRecFrom(m) {
 function ltRecTip(m) {
   const at = m.recorded_at || m.created_at;
   const from = ltRecFrom(m);
-  return `${t('ltCol_date')}: ${ltDate(at, false, true)}${from ? ` — ${t(`ltRecFrom_${from}`)}` : ''}`;
+  return `${t('ltCol_date')}: ${ltDate(at, true)}${from ? ` — ${t(`ltRecFrom_${from}`)}` : ''}`;
 }
 
-// The day headings of «Таблица»: «По дням записи» (recorded_at) or «По дням добавления» (created_at)
-function ltDayField() {
-  return ltPrefs().group === 'added' ? 'created_at' : 'recorded_at';
-}
-
-// «Дата» in one form down the column: the time under a day's heading, the day and the time without one
-function ltDate(s, timeOnly = false, fullYear = false) {
+// «Дата записи» and «Добавлено» in one form down the column: the day and the time, under a day's group row too
+// (asked by the user: a column named a date showed only the time)
+function ltDate(s, fullYear = false) {
   const d = ltParseDate(s);
   if (!d) return '';
   const time = `${ltPad(d.getHours())}:${ltPad(d.getMinutes())}`;
-  if (timeOnly) return time;
   const year = fullYear ? `.${d.getFullYear()}` : d.getFullYear() === new Date().getFullYear() ? '' : `.${String(d.getFullYear()).slice(2)}`;
   return `${ltPad(d.getDate())}.${ltPad(d.getMonth() + 1)}${year} ${time}`;
 }
 
-function ltByDay() {
-  return ['day', 'added'].includes(ltPrefs().group) && ltPrefs().view !== 'cards' && ltPrefs().view !== 'folders';
+// «Длительность» in one form for every row of the list (asked by the user: 00:03, 01:00:57 and 18:51 side by side):
+// H:MM:SS for all once one recording shown lasts an hour or more (LT.longDur, renderLibTable), MM:SS otherwise
+function ltDur(sec) {
+  sec = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return LT.longDur ? `${h}:${ltPad(m)}:${ltPad(s)}` : `${ltPad(m + h * 60)}:${ltPad(s)}`;
 }
 
 // --- The cells ---
@@ -295,9 +300,9 @@ function ltCell(col, m) {
   switch (col) {
     case 'name': return ltNameCell(m);
     case 'feature': return ltFeatureCell(m);
-    case 'date': return `<span class="lt-mono" title="${escapeHtml(ltRecTip(m))}">${escapeHtml(ltDate(m.recorded_at || m.created_at, ltByDay() && ltDayField() === 'recorded_at'))}</span>`;
-    case 'added': return `<span class="lt-mono" title="${escapeHtml(`${t('ltCol_added')}: ${ltDate(m.created_at, false, true)}`)}">${escapeHtml(ltDate(m.created_at, ltByDay() && ltDayField() === 'created_at'))}</span>`;
-    case 'duration': return m.duration ? `<span class="lt-mono">${escapeHtml(formatTime(m.duration))}</span>` : LT_DASH;
+    case 'date': return `<span class="lt-mono" title="${escapeHtml(ltRecTip(m))}">${escapeHtml(ltDate(m.recorded_at || m.created_at))}</span>`;
+    case 'added': return `<span class="lt-mono" title="${escapeHtml(`${t('ltCol_added')}: ${ltDate(m.created_at, true)}`)}">${escapeHtml(ltDate(m.created_at))}</span>`;
+    case 'duration': return m.duration ? `<span class="lt-mono">${escapeHtml(ltDur(m.duration))}</span>` : LT_DASH;
     case 'size': return m.size_bytes ? `<span class="lt-mono">${escapeHtml(formatSize(m.size_bytes))}</span>` : LT_DASH;
     case 'people': {
       const ps = ltPeople(m);
@@ -363,11 +368,11 @@ function ltSorted(list) {
   });
 }
 
-// [[kind, label, recordings]] in the order of the groups: days newest first (oldest first when the dates
+// [[kind, label, recordings, key]] in the order of the groups: days newest first (oldest first when the dates
 // are sorted up), features and folders by name, the recordings without one last
 function ltGroups(list) {
   const p = ltPrefs();
-  if (p.group === 'none') return [['none', t('ltAllRecordings'), list]];
+  if (p.group === 'none') return [['none', t('ltAllRecordings'), list, '']];
   const keyOf = {
     day: m => String(m.recorded_at || m.created_at || '').slice(0, 10),
     added: m => String(m.created_at || '').slice(0, 10),
@@ -389,7 +394,7 @@ function ltGroups(list) {
   const keys = [...buckets.keys()];
   if (p.group === 'day' || p.group === 'added') keys.sort((a, b) => (a < b ? 1 : a > b ? -1 : 0) * ((p.sort === 'date' || p.sort === 'added') && p.dir === 'asc' ? -1 : 1));
   else keys.sort((a, b) => (!a) - (!b) || _libCollator.compare(label(a), label(b)));
-  return keys.map(k => [p.group, label(k), buckets.get(k)]);
+  return keys.map(k => [p.group, label(k), buckets.get(k), k]);
 }
 
 // The recordings in the order «Записи» shows them (its search, filters, sort and groups), without drawing them
@@ -398,10 +403,52 @@ function ltOrderIds() {
   return (ltPrefs().view === 'table' ? ltGroups(shown).flatMap(g => g[2]) : shown).map(m => m.id);
 }
 
-// One card per group: the icon of its kind, its name and how many recordings it holds
-function ltCard(kind, label, n, inner, g = 0) {
-  return `<section class="lt-card" data-g="${g}"><h3 class="lt-card-h"><span class="lt-card-ic">${LT_SVG(LT_ICON[kind] || LT_ICON.none)}</span>`
-    + `<span class="lt-ell">${escapeHtml(label)}</span><b class="lt-card-n">${n}</b></h3>${inner}</section>`;
+// The groups folded in the grouping chosen (the prefs keep them per grouping)
+function ltCollapsed() {
+  return new Set((ltPrefs().collapsed[ltPrefs().group] || []).map(String));
+}
+
+function ltToggleGroup(key) {
+  const p = ltPrefs(), shut = ltCollapsed();
+  if (shut.has(key)) shut.delete(key); else shut.add(key);
+  ltSave({ collapsed: { ...p.collapsed, [p.group]: [...shut] } });
+  renderLibTable();
+}
+
+// A group's row inside the table (asked by the user: a card per day was a frame per day, and the day's name read as
+// a recording's title): the chevron over the boxes, the name in the accent's smaller type, the count, a hairline
+function ltGroupHead(x) {
+  const tip = t(x.closed ? 'ltGroupExpand' : 'ltGroupCollapse');
+  // out of the order of Tab, as the rows are: Tab from the table reaches the buttons of the current row (ltRove)
+  return `<button type="button" class="lt-grp${x.closed ? ' lt-grp-shut' : ''}" tabindex="-1" data-grp="${escapeHtml(x.key)}" aria-expanded="${!x.closed}" title="${escapeHtml(tip)}">`
+    + `<span class="lt-grp-chev">${LT_SVG(LT_ICON.chev, 12)}</span><span class="lt-grp-b"><span class="lt-grp-l lt-ell">${escapeHtml(x.label)}</span>`
+    + `<span class="lt-grp-n">${x.n}</span><span class="lt-grp-line" aria-hidden="true"></span></span></button>`;
+}
+
+// The box over the boxes of the rows: none, all («Снять выбор» on a click) or some of the recordings shown selected;
+// out of the order of Tab (Ctrl+A in the table selects all from the keyboard)
+function ltAllState() {
+  const n = state.multi.size;
+  return !n || !LT.ids.length ? 'none' : n >= LT.ids.length ? 'all' : 'some';
+}
+
+function ltAllBox() {
+  const s = ltAllState();
+  const tip = escapeHtml(t(s === 'all' ? 'ltClearSel' : 'ltSelectAll'));
+  return `<button type="button" tabindex="-1" class="lt-cbx lt-cbx-all${s === 'all' ? ' on' : s === 'some' ? ' mixed' : ''}" data-cbx-all role="checkbox"`
+    + ` aria-checked="${s === 'all' ? 'true' : s === 'some' ? 'mixed' : 'false'}" title="${tip}" aria-label="${tip}"></button>`;
+}
+
+function ltPaintAll() {
+  const old = document.querySelector('#lt-body [data-cbx-all]');
+  if (old) old.outerHTML = ltAllBox();
+}
+
+// Every recording shown selected (the search and the filters applied), or none when all of them are
+function ltSelectAll() {
+  if (ltAllState() === 'all') { clearLibSelection(); return; }
+  state.multi = new Set(LT.ids);
+  ltPaintPick();
 }
 
 // --- Drawing ---
@@ -440,27 +487,34 @@ function ltRowAttrs(m, extra = '') {
   return `class="lt-row${extra}${on ? ' lt-on' : ''}${LT.cur === m.id ? ' lt-cur' : ''}${open ? ' lt-open' : ''}" data-mid="${m.id}" draggable="true"`;
 }
 
-// «Таблица» and «Папки» are one table: the columns of «Колонки» in their order. In «Папки» the folder
-// column is left out (the tree says it) and the date is shown in full (no day's heading above it)
+// «Таблица» and «Папки» are one table: the columns of «Колонки» in their order, the groups as rows in it. In «Папки»
+// the folder column is left out and there is no group row (the tree says it)
 function ltTableHtml(groups, inFolders = false, budget = Infinity) {
   const p = ltPrefs();
   const cols = ltShownCols().filter(c => !(inFolders && c === 'folder'));
   const arrow = p.dir === 'asc' ? '▴' : '▾';
-  const head = '<span></span><span></span>' + cols.map(c => `<span data-col="${c}" class="lt-hc${p.sort === c ? ' lt-sorted' : ''}" title="${escapeHtml(t('ltSortTip'))}">`
+  const head = `<span>${ltAllBox()}</span><span></span>` + cols.map(c => `<span data-col="${c}" class="lt-hc${p.sort === c ? ' lt-sorted' : ''}" title="${escapeHtml(t('ltSortTip'))}">`
     + `<span class="lt-th">${escapeHtml(t(`ltCol_${c}`))}${p.sort === c ? `<span class="lt-arrow">${arrow}</span>` : ''}</span>`
     + (c === 'name' ? '' : `<span class="lt-rs" data-rs="${c}" title="${escapeHtml(t('ltResizeTip'))}"></span>`) + '</span>').join('');
   LT.row = m => `<div ${ltRowAttrs(m)}>${ltBox(m)}${ltKind(m)}` + cols.map(c => `<span class="lt-c lt-c-${c}">${ltCell(c, m)}</span>`).join('') + '</div>';
-  // every recording is in LT.ids (the selection, Shift, Ctrl+A, the keys), the first `budget` of them are drawn:
-  // a group none of whose rows is drawn yet has no card yet (ltRenderMore makes it)
-  let left = budget;
-  const body = groups.map(([kind, label, ms], g) => {
+  // every recording is in LT.ids (the selection, Ctrl+A), those of the groups not folded in LT.vis (Shift, the keys);
+  // the group rows and the rows in one list, of which the first `budget` rows are drawn (ltRenderMore the rest)
+  const heads = !inFolders && p.group !== 'none';
+  const shut = heads ? ltCollapsed() : new Set();
+  const items = [];
+  for (const [, label, ms, key] of groups) {
     for (const m of ms) LT.ids.push(m.id);
-    if (!ms.length) return left > 0 ? ltCard(kind, label, 0, `<div class="lt-none">${escapeHtml(t('ltFolderEmpty'))}</div>`, g) : '';
-    const now = left > 0 ? ms.slice(0, left) : [];
-    left -= now.length;
-    for (const m of ms.slice(now.length)) LT.rest.push({ g, kind, label, n: ms.length, m });
-    return now.length ? ltCard(kind, label, ms.length, now.map(LT.row).join(''), g) : '';
-  }).join('');
+    const closed = heads && shut.has(String(key));
+    if (heads) items.push({ key: String(key), label, n: ms.length, closed });
+    if (closed) continue;
+    for (const m of ms) { LT.vis.push(m.id); items.push({ m }); }
+  }
+  let cut = 0, rows = 0;
+  while (cut < items.length && !(items[cut].m && rows >= budget)) { if (items[cut].m) rows++; cut++; }
+  LT.rest = items.slice(cut);
+  const drawn = items.slice(0, cut).map(x => (x.m ? LT.row(x.m) : ltGroupHead(x))).join('');
+  const empty = inFolders && !items.length ? `<div class="lt-none">${escapeHtml(t('ltFolderEmpty'))}</div>` : '';
+  const body = drawn || empty ? `<div class="lt-tbl">${drawn}${empty}</div>` : '';
   const minW = ltTableMinW(cols);
   return { html: `<div class="lt-hrow">${head}</div>${body}`, tpl: ltTableTpl(cols), minW };
 }
@@ -474,7 +528,7 @@ function ltTile(m) {
   const pre = m.is_video
     ? `<div class="lt-tile-pre lt-vid"><img src="/api/meetings/${m.id}/thumb" loading="lazy" alt="" draggable="false" data-error="removeElement" data-error-args='[{"$": "el"}]'><span class="lt-play">▶</span></div>`
     : `<div class="lt-tile-pre">${Array.from({ length: 34 }, (_, k) => `<i style="height:${18 + Math.round(70 * Math.abs(Math.sin(k * 0.6 + m.id) * Math.cos(k * 0.2)))}%;background:${colors[k % colors.length]}"></i>`).join('')}</div>`;
-  const when = [on('date') ? ltDate(m.recorded_at || m.created_at) : '', on('duration') && m.duration ? formatTime(m.duration) : ''].filter(Boolean).join(' · ');
+  const when = [on('date') ? ltDate(m.recorded_at || m.created_at) : '', on('duration') && m.duration ? ltDur(m.duration) : ''].filter(Boolean).join(' · ');
   const chip = libFeatureChip(m);
   const more = [['added', () => `${t('ltCol_added')} ${ltDate(m.created_at)}`], ['folder', () => ltFolder(m)], ['tasks', () => { const n = ltTaskCount(m.id); return n ? `${t('ltCol_tasks')}: ${n}` : ''; }],
     ['lang', () => ltLang(m)], ['model', () => m.transcript_model || m.model_name || ''], ['size', () => (m.size_bytes ? formatSize(m.size_bytes) : '')]]
@@ -575,17 +629,18 @@ function renderLibTable(opts = {}) {
   }
   LT.taskCounts = null;
   LT.ids = [];
+  LT.vis = [];
   LT.rest = [];
+  LT.longDur = shown.some(m => Number(m.duration) >= 3600);
   // drawn again (a progress, a change of the selection's features) with as many rows as were scrolled to
   const budget = Math.max(LT_CHUNK, LT.drawn || 0);
   renderLibTableCount(all, shown);
-  if (!(opts.live && LT.colsOpen)) renderLibTableBar();
   let html = '', tpl = '', minW = 0;
   if (p.view === 'table') {
     ({ html, tpl, minW } = ltTableHtml(ltGroups(shown), false, budget));
   } else if (p.view === 'cards') {
     // one grid, the newest first: a day's group would leave a hole at the end of its row (the date is on each card)
-    for (const m of shown) LT.ids.push(m.id);
+    for (const m of shown) { LT.ids.push(m.id); LT.vis.push(m.id); }
     LT.row = ltTile;
     LT.rest = shown.slice(budget).map(m => ({ tile: true, m }));
     html = `<div class="lt-tiles">${shown.slice(0, budget).map(ltTile).join('')}</div>`;
@@ -603,7 +658,6 @@ function renderLibTable(opts = {}) {
     const kept = [...state.multi].filter(id => seen.has(id));
     if (kept.length !== state.multi.size) {
       state.multi = new Set(kept);
-      if (!(opts.live && LT.colsOpen)) renderLibTableBar();
       renderMeetingsSidebar();
     }
   }
@@ -612,9 +666,11 @@ function renderLibTable(opts = {}) {
   box.style.minWidth = minW ? `${minW}px` : '';
   const mark = ltFocusMark();
   box.innerHTML = html + (LT.rest.length ? '<div id="lt-more" class="lt-more" aria-hidden="true"></div>' : '');
+  // after the table is made: the bar's «Выбрать все» counts the recordings shown, the box over the rows follows
+  if (!(opts.live && LT.colsOpen)) renderLibTableBar();
   ltRove();
   ltFocusBack(mark);
-  LT.drawn = LT.ids.length - LT.rest.length;
+  LT.drawn = LT.vis.length - LT.rest.filter(x => x.m).length;
   ltWatchEnd();
   const empty = document.getElementById('lt-empty');
   const none = !shown.length && p.view !== 'folders';
@@ -626,34 +682,23 @@ function renderLibTable(opts = {}) {
   }
 }
 
-// The next rows (LT_CHUNK, or up to the recording `until`) drawn under the last ones: into the card of their group
-// when it is drawn, in a card of its own after it otherwise
+// The next rows (LT_CHUNK, or up to the recording `until`) drawn under the last ones, with the group rows between
+// them, in the table (or the grid of «Карточки»)
 function ltRenderMore(until) {
   const box = document.getElementById('lt-body');
   if (!box || !LT.rest.length) return false;
   let n = LT_CHUNK;
   if (until != null) {
-    const i = LT.rest.findIndex(x => x.m.id === until);
+    const i = LT.rest.findIndex(x => x.m && x.m.id === until);
     if (i < 0) return false;
-    n = Math.max(n, i + 1);
+    n = Math.max(n, LT.rest.slice(0, i + 1).filter(x => x.m).length);
   }
-  const take = LT.rest.splice(0, n);
-  if (take[0].tile) {
-    box.querySelector('.lt-tiles')?.insertAdjacentHTML('beforeend', take.map(x => ltTile(x.m)).join(''));
-  } else {
-    const holder = box.querySelector('.lt-hrow')?.parentElement;
-    for (let i = 0; holder && i < take.length;) {
-      const { g, kind, label, n: count } = take[i];
-      let j = i;
-      while (j < take.length && take[j].g === g) j++;
-      const rows = take.slice(i, j).map(x => LT.row(x.m)).join('');
-      const card = holder.querySelector(`:scope > .lt-card[data-g="${g}"]`);
-      if (card) card.insertAdjacentHTML('beforeend', rows);
-      else holder.insertAdjacentHTML('beforeend', ltCard(kind, label, count, rows, g));
-      i = j;
-    }
-  }
-  LT.drawn += take.length;
+  let cut = 0, rows = 0;
+  while (cut < LT.rest.length && !(LT.rest[cut].m && rows >= n)) { if (LT.rest[cut].m) rows++; cut++; }
+  const take = LT.rest.splice(0, cut);
+  const html = take.map(x => (x.m ? LT.row(x.m) : ltGroupHead(x))).join('');
+  box.querySelector(take[0].tile ? '.lt-tiles' : '.lt-tbl')?.insertAdjacentHTML('beforeend', html);
+  LT.drawn += rows;
   ltRove();
   ltWatchEnd();
   return true;
@@ -665,7 +710,7 @@ function ltWatchEnd() {
   if (!end) return;
   if (!LT.rest.length) { end.remove(); return; }
   const box = document.getElementById('lt-body');
-  if (end !== box.lastElementChild) box.appendChild(end);  // after the cards added
+  if (end !== box.lastElementChild) box.appendChild(end);  // after the table
   if (!LT.endWatch && typeof IntersectionObserver === 'function') {
     LT.endWatch = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) ltRenderMore(); },
       { root: document.getElementById('lt-scroll'), rootMargin: '0px 0px 800px 0px' });
@@ -761,6 +806,7 @@ function renderLibTableBar() {
   const p = ltPrefs();
   const n = state.multi.size;
   bar.classList.toggle('lt-selbar', n > 0);
+  ltPaintAll();
   if (n) {
     // quiet actions with their icons on the tint of the selection (asked by the user: a row of framed buttons
     // looked crude); ✕ with the count clears it, «Удалить» stands apart at the end
@@ -768,7 +814,10 @@ function renderLibTableBar() {
       + (args ? ` data-click-args='${args}'` : '') + (tip ? ` title="${escapeHtml(tip)}"` : '') + `>${pultIcon(ic)}<span>${escapeHtml(label)}</span></button>`;
     const ev = '[{"$": "event"}]';
     bar.innerHTML = `<button type="button" class="lt-sa-x" data-click="clearLibSelection" title="${escapeHtml(t('ltClearSel'))} (Esc)" aria-label="${escapeHtml(t('ltClearSel'))}">✕</button>`
-      + `<span class="lt-sel-n">${escapeHtml(t('libSelected').replace('{n}', () => n))}</span><span class="tk-grow"></span>`
+      + `<span class="lt-sel-n">${escapeHtml(t('libSelected').replace('{n}', () => n))}</span>`
+      // the rest of the recordings shown, as the box over the rows does
+      + (n < LT.ids.length ? `<button type="button" class="lt-sa lt-sa-all" data-click="ltSelectAll">${escapeHtml(t('ltSelectAllN').replace('{n}', () => LT.ids.length))}</button>` : '')
+      + '<span class="tk-grow"></span>'
       + act('ltBulkFolder', 'folder', t('ltToFolder'), { args: ev })
       + act('ltBulkFeature', 'tag', t('ltToFeature'), { args: ev })
       + act('ltBulkExport', 'down', t('export'), { args: ev })
@@ -990,9 +1039,10 @@ function ltToggle(id) {
 
 function ltPick(e, id) {
   if (e.shiftKey) {
-    const from = LT.ids.indexOf(LT.anchor ?? LT.cur);
-    const to = LT.ids.indexOf(id);
-    state.multi = new Set(from < 0 ? [id] : LT.ids.slice(Math.min(from, to), Math.max(from, to) + 1));
+    // the rows on screen between the two: a folded group's rows are not taken
+    const from = LT.vis.indexOf(LT.anchor ?? LT.cur);
+    const to = LT.vis.indexOf(id);
+    state.multi = new Set(from < 0 || to < 0 ? [id] : LT.vis.slice(Math.min(from, to), Math.max(from, to) + 1));
     LT.cur = id;
     document.getSelection()?.removeAllRanges();
   } else {
@@ -1016,9 +1066,9 @@ function ltPaintPick() {
 }
 
 function ltMove(step) {
-  if (!LT.ids.length) return;
-  const i = LT.ids.indexOf(LT.cur);
-  LT.cur = LT.ids[Math.max(0, Math.min(LT.ids.length - 1, i < 0 ? 0 : i + step))];
+  if (!LT.vis.length) return;
+  const i = LT.vis.indexOf(LT.cur);
+  LT.cur = LT.vis[Math.max(0, Math.min(LT.vis.length - 1, i < 0 ? 0 : i + step))];
   if (!document.querySelector(`#lt-body [data-mid="${LT.cur}"]`)) ltRenderMore(LT.cur);  // a row not drawn yet
   // the focus on a button of the row left: back to the table, so Tab reaches the buttons of the new current row
   if (document.activeElement?.closest?.('#lt-body [data-mid]')) document.getElementById('lt-scroll')?.focus({ preventScroll: true });
@@ -1042,6 +1092,9 @@ function ltOpen(id) {
     if (e.target.closest('.lt-rs')) return;
     const folder = e.target.closest('[data-folder]');
     if (folder) { ltSave({ folder: folder.dataset.folder }); renderLibTable(); return; }
+    if (e.target.closest('[data-cbx-all]')) { ltSelectAll(); return; }
+    const grp = e.target.closest('[data-grp]');
+    if (grp) { ltToggleGroup(grp.dataset.grp); return; }
     const hc = e.target.closest('.lt-hc[data-col]');
     if (hc) {
       const c = hc.dataset.col, p = ltPrefs();
