@@ -1374,3 +1374,139 @@ window.addEventListener('keydown', (e) => {
   const f = document.activeElement;
   if (back && (!f || f === document.body || !f.isConnected || vxLayerEl(top)?.contains(f))) back.focus();
 }, true);
+
+// --- The chosen segment glides (asked by the user): in every segmented switch one pill under the buttons carries
+// the look of the chosen one and slides to the button picked (left and width, 200 ms). The look stays the
+// family's own (styles.css: .seg-glide); the chosen button turns transparent only while its pill is there.
+// A redraw by innerHTML slides from where the pill was (kept per switch, and by the switch's place for a switch
+// drawn anew); a switch that had no size (hidden) gets its pill in place at once; a resize, the interface scale,
+// a font that loads or wrapped buttons move it with no glide. The tab bar of the top (#tb-main, #tb-record) has
+// its own (placeTabIndicators in shell.js) ---
+const SEG_GLIDE = [
+  ['.tk-seg', '.tk-seg-btn.tk-on'],
+  ['.lt-seg', '.lt-seg-b.on'],
+  ['.apple-segmented', '.apple-segment-btn.apple-segment-active'],
+  ['.xm-seg', '.xm-seg-btn.is-on'],
+  ['.tx-seg', '.tx-seg-btn.is-picked'],
+  ['.tx-layout', 'button[aria-checked="true"]'],
+  ['.cal-segs', '.cal-seg.cal-seg-on'],
+  ['.db-chsw', 'button.on'],
+  ['.db-wp', 'button.on'],
+  ['.rp-seg', 'button[aria-checked="true"]'],
+];
+const SEG_GLIDE_BOX = SEG_GLIDE.map(f => f[0]).join(', ');
+const _segAt = new WeakMap();     // switch → the pill's last box {l, t, w, h}
+const _segAtKey = new Map();      // the switch's place (segGlideKey) → its last box, for a switch drawn anew
+const _segDirty = new Set();
+let _segAll = false, _segFrame = 0, _segRO = null;
+
+function segGlideKey(box, sel) {
+  if (box.id) return `#${box.id}`;
+  const host = box.parentElement && box.parentElement.closest('[id]');
+  return host ? `#${host.id}>${sel}:${[...host.querySelectorAll(sel)].indexOf(box)}` : '';
+}
+
+function placeSegGlide(box, still) {
+  const fam = SEG_GLIDE.find(f => box.matches(f[0]));
+  if (!fam) return;
+  if (_segRO && !box._segWatched) { box._segWatched = true; _segRO.observe(box); }  // shown again, resized, wrapped
+  const on = [...box.children].find(c => c.matches(fam[1]) && !c.classList.contains('hidden'));
+  let pill = box.querySelector(':scope > .seg-glide');
+  if (!on) {
+    if (pill) pill.remove();
+    box.classList.remove('seg-glide-host');
+    return;
+  }
+  if (!box.classList.contains('seg-glide-host')) box.classList.add('seg-glide-host');  // positioned: the offsets below are inside it
+  // out of sight: nothing to measure; once it shows, the pill is put in place without a glide
+  if (!on.offsetWidth) { box._segHid = true; return; }
+  const to = { l: on.offsetLeft, t: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight };
+  const key = segGlideKey(box, fam[0]);
+  let from = _segAt.get(box) || null;
+  if (!pill) {
+    if (!from && key) from = _segAtKey.get(key) || null;
+    // drawn anew in the middle of a glide (a redraw follows the data a moment later): on from where it was by now
+    if (from && from.fly) {
+      const k = Math.min(1, (performance.now() - from.fly.at) / from.fly.dur), e = 1 - (1 - k) ** 3, f = from.fly.from;
+      if (k < 1) from = { l: f.l + (from.l - f.l) * e, t: f.t + (from.t - f.t) * e, w: f.w + (from.w - f.w) * e, h: f.h + (from.h - f.h) * e };
+    }
+    pill = document.createElement('span');
+    pill.className = 'seg-glide seg-glide-still';
+    pill.setAttribute('aria-hidden', 'true');
+    if (from && !still && !box._segHid) Object.assign(pill.style, { left: `${from.l}px`, top: `${from.t}px`, width: `${from.w}px`, height: `${from.h}px` });
+    else from = null;
+    box.prepend(pill);
+    void pill.offsetWidth;
+  }
+  const r = getComputedStyle(on).borderRadius;
+  if (pill.style.borderRadius !== r) pill.style.borderRadius = r;
+  if (pill.style.width && pill.style.left === `${to.l}px` && pill.style.top === `${to.t}px` && pill.style.width === `${to.w}px`
+      && pill.style.height === `${to.h}px`) {
+    if (!_segAt.has(box)) _segAt.set(box, to);
+    box._segOn = on; box._segHid = false;
+    return;
+  }
+  // a glide only when the chosen button changed: a resize, a font or a wrap put the pill in place at once
+  const glide = !!from && !still && !box._segHid && on !== box._segOn;
+  const now = { l: pill.offsetLeft, t: pill.offsetTop, w: pill.offsetWidth, h: pill.offsetHeight };  // where it is, in flight too
+  box._segHid = false;
+  box._segOn = on;
+  pill.classList.toggle('seg-glide-still', !glide);
+  // kept with the flight, so a switch drawn anew before it ends goes on from where the pill was
+  const dur = glide ? parseFloat(getComputedStyle(pill).transitionDuration) * 1000 || 0 : 0;
+  const at = dur ? { ...to, fly: { from: now, at: performance.now(), dur } } : to;
+  _segAt.set(box, at);
+  if (key) _segAtKey.set(key, at);
+  Object.assign(pill.style, { left: `${to.l}px`, top: `${to.t}px`, width: `${to.w}px`, height: `${to.h}px` });
+  if (!glide) { void pill.offsetWidth; pill.classList.remove('seg-glide-still'); }
+}
+
+function segGlideRun() {
+  _segFrame = 0;
+  const boxes = _segAll ? [...document.querySelectorAll(SEG_GLIDE_BOX)] : [..._segDirty];
+  const still = _segAll === 'still';
+  _segAll = false;
+  _segDirty.clear();
+  for (const box of boxes) if (box.isConnected) placeSegGlide(box, still);
+}
+function segGlideQueue(box, all) {
+  if (all) { if (_segAll !== 'still') _segAll = all; } else if (box) _segDirty.add(box);
+  if (!_segFrame) _segFrame = requestAnimationFrame(segGlideRun);
+}
+
+const SEG_GLIDE_OWN = /\bseg-glide[\w-]*/g;
+function segGlideOwnClass(s) { return (s || '').replace(SEG_GLIDE_OWN, '').split(/\s+/).filter(Boolean).sort().join(' '); }
+function segGlideWatch(list) {
+  for (const m of list) {
+    const el = m.target;
+    if (el.nodeType !== 1 || el.classList.contains('seg-glide')) continue;
+    if (m.type === 'attributes') {
+      if (m.attributeName === 'class' && segGlideOwnClass(m.oldValue) === segGlideOwnClass(el.getAttribute('class'))) continue;  // the pill's own mark
+      const box = el.closest(SEG_GLIDE_BOX);
+      if (box) segGlideQueue(box);
+      else if (el.querySelector(SEG_GLIDE_BOX)) segGlideQueue(null, true);  // switches shown or hidden with what holds them
+      continue;
+    }
+    const nodes = [...m.addedNodes, ...m.removedNodes];
+    if (nodes.length && nodes.every(n => n.nodeType === 1 && n.classList.contains('seg-glide'))) continue;
+    const box = el.closest(SEG_GLIDE_BOX);
+    if (box) { segGlideQueue(box); continue; }
+    for (const n of m.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      if (n.matches(SEG_GLIDE_BOX)) segGlideQueue(n);
+      for (const b of n.querySelectorAll(SEG_GLIDE_BOX)) segGlideQueue(b);
+    }
+  }
+}
+
+function initSegGlide() {
+  if (!window.MutationObserver) return;
+  if (window.ResizeObserver) _segRO = new ResizeObserver(es => { for (const e of es) segGlideQueue(e.target); });
+  new MutationObserver(segGlideWatch).observe(document.body, {
+    subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ['class', 'aria-checked', 'hidden'],
+  });
+  window.addEventListener('resize', () => segGlideQueue(null, 'still'));
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => segGlideQueue(null, 'still'));
+  segGlideQueue(null, 'still');
+}
+if (document.body) initSegGlide(); else document.addEventListener('DOMContentLoaded', initSegGlide);

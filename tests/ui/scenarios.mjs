@@ -4730,6 +4730,64 @@ await step('recognition in one place', async () => {
   await page.evaluate(async () => { toggleTxModelBar(false); await selectMeeting(1, false); });
 });
 
+// The chosen segment of a segmented switch glides to the button picked (asked by the user): one pill under the
+// buttons (core.js, segGlide), on the chosen button once it stops, carried by a transition of left and width; a
+// redraw by innerHTML and a switch hidden and shown again leave it on the chosen one; no glide with less motion
+await step('segmented switches: the chosen one glides', async () => {
+  await page.evaluate(() => {
+    switchAppView('dashboard'); DB.at = ''; setDashPeriod('week');
+    window._segRun = [];
+    if (!window._segRunOn) { window._segRunOn = true; document.addEventListener('transitionrun', e => { if (e.target.classList && e.target.classList.contains('seg-glide')) window._segRun.push(e.propertyName); }); }
+  });
+  const fit = (sel) => page.evaluate((sel) => {
+    const box = document.querySelector(sel), p = box && box.querySelector(':scope > .seg-glide'), on = box && box.querySelector(':scope > .tk-on, :scope > .on');
+    if (!p || !on) return false;
+    const a = p.getBoundingClientRect(), b = on.getBoundingClientRect();
+    return ['left', 'top', 'width', 'height'].every(k => Math.abs(a[k] - b[k]) <= 1) && getComputedStyle(on).backgroundColor === 'rgba(0, 0, 0, 0)';
+  }, sel);
+  const settled = (sel, what) => until((sel) => {
+    const box = document.querySelector(sel), p = box && box.querySelector(':scope > .seg-glide'), on = box && box.querySelector(':scope > .tk-on, :scope > .on');
+    if (!p || !on || p.getAnimations().length) return false;
+    const a = p.getBoundingClientRect(), b = on.getBoundingClientRect();
+    return ['left', 'top', 'width', 'height'].every(k => Math.abs(a[k] - b[k]) <= 1);
+  }, what, 5000, sel);
+  await settled('#db-periods', 'no pill on the chosen period');
+  expect(await fit('#db-periods'), 'the chosen period keeps its own fill under the pill');
+  await page.evaluate(() => { window._segRun = []; });
+  await page.click('#db-periods button >> nth=2');
+  await until(() => DB.data && DB.data.period === 'quarter', 'the quarter did not come');
+  await until(() => window._segRun.includes('left') || window._segRun.includes('width'), 'the pill did not glide to the quarter');
+  await settled('#db-periods', 'the pill did not stop on the quarter');
+  // drawn again by innerHTML: still on the chosen one
+  await page.evaluate(() => dbRenderHead());
+  await settled('#db-periods', 'the pill left the chosen period after a redraw');
+  // the chart look of a widget: another family, drawn again with its widget
+  const chsw = '.db-w-load .db-chsw';
+  await page.evaluate(() => { window._segRun = []; });
+  await page.click(`${chsw} button >> nth=1`);
+  await until(() => window._segRun.length > 0, 'the pill of the chart look did not glide');
+  await settled(chsw, 'the pill of the chart look did not stop on it');
+  await page.click(`${chsw} button >> nth=0`);
+  await settled(chsw, 'the pill did not come back to the columns');
+  // hidden and shown again: in place, no glide from the corner
+  await page.evaluate(() => { switchAppView('home'); window._segRun = []; });
+  await sleep(150);
+  await page.evaluate(() => switchAppView('dashboard'));
+  await settled('#db-periods', 'the pill is not on the chosen period after the section came back');
+  expect(!(await page.evaluate(() => window._segRun.length)), 'the pill glided when the section came back');
+  // less motion: in place at once
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  try {
+    await page.evaluate(() => { window._segRun = []; });
+    await page.click('#db-periods button >> nth=0');
+    await until(() => DB.data && DB.data.period === 'week', 'the week did not come back');
+    await settled('#db-periods', 'the pill did not come to the week with less motion');
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('#db-periods > .seg-glide')).transitionDuration.split(',').every(s => parseFloat(s) === 0)),
+      'the pill has a transition with less motion');
+    expect(!(await page.evaluate(() => window._segRun.length)), 'the pill glided with less motion');
+  } finally { await page.emulateMedia({ reducedMotion: null }); }
+});
+
 // The player docked under the other sections (reported by the user: a recording played on after another section was
 // opened, and nothing showed what was playing or where; then asked for the player itself, not a small copy). The same
 // #player-footer element moves into #player-dock with its sizes kept, the section above gets shorter, play / pause
