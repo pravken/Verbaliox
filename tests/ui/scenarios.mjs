@@ -3134,7 +3134,9 @@ await step('today counts the time in meetings', async () => {
     switchAppView('home'); renderHomeNow();
     // only today counts: a check run just after midnight has less of the 50 minutes in today
     const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
-    return [min, Math.min(50, (now - midnight) / 60e3)];
+    // a recording counts for the day it began on: after midnight the two begun yesterday drop out
+    const since = (now - midnight) / 60e3;
+    return [min, since >= 50 ? 50 : since >= 40 ? 40 : 10];
   });
   expect(Math.abs(r[0] - r[1]) <= 1, `the minutes in meetings: ${r[0]} (${Math.round(r[1])} expected: 40 overlapping, 10 of the running one, today's part)`);
   await until(() => [...document.querySelectorAll('.td-pill')].some(x => /на встречах/.test(x.textContent)), 'no «на встречах» in the head of «Сегодня»');
