@@ -3132,9 +3132,11 @@ await step('today counts the time in meetings', async () => {
     // today's day view, whatever an earlier step left (another day, the week)
     TD.cal.anchor = null; dbSave({ span: 'day' });
     switchAppView('home'); renderHomeNow();
-    return [min];
+    // only today counts: a check run just after midnight has less of the 50 minutes in today
+    const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
+    return [min, Math.min(50, (now - midnight) / 60e3)];
   });
-  expect(Math.abs(r[0] - 50) <= 1, `the minutes in meetings: ${r[0]} (50 expected: 40 overlapping, 10 of the running one)`);
+  expect(Math.abs(r[0] - r[1]) <= 1, `the minutes in meetings: ${r[0]} (${Math.round(r[1])} expected: 40 overlapping, 10 of the running one, today's part)`);
   await until(() => [...document.querySelectorAll('.td-pill')].some(x => /на встречах/.test(x.textContent)), 'no «на встречах» in the head of «Сегодня»');
   // with a meeting of the calendar today: one pill of the time in meetings, the hours planned in its tip (found in the
   // audit: «0,8 ч во встречах» and «на встречах 46 мин» side by side)
