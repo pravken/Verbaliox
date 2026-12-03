@@ -5,7 +5,8 @@
 // already fetched next time; a model of GigaAM/Parakeet cannot be stopped). «Дальше»: the models asked for while
 // another of the same source was downloading (the server downloads one Whisper model and one Ollama model at a time):
 // each starts when its source is free. «Установлены»: the models on the disk with their size and «Удалить».
-// The drawer reads /api/models/status and /api/ollama/status while it is open or a download runs.
+// The drawer reads /api/models/status and /api/ollama/status while it is open or a download runs, and tells the
+// notifications (notices.js) when a model is installed or its download failed.
 const md = { open: false, html: '', queue: [], seq: 0, rate: {}, prev: new Map(), busy: false, ollamaAt: 0 };
 
 const MD_STEPS = ['mdStepPlace', 'mdStepLoad', 'mdStepCheck', 'mdStepDone'];
@@ -218,6 +219,13 @@ async function mdDelete(fn, id) {
   mdRefresh(true);
 }
 
+// Again the download that failed (a notification's «Повторить»)
+function mdRetry(src, id) {
+  if (src === 'ollama') pullOllamaModel(id, false);
+  else if (src === 'onnx') startOnnxModelDownload(id);
+  else startWhisperModelDownload(id, true);
+}
+
 // --- What the server says: read while the drawer is open, a download runs or one waits in the queue ---
 async function mdRefresh(all = false) {
   if (md.busy) return;
@@ -239,13 +247,32 @@ async function mdRefresh(all = false) {
   if (typeof renderStatusbar === 'function') renderStatusbar();
 }
 
-// A download that ended: its rate of download is forgotten
+// A download that ended: installed or failed, said in the notifications (a cancelled one is not)
 function mdObserve() {
   const now = new Map(mdNow().map(d => [mdKey(d), d]));
   for (const [key, d] of md.prev) {
     if (now.has(key)) continue;
     delete md.rate[key];
     if (md.cancelled === key) { md.cancelled = ''; continue; }
+    let ok = false, err = '';
+    if (d.src === 'whisper') {
+      const st = state.whisperPullState || {};
+      if (st.cancelled) continue;
+      ok = st.progress === 100 && !st.error;
+      err = st.error || '';
+    } else if (d.src === 'ollama') {
+      const st = state.ollamaPullState || {};
+      if (st.cancelled) continue;
+      ok = st.progress === 100 && !st.error;
+      err = st.error || '';
+    } else {
+      const m = (state.whisperCatalog || []).find(x => x.id === d.id) || {};
+      ok = !!m.installed;
+      err = m.error || '';
+    }
+    if (typeof ntAdd !== 'function') continue;
+    if (ok) ntAdd({ key: 'ntModelReady', vars: { name: formatModelName(d.id) }, textKey: 'ntModelReadyText', kind: 'inf', dedupe: `model:${key}` });
+    else if (err) ntAdd({ key: 'ntModelFailed', vars: { name: formatModelName(d.id) }, text: err, kind: 'err', dedupe: `model-err:${key}`, act: { fn: 'mdRetry', args: [d.src, d.id], label: 'ntRetry' } });
   }
   md.prev = now;
 }

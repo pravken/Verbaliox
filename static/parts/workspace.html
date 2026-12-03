@@ -27,8 +27,10 @@
            Запись hang from the right edge, so they never move). A click opens the drawer #q-pop (statusbar.html) -->
       <span class="q-anchor"><button id="q-btn" type="button" class="qchip hidden" data-click="toggleQueueDrawer" aria-haspopup="dialog" aria-expanded="false" aria-controls="q-pop"
         data-i18n-title="qdTitle" title="Обработка" data-i18n-aria="qdTitle" aria-label="Обработка"></button></span>
-      <!-- the place of the notifications' bell, between the queue and «Импорт» (no width yet) -->
-      <span id="tb-bell-slot"></span>
+      <!-- The bell of the notifications (static/js/notices.js), between the queue and «Импорт», at the same place in both
+           interface levels: the count of what is new on it; a click opens the drawer #nt-pop (statusbar.html) -->
+      <span id="tb-bell-slot"><button id="tb-bell" type="button" class="tb-bell" data-click="toggleNoticeDrawer" aria-haspopup="dialog" aria-expanded="false" aria-controls="nt-pop"
+        data-i18n-title="ntTitle" title="Уведомления" data-i18n-aria="ntTitle" aria-label="Уведомления"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg><span id="tb-bell-n" class="tb-bell-n hidden"></span></button></span>
       <!-- Import from any section (asked by the user), a split button as «● Запись ▾»: «＋ Импорт» opens the window
            with everything; its ▾ the menu of what to import (files, a folder, a link), each opening the window in its mode -->
       <div class="imp-split">

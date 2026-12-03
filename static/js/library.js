@@ -16,6 +16,7 @@ async function loadMeetingsList(opts = {}) {
   const list = await readJson(res);
   if (res.ok && Array.isArray(list)) live.listEtag = res.headers.get('ETag') || '';
   if (!res.ok || !Array.isArray(list)) return;  // the list shown stays (a lost session reloads the page)
+  if (typeof ntSeeList === 'function') ntSeeList(state.meetings, list);  // a recording done or failed: «Уведомления»
   state.meetings = list;
   onLibraryChanged();
   // The empty editor points to the list on the left when there is something in it
@@ -306,7 +307,9 @@ function handleLiveEvent(ev) {
   const m = state.meetings.find(x => x.id === ev.id);
   if (!m) { scheduleListReload(); return; }
   const changed = LIVE_PROGRESS_FIELDS.filter(f => f in ev && m[f] !== ev[f]);
+  const was = m.status;
   for (const f of changed) m[f] = ev[f];
+  if (was !== m.status && typeof ntSeeStatus === 'function') ntSeeStatus(m, was);  // «Уведомления» (notices.js)
   if ((state.queue || []).some(q => q.id === ev.id)) {
     renderQueuePanel();
     if (typeof renderQueueChip === 'function') { renderQueueChip(); renderQueueDrawer(); }

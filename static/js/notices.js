@@ -1,0 +1,207 @@
+// «Уведомления»: the bell of the top strip (#tb-bell, between «Обработка» and «Импорт», at the same place in both
+// interface levels) with the count of what is new, and its drawer at the right edge (#nt-pop) in the look of
+// «Обработка» (queue.js). «Новое»: what has not been read; «Ранее»: the rest.
+// What is told: a recording transcribed or summarized, a recording that failed («Повторить»), a model installed or
+// whose download failed («Повторить»). The toasts stay as they are: this is the list of
+// what happened while nobody looked. Kept in this browser (localStorage): the list and what was read.
+const nt = { open: false, html: '', items: [], seq: 0 };
+const NT_STORE = 'verbaliox_notices';
+const NT_MAX = 40;
+const NT_WORKING = ['queued', 'downloading', 'extracting_audio', 'transcribing', 'diarizing', 'summarizing'];
+// What a notification's button may call (its name is kept in the browser's storage)
+const NT_ACTS = ['ntOpenMeeting', 'ntRetryMeeting', 'mdRetry'];
+
+function ntLoad() {
+  try {
+    const d = JSON.parse(localStorage.getItem(NT_STORE) || '{}');
+    nt.items = Array.isArray(d.items) ? d.items.filter(x => x && x.id && x.key).slice(0, NT_MAX) : [];
+    nt.seq = nt.items.reduce((a, x) => Math.max(a, Number(String(x.id).split('-')[1]) || 0), 0);
+  } catch (e) { nt.items = []; }
+}
+function ntSave() {
+  try { localStorage.setItem(NT_STORE, JSON.stringify({ items: nt.items.slice(0, NT_MAX) })); } catch (e) {}
+}
+
+// A new notification, the newest first. dedupe: the same event told twice in a minute (an event and a reload of the
+// list) is told once
+function ntAdd(n) {
+  const now = Date.now();
+  if (n.dedupe && nt.items.some(x => x.dedupe === n.dedupe && now - x.at < 60000)) return null;
+  const item = { id: `n-${++nt.seq}`, at: now, read: false, kind: n.kind || 'inf', key: n.key, vars: n.vars || {},
+    textKey: n.textKey || '', text: n.text || '', act: n.act && NT_ACTS.includes(n.act.fn) ? n.act : null,
+    mid: n.mid ?? null, dedupe: n.dedupe || '' };
+  nt.items.unshift(item);
+  nt.items.length = Math.min(nt.items.length, NT_MAX);
+  ntSave();
+  renderNoticeBell();
+  renderNoticeDrawer();
+  return item;
+}
+
+// --- What the app already knows: a recording that changes its state (an event of /api/events, library.js
+// handleLiveEvent, or a reload of the list, loadMeetingsList) ---
+function ntSeeStatus(m, was) {
+  if (!m || !NT_WORKING.includes(was) || was === m.status) return;
+  const title = m.title || '';
+  if (m.status === 'completed') {
+    if (was === 'summarizing') {
+      // the analysis ended: «Итоги готовы» once the list says the recording has its summary (the event has not)
+      nt.pendingSummary = nt.pendingSummary || new Set();
+      nt.pendingSummary.add(m.id);
+      if (m.has_summary) ntSummaryDone(m);
+      else if (typeof scheduleListReload === 'function') scheduleListReload();
+      return;
+    }
+    ntAdd({ key: 'ntTextReady', vars: { title }, textKey: 'ntTextText', kind: 'ok', mid: m.id, dedupe: `done:${m.id}`,
+      act: { fn: 'ntOpenMeeting', args: [m.id], label: 'ntOpen' } });
+  } else if (m.status === 'failed') {
+    const err = typeof humanError === 'function' ? humanError(m.error_message || '').short : '';
+    ntAdd({ key: 'ntFailed', vars: { title }, text: err || m.error_message || '', kind: 'err', mid: m.id, dedupe: `failed:${m.id}`,
+      act: { fn: 'ntRetryMeeting', args: [m.id], label: 'ntRetry' } });
+  }
+}
+function ntSummaryDone(m) {
+  nt.pendingSummary?.delete(m.id);
+  ntAdd({ key: 'ntSummaryReady', vars: { title: m.title || '' }, textKey: 'ntSummaryText', kind: 'ok', mid: m.id, dedupe: `summary:${m.id}`,
+    act: { fn: 'ntOpenMeeting', args: [m.id], label: 'ntOpenSummary' } });
+}
+function ntSeeList(before, after) {
+  if (!Array.isArray(before) || !before.length || !Array.isArray(after)) return;
+  const old = new Map(before.map(m => [m.id, m.status]));
+  for (const m of after) {
+    if (nt.pendingSummary?.has(m.id) && m.status === 'completed') {
+      if (m.has_summary) ntSummaryDone(m);
+      else nt.pendingSummary.delete(m.id);  // the analysis gave no summary: nothing to open
+      continue;
+    }
+    const was = old.get(m.id);
+    if (was && was !== m.status) ntSeeStatus(m, was);
+  }
+}
+
+// --- The actions of a notification ---
+function ntAct(id) {
+  const item = nt.items.find(x => x.id === id);
+  if (!item || !item.act || !NT_ACTS.includes(item.act.fn)) return;
+  item.read = true;
+  ntSave();
+  renderNoticeBell();
+  closeNoticeDrawer();
+  callPage(item.act.fn, ...(item.act.args || []));
+}
+function ntItemClick(id) {
+  const item = nt.items.find(x => x.id === id);
+  if (!item) return;
+  if (item.mid != null) { ntAct(id); return; }
+  item.read = true;
+  ntSave();
+  renderNoticeBell();
+  renderNoticeDrawer();
+}
+function ntOpenMeeting(mid) {
+  if (typeof openMeeting === 'function') openMeeting(mid);
+}
+async function ntRetryMeeting(mid) {
+  const res = await fetch(`/api/meetings/${encodeURIComponent(mid)}/retry`, { method: 'POST' }).catch(() => null);
+  if (!res || !res.ok) { showError(res ? serverText((await readJson(res)).detail) : t('errorGeneric')); return; }
+  if (typeof loadMeetingsList === 'function') await loadMeetingsList();
+  if (typeof loadQueue === 'function') loadQueue().catch(() => {});
+}
+function ntReadAll() {
+  nt.items.forEach(x => { x.read = true; });
+  ntSave();
+  renderNoticeBell();
+  renderNoticeDrawer();
+}
+
+// --- The bell and the drawer ---
+function ntUnread() {
+  return nt.items.filter(x => !x.read).length;
+}
+function renderNoticeBell() {
+  const btn = document.getElementById('tb-bell');
+  if (!btn) return;
+  const n = ntUnread();
+  const badge = document.getElementById('tb-bell-n');
+  const text = n > 99 ? '99+' : String(n);
+  if (badge.textContent !== text) badge.textContent = text;
+  badge.classList.toggle('hidden', !n);
+  const label = n ? t('ntBellTip').replace('{n}', () => n) : t('ntBellNone');
+  if (btn.title !== label) { btn.title = label; btn.setAttribute('aria-label', label); }
+}
+function ntTime(at) {
+  const d = new Date(at), now = new Date();
+  const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86400000);
+  if (diff === 0) return d.toLocaleTimeString(state.uiLang === 'en' ? 'en-GB' : 'ru-RU', { hour: '2-digit', minute: '2-digit' });
+  if (diff === 1) return t('ntYesterday');
+  return d.toLocaleDateString(state.uiLang === 'en' ? 'en-GB' : 'ru-RU', { day: 'numeric', month: 'short' }).replace('.', '');
+}
+function ntRow(x) {
+  const fill = s => String(s).replace(/\{(\w+)\}/g, (all, k) => (x.vars && k in x.vars ? x.vars[k] : all));
+  const title = fill(t(x.key));
+  const text = x.textKey ? t(x.textKey) : serverText(x.text || '');
+  const icon = x.kind === 'err' ? '!' : x.kind === 'ok' ? '✓' : 'i';
+  const act = x.act ? `<button type="button" class="nt-act" ${pageCall('click', 'stopThen', [{ $: 'event' }, 'ntAct', x.id])}>${escapeHtml(t(x.act.label || 'ntOpen'))}</button>` : '';
+  const link = x.mid != null ? ' nt-link' : '';
+  return `<div class="nt${x.read ? '' : ' unread'}${link}" ${pageCall('click', 'ntItemClick', [x.id])} role="button" tabindex="0">`
+    + `<span class="nt-ic nt-${escapeHtml(x.kind)}" aria-hidden="true">${icon}</span>`
+    + `<span class="nt-b"><b>${escapeHtml(title)}</b>${text ? `<small>${escapeHtml(text)}</small>` : ''}${act}</span>`
+    + `<span class="nt-t">${escapeHtml(ntTime(x.at))}</span></div>`;
+}
+function renderNoticeDrawer() {
+  const pop = document.getElementById('nt-pop');
+  if (!pop || !nt.open) return;
+  const fresh = nt.items.filter(x => !x.read);
+  const old = nt.items.filter(x => x.read).slice(0, 20);
+  const unread = ntUnread();
+  let html = `<div class="qd-head"><h4 id="nt-pop-title">${escapeHtml(t('ntTitle'))}</h4>`
+    + `<button type="button" class="nt-read-all" data-click="ntReadAll" ${unread ? '' : 'disabled'}>${escapeHtml(t('ntReadAll'))}</button>`
+    + `<button type="button" class="q-close" data-click="closeNoticeDrawer" title="${escapeHtml(t('close'))}" aria-label="${escapeHtml(t('close'))}">✕</button></div>`;
+  if (fresh.length) {
+    html += `<div class="qd-sec">${escapeHtml(t('ntNew'))} <span class="qd-dim">${unread}</span></div>`
+      + `<div class="qd-list" id="nt-new">${fresh.map(ntRow).join('')}</div>`;
+  }
+  if (old.length) {
+    html += `<div class="qd-sec">${escapeHtml(t('ntEarlier'))}</div><div class="qd-list" id="nt-old">${old.map(ntRow).join('')}</div>`;
+  }
+  if (!nt.items.length) html += `<div class="qd-note qd-empty">${escapeHtml(t('ntEmpty'))}</div>`;
+  if (html === nt.html) return;
+  nt.html = html;
+  const keep = pop.scrollTop;
+  pop.innerHTML = html;
+  pop.scrollTop = keep;
+}
+
+function openNoticeDrawer() {
+  const pop = document.getElementById('nt-pop');
+  if (!pop) return;
+  if (nt.open) { renderNoticeDrawer(); return; }
+  closeOtherDrawers('nt-pop');
+  if (typeof closeLoadPop === 'function') closeLoadPop();
+  nt.open = true;
+  nt.html = '';
+  pop.classList.remove('hidden');
+  document.getElementById('tb-bell')?.setAttribute('aria-expanded', 'true');
+  placeDrawer(pop);
+  renderNoticeDrawer();
+}
+function closeNoticeDrawer() {
+  if (!nt.open) return;
+  nt.open = false;
+  document.getElementById('nt-pop')?.classList.add('hidden');
+  document.getElementById('tb-bell')?.setAttribute('aria-expanded', 'false');
+}
+function toggleNoticeDrawer() {
+  if (nt.open) closeNoticeDrawer();
+  else openNoticeDrawer();
+}
+
+ntLoad();
+document.addEventListener('DOMContentLoaded', renderNoticeBell);
+// another window of the program read or got notifications: the same list here
+window.addEventListener('storage', e => { if (e.key === NT_STORE) { ntLoad(); renderNoticeBell(); renderNoticeDrawer(); } });
+document.addEventListener('pointerdown', e => {
+  if (nt.open && !e.target.closest('#nt-pop, #tb-bell, .modal-backdrop')) closeNoticeDrawer();
+});
+window.addEventListener('resize', () => { if (nt.open) placeDrawer(document.getElementById('nt-pop')); });
