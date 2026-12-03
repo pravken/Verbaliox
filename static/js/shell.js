@@ -272,6 +272,7 @@ function applyUiLevel(level) {
     b.title = t(basic ? 'rlTipLevelOn' : 'rlTipLevelOff');
   }
   placeRailIndicator(true);
+  if (typeof impPlaceLevel === 'function') impPlaceLevel();  // the import window: the language where the level shows it
 }
 (() => { let v = null; try { v = localStorage.getItem('verbaliox_ui_level'); } catch (e) {} if (v) applyUiLevel(v); })();
 

@@ -1,17 +1,16 @@
-// Verbaliox page script: the import window (package B, docs/redesign-plan.md). Files, links and paths
-// to add; the model, language and speakers; what is done to the sound before recognition and to the
-// text after it (database.PROCESSING_KEYS, kept per recording). Filled from the settings; "Remember"
-// writes them back, "Do not ask" makes "Import" start at once (setting ask_import_params).
+// Verbaliox page script: the import window (static/parts/import.html). Files, links and paths to add; the way to
+// process them as a work mode of «Сегодня» (static/js/modes.js); in «Всё» the chain Звук → Текст → Голоса → Итоги in
+// sight, each stage with its switches (database.PROCESSING_KEYS, kept per recording). Filled from the settings;
+// "Remember" writes them back, "Do not ask" makes "Import" start at once (setting ask_import_params).
 // The parts are classic scripts sharing one global scope, loaded in order by index.html.
 
 const IMP_SOUND = [
   // key, label, hint, the models it is for: 'onnx' (GigaAM, Parakeet), 'whisper', or both
-  ['denoise', 'impDenoise', 'impDenoiseHint', ''],
+  ['denoise', 'impDenoiseShort', 'impDenoiseHint', ''],
   ['loudnorm', 'impLoudnorm', 'impLoudnormHint', ''],
   ['leveling', 'impLeveling', 'impLevelingHint', 'onnx'],
   ['vad', 'impVad', 'impVadHint', 'whisper'],
 ];
-const IMP_AFTER = [['diarization', 'impDiarization', 'impDiarizationHint'], ['summary', 'impSummary', 'impSummaryHint']];
 const IMP_ENSEMBLE = ['ensemble', 'impEnsemble', 'impEnsembleHint', ''];  // shown under the model, always
 
 function impSettings() { return (state.system && state.system.settings) || {}; }
@@ -33,8 +32,24 @@ function impDefaults() {
   };
 }
 
+// The work modes of «Сегодня» as ways to process the files (app/work_modes.BUILTINS): what each sets of the chain.
+// «Только запись» adds the files without recognition; «Мои настройки» is the settings, or the stages set by hand
+const IMP_PRESETS = [
+  ['rec', 'rec', 'wmName_rec', 'impPresetRecSub', { transcribe: false }],
+  ['sum', 'sum', 'wmName_sum', 'impPresetSumSub', { transcribe: true, diarization: true, summary: true }],
+  ['sub', 'sub', 'wmName_sub', 'impPresetSubSub', { transcribe: true, diarization: false, summary: false }],
+  ['mine', 'custom', 'impPresetMine', 'impPresetMineSub', null],
+];
+
+// The preset a processing is: the settings show as the mode they make, else as «Мои настройки»
+function impPresetOf(proc) {
+  const hit = IMP_PRESETS.find(([, , , , set]) => set && Object.entries(set).every(([k, v]) => !!proc[k] === v));
+  return hit ? hit[0] : 'mine';
+}
+
 function impFresh() {
-  return { items: [], proc: impDefaults(), seq: 0, mode: 'all' };
+  const proc = impDefaults();
+  return { items: [], proc, seq: 0, preset: impPresetOf(proc), mine: null, row: '' };
 }
 
 // Ctrl+O and «Файлы» of the ▾ menu: the window in its files mode, or the file picker at once when it should not ask
@@ -122,12 +137,12 @@ async function impProbeFolder(item) {
 
 // «Папка…»: the Windows folder picker, then every audio and video file in it is added where it is;
 // without that picker, the window with its path field
-// «Обзор…» beside the path in the window: the Windows folder picker; the folder goes into the window's list
-// (the window keeps its parameters). Without the picker the field stays for a typed path
+// «Папка…» in the window: the Windows folder picker; the folder goes into the window's list (the window keeps its
+// parameters). Without the picker the path field opens for a typed path
 async function impBrowsePath() {
   const res = await fetch('/api/import/pick-folder', { method: 'POST' }).catch(() => null);
   const data = res && res.ok ? await readJson(res) : null;
-  if (!data || !data.available) { document.getElementById('local-path-input')?.focus(); return; }
+  if (!data || !data.available) { if (impIsOpen()) impShowRow('path'); return; }
   if (data.path) impAddPaths([data.path]);
 }
 
@@ -138,14 +153,12 @@ async function impPickFolder() {
   if (data.path) await importPaths([data.path], 'folder');
 }
 
-// The window's modes (asked by the user: each item of the ▾ menu opened the same window): its icon and title
+// The icons of the ▾ menu's items
 const IMP_ICONS = {
   files: '<path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4M10 14.5l2-2 2 2M12 12.5v5"/>',
   folder: '<path d="M3.5 7.5a2 2 0 012-2h4l2 2h7a2 2 0 012 2v8a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/>',
   link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
-  all: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/>',
 };
-const IMP_TITLES = { files: 'impTitleFiles', folder: 'impTitleFolder', link: 'impTitleLink', all: 'impTitle' };
 
 // The ▾ of «＋ Импорт ▾» in the strip on top: what to import, with an icon each; each item opens the window in
 // its mode (the files and the folder go at once when the window should not ask); files can also be dropped on the
@@ -215,24 +228,16 @@ document.addEventListener('keydown', e => {
   }
 });
 
-// Opens the window in a mode (files, folder, link, all), with these files (dropped, chosen) in its list
+// Opens the window, with these files (dropped, chosen) in its list. The ▾ menu's items: «Ссылка» opens it at the link
+// field, «Папка» with the folder picker over it (the path field without that picker)
 function openImportDialog(opts = {}) {
   state.imp = impFresh();
-  state.imp.mode = IMP_TITLES[opts.mode] ? opts.mode : opts.files ? 'files' : 'all';
-  state.imp.moreOpen = state.imp.mode === 'all';  // «Все параметры»: the processing in sight too
   state.impPrepared = true;
   openModal('import');
   if (opts.files) impAddFiles(opts.files);
-  if (state.imp.mode === 'link') impShowRow('link');
-}
-
-// The segmented control on top of the window: another mode, the list and the options kept
-function impSetMode(mode) {
-  if (!IMP_TITLES[mode] || !state.imp) return;
-  state.imp.mode = mode;
-  if (mode === 'all') state.imp.moreOpen = true;
-  renderImport();
-  if (mode === 'link') impShowRow('link');
+  const row = opts.row || (opts.mode === 'link' ? 'link' : '');
+  if (row) impShowRow(row);
+  if (opts.mode === 'folder') impBrowsePath();
 }
 
 // core.js openModal('import'): from any button that opens the window as it is
@@ -259,6 +264,16 @@ function impIsOpen() {
 function impModelIsWhisper(id = document.getElementById('upload-model').value) {
   const item = (state.whisperCatalog || []).find(i => i.id === id);
   return item ? item.engine !== 'onnx' : !/gigaam|parakeet/i.test(id || '');
+}
+
+// The language and the estimate stand in the row under the modes in «Основное», in the stage «Текст» in «Всё»
+// (shell.js applyUiLevel calls this on a switch of the level)
+function impPlaceLevel() {
+  const full = document.documentElement.dataset.uiLevel !== 'basic';
+  for (const [id, slot] of [['upload-language', 'lang'], ['imp-eta', 'eta']]) {
+    const el = document.getElementById(id), box = document.getElementById(`imp-slot-${slot}-${full ? 'full' : 'basic'}`);
+    if (el && box && el.parentNode !== box) box.appendChild(el);
+  }
 }
 
 // --- The list: files, links, paths ---
@@ -335,11 +350,16 @@ function onNativeDrop(paths) {
   if (_nativeDrop && Array.isArray(paths)) _nativeDrop(paths);
 }
 
-// The link and path fields are always shown: opened «with a link» or «with a path», the window puts the cursor there
+// The link and path fields open from their buttons, with the cursor in them
 function impShowRow(kind) {
+  const imp = state.imp || (state.imp = impFresh());
+  imp.row = kind === 'link' ? 'link' : 'path';
+  renderImport();
   const row = document.getElementById(kind === 'link' ? 'imp-link-row' : 'imp-path-row');
   nextFrame(() => row.querySelector('input').focus());
 }
+
+function impShowLink() { impShowRow('link'); }
 
 function impAddLink() {
   const input = document.getElementById('url-import-input');
@@ -444,91 +464,111 @@ function impEta(items, whisper) {
   return { min, device };
 }
 
-// The mode in the window: its title and icon, the chosen segment, the fields that belong to it
-function impRenderMode(imp) {
-  const mode = IMP_TITLES[imp.mode] ? imp.mode : 'all';
-  document.querySelector('#modal-import .imp-card').dataset.mode = mode;
-  document.getElementById('imp-title').textContent = t(IMP_TITLES[mode]);
-  document.getElementById('imp-head-ic').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IMP_ICONS[mode]}</svg>`;
-  document.querySelectorAll('#imp-modes [data-imp-mode]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.impMode === mode)));
-  document.querySelectorAll('#modal-import [data-imp-modes]').forEach(el => el.toggleAttribute('data-imp-off', !el.dataset.impModes.split(' ').includes(mode)));
-  document.getElementById('imp-folder-empty').classList.toggle('hidden', imp.items.some(x => x.kind === 'path'));
+// A switch of a stage: what does not apply to the chosen model stays in sight, greyed, with the reason under it;
+// files only added (no «Текст») leave every switch greyed
+function impSwitchHtml([key, label, hint, only], imp, whisper) {
+  const na = (only === 'onnx' && whisper) || (only === 'whisper' && !whisper);
+  const off = !imp.proc.transcribe;
+  const on = !na && !!imp.proc[key];
+  const why = na ? `<span class="imp-sw-why">${escapeHtml(t(only === 'whisper' ? 'impNaOnlyWhisper' : 'impNaNotWhisper'))}</span>` : '';
+  return `<label class="imp-sw${na ? ' is-na' : ''}" data-key="${escapeHtml(key)}" title="${escapeHtml(t(hint))}">
+      <span class="imp-sw-l"><span class="imp-sw-n">${escapeHtml(t(label))}</span>${why}</span>
+      <input type="checkbox" role="switch" class="vs-switch" ${on ? 'checked' : ''} ${na || off ? 'disabled' : ''} ${pageCall('change', 'impToggle', [key, { $: 'checked' }])} />
+    </label>`;
+}
+
+// The work modes as the cards of «Сегодня» (.wm-card, static/js/modes.js): the same icon, check and two lines
+function impPresetsHtml(imp) {
+  return IMP_PRESETS.map(([id, icon, name, sub]) => {
+    const on = imp.preset === id;
+    const d = t(id === 'mine' && imp.mine ? 'impPresetMineHand' : sub);
+    return `<button type="button" role="radio" aria-checked="${on}" class="wm-card imp-wm-card${on ? ' on' : ''}" data-preset="${id}"
+      title="${escapeHtml(t(name))}. ${escapeHtml(d)}" ${pageCall('click', 'impPreset', [id])}>
+      <span class="wm-card-top"><span class="wm-card-ic">${WM_ICONS[icon]}</span><span class="wm-card-mark">${on ? WM_CHECK : ''}</span></span>
+      <span class="wm-card-n">${escapeHtml(t(name))}</span><span class="wm-card-d">${escapeHtml(d)}</span></button>`;
+  }).join('');
 }
 
 function renderImport() {
   const imp = state.imp || (state.imp = impFresh());
   const items = imp.items;
-  impRenderMode(imp);
+  const card = document.querySelector('#modal-import .imp-card');
+  impPlaceLevel();
   document.getElementById('imp-list').innerHTML = items.map(impRowHtml).join('');
   document.getElementById('imp-empty').classList.toggle('hidden', items.length > 0);
   document.getElementById('imp-summary').textContent = impSummaryText(items);
+  document.getElementById('imp-link-row').classList.toggle('hidden', imp.row !== 'link');
+  document.getElementById('imp-link-note').classList.toggle('hidden', imp.row !== 'link');
+  document.getElementById('imp-path-row').classList.toggle('hidden', imp.row !== 'path');
+  document.getElementById('imp-add-link').setAttribute('aria-expanded', String(imp.row === 'link'));
   const whisper = impModelIsWhisper();
+  const proc = imp.proc;
 
-  const eta = impEta(items, whisper);
+  const presets = document.getElementById('imp-presets');
+  const html = impPresetsHtml(imp);
+  if (presets.dataset.html !== html) { presets.innerHTML = html; presets.dataset.html = html; }
+  document.getElementById('imp-addonly-note').classList.toggle('hidden', !!proc.transcribe);
+
+  const eta = proc.transcribe ? impEta(items, whisper) : null;
   document.getElementById('imp-eta').classList.toggle('hidden', !eta);
   if (eta) {
     document.getElementById('imp-eta-text').innerHTML = escapeHtml(t('impEtaText')).replace('{min}', () => `<b>${eta.min} ${escapeHtml(t('impMinutes'))}</b>`)
       .replace('{device}', () => `<span class="imp-eta-dev">${escapeHtml(eta.device)}</span>`);
   }
 
-  const card = ([key, label, hint, only]) => {
-    const off = (only === 'onnx' && whisper) || (only === 'whisper' && !whisper);
-    const on = !off && !!imp.proc[key];
-    const tag = off ? `<span class="imp-tag">· ${escapeHtml(t(only === 'whisper' ? 'impOnlyWhisper' : 'impNotWhisper'))}</span>` : '';
-    return `<label class="imp-opt${on ? ' imp-opt-on' : ''}${off ? ' imp-opt-off' : ''}">
-        <span class="min-w-0 flex-1 flex flex-col gap-0.5"><span class="imp-opt-label">${escapeHtml(t(label))} ${tag}</span><span class="imp-opt-hint">${escapeHtml(t(hint))}</span></span>
-        <input type="checkbox" role="switch" class="vs-switch" ${on ? 'checked' : ''} ${off ? 'disabled' : ''} ${pageCall('change', 'impToggle', [key, { $: 'checked' }])} />
-      </label>`;
+  // the chain: a stage that will run is marked, one that will not is dimmed; files only added skip them all
+  const applies = (only) => !((only === 'onnx' && whisper) || (only === 'whisper' && !whisper));
+  const stages = {
+    sound: proc.transcribe && IMP_SOUND.some(([k, , , only]) => proc[k] && applies(only)),
+    text: !!proc.transcribe, voices: proc.transcribe && !!proc.diarization, summary: proc.transcribe && !!proc.summary,
   };
-  document.getElementById('imp-sound').innerHTML = IMP_SOUND.map(card).join('');
-  document.getElementById('imp-after').innerHTML = IMP_AFTER.map(([k, l, h]) => card([k, l, h, ''])).join('');
-  document.getElementById('imp-ensemble').innerHTML = card(IMP_ENSEMBLE) + impAddOnlyHtml(imp);
-  // only added: the recognition's choices do not apply, the button says what it does
-  document.querySelector('#modal-import .imp-card').classList.toggle('imp-add-only', !imp.proc.transcribe);
+  for (const [k, on] of Object.entries(stages)) document.querySelector(`#imp-chain [data-stage="${k}"]`).classList.toggle('is-on', !!on);
+  document.getElementById('imp-sound').innerHTML = IMP_SOUND.map(x => impSwitchHtml(x, imp, whisper)).join('');
+  document.getElementById('imp-ensemble').innerHTML = impSwitchHtml(IMP_ENSEMBLE, imp, whisper);
+  const sw = (id, on, dis) => { const el = document.getElementById(id); el.checked = !!on; el.disabled = !!dis; };
+  sw('imp-sw-transcribe', proc.transcribe, false);
+  sw('imp-sw-diarization', proc.diarization, !proc.transcribe);
+  sw('imp-sw-summary', proc.summary, !proc.transcribe);
+  for (const id of ['upload-model', 'upload-language']) document.getElementById(id).disabled = !proc.transcribe;
+  document.getElementById('upload-speakers').disabled = !proc.transcribe || !proc.diarization;
+  card.classList.toggle('imp-add-only', !proc.transcribe);
   const def = impDefaults();
-  const asSettings = IMP_SOUND.every(([k]) => imp.proc[k] === def[k]) && IMP_AFTER.every(([k]) => imp.proc[k] === def[k]);
-  document.getElementById('imp-reset').classList.toggle('hidden', IMP_SOUND.every(([k]) => imp.proc[k] === def[k]));
-  // audit 8.3: one line says how the files will be processed; the switches open under «Изменить»
-  document.querySelector('#modal-import .imp-card').classList.toggle('imp-more-open', !!imp.moreOpen);
-  document.getElementById('imp-more-summary').textContent = t(asSettings ? 'impMoreAsSettings' : 'impMoreChanged');
-  const moreBtn = document.getElementById('imp-more-btn');
-  moreBtn.textContent = t(imp.moreOpen ? 'impMoreClose' : 'impMoreOpen');
-  moreBtn.setAttribute('aria-expanded', String(!!imp.moreOpen));
+  document.getElementById('imp-reset').classList.toggle('hidden', IMP_SOUND.every(([k]) => proc[k] === def[k]));
 
   const go = document.getElementById('imp-go');
-  const verb = t(imp.proc.transcribe ? 'impGo' : 'impAddOnlyGo');
+  const verb = t(proc.transcribe ? 'impGo' : 'impAddOnlyGo');
   go.textContent = impCount(items) ? `${verb} ${plural(impCount(items), t('impItemsForms'))}` : verb;
+  go.title = go.textContent;
   go.disabled = !items.length;
 }
 
-// «Только добавить, без распознавания»: a switch, on when the files only go to the library
-function impAddOnlyHtml(imp) {
-  const on = !imp.proc.transcribe;
-  return `<label class="imp-opt${on ? ' imp-opt-on' : ''} mt-2">
-      <span class="min-w-0 flex-1 flex flex-col gap-0.5"><span class="imp-opt-label">${escapeHtml(t('impAddOnly'))}</span><span class="imp-opt-hint">${escapeHtml(t('impAddOnlyHint'))}</span></span>
-      <input type="checkbox" role="switch" class="vs-switch" ${on ? 'checked' : ''} ${pageCall('change', 'impToggleAddOnly', [{ $: 'checked' }])} />
-    </label>`;
-}
-
-function impToggleAddOnly(on) {
-  state.imp.proc.transcribe = !on;
+// A work mode picked: it fills the stages over the settings; «Мои настройки» brings back the stages set by hand
+// (or the settings, when nothing was set by hand)
+function impPreset(id) {
+  const imp = state.imp;
+  const p = IMP_PRESETS.find(x => x[0] === id);
+  if (!imp || !p) return;
+  imp.preset = id;
+  imp.proc = id === 'mine' ? { ...(imp.mine || impDefaults()) } : { ...impDefaults(), ...p[4] };
   renderImport();
 }
 
-function impToggleMore() {
-  state.imp.moreOpen = !state.imp.moreOpen;
+// A switch changed by hand: the stages are the user's own now («Мои настройки»)
+function impHand() {
+  state.imp.preset = 'mine';
+  state.imp.mine = { ...state.imp.proc };
   renderImport();
 }
 
 function impToggle(key, on) {
   state.imp.proc[key] = !!on;
-  renderImport();
+  impHand();
 }
 
 function impResetSound() {
   const def = impDefaults();
   for (const [k] of IMP_SOUND) state.imp.proc[k] = def[k];
-  renderImport();
+  impHand();
 }
 
 function impOnModel() {

@@ -78,18 +78,113 @@ await step('first run banner', async () => {
   await page.evaluate(() => closeModal('settings'));
 });
 
-// Import: the model, the language and the speakers in sight, the processing behind «Изменить» (8.3) in a mode of
-// its own (files, folder, link); «Все параметры» opens with it
+// Import (asked by the user: simpler in «Основное», the processing in sight in «Всё»): one drop zone with its three
+// ways to add, the work modes of «Сегодня» as the ways to process; «Основное» shows the language only, «Всё» the chain
+// Звук → Текст → Голоса → Итоги with each stage's switches. The window keeps its size and its two buttons their place
+// whatever the level and the list; a mode fills the stages, a switch changed by hand makes them «Мои настройки»; what
+// does not apply to the model stays in sight, greyed, with the reason; impSubmit sends what is in sight
 await step('import window', async () => {
-  await page.evaluate(() => openImportDialog({ mode: 'files' }));
-  await sleep(400);
-  expect(await page.isVisible('#upload-model') && await page.isVisible('#upload-language') && await page.isVisible('#upload-speakers'), 'model, language or speakers not shown');
-  expect(!(await page.isVisible('#imp-sound')), 'the rare options are open');
-  await page.click('#imp-more-btn');
-  await sleep(200);
-  expect(await page.isVisible('#imp-sound'), '«Изменить» did not open the options');
-  await page.evaluate(() => closeModal('import'));
-  await sleep(250);
+  const level0 = await page.evaluate(() => document.documentElement.dataset.uiLevel || 'full');
+  const vis = (sel) => page.evaluate(s => { const el = document.querySelector(s); return !!el && el.getClientRects().length > 0; }, sel);
+  const boxes = () => page.evaluate(() => Object.fromEntries(['#modal-import .imp-card', '#imp-cancel', '#imp-go'].map(s => {
+    const b = document.querySelector(s).getBoundingClientRect(); return [s, [b.x, b.y, b.width, b.height].map(Math.round).join()];
+  })));
+  try {
+    await page.evaluate(() => applyUiLevel('basic'));
+    await page.evaluate(() => openImportDialog({ mode: 'files' }));
+    await sleep(400);
+    expect(await vis('#imp-drop') && await vis('#imp-add-files') && await vis('#imp-add-folder') && await vis('#imp-add-link'), '«Основное»: the drop zone and its three buttons are not shown');
+    expect(!(await vis('#imp-link-row')) && !(await vis('#imp-path-row')), '«Основное»: the link and path fields are open from the start');
+    const cards = await page.$$eval('#imp-presets .wm-card', els => els.map(e => [e.dataset.preset, !!e.querySelector('.wm-card-ic svg'), e.querySelector('.wm-card-n').textContent]));
+    expect(cards.map(c => c[0]).join() === 'rec,sum,sub,mine' && cards.every(c => c[1]), `the work modes: ${JSON.stringify(cards)}`);
+    expect(cards.map(c => c[2]).join() === 'Только запись,Запись и итоги,Субтитры и перевод,Мои настройки', `the work modes' names: ${cards.map(c => c[2])}`);
+    expect(await page.$$eval('#imp-presets [aria-checked="true"]', els => els.length) === 1, 'not one work mode is chosen');
+    expect(await vis('#upload-language') && !(await vis('#upload-model')) && !(await vis('#imp-chain')), '«Основное»: the language alone is not what is shown');
+    expect(!(await vis('#imp-modes')) && !(await vis('#imp-more-btn')), 'the old tabs or «Изменить» are still there');
+    const empty = await boxes();
+    // files added: the window keeps its size, the buttons their place
+    await page.evaluate(() => {
+      window.__impProbe = impProbeDuration;  // the lengths the browser would read from the files' headers
+      window.impProbeDuration = (f) => Promise.resolve({ 'Планёрка.mp4': 3725, 'Заметка.m4a': 250 }[f.name] ?? null);
+      impAddFiles([new File(['x'], 'Планёрка.mp4', { type: 'video/mp4' }), new File(['y'], 'Заметка.m4a', { type: 'audio/mp4' })]);
+    });
+    await sleep(200);
+    expect(await page.$$eval('#imp-list .imp-row', els => els.length) === 2 && !(await vis('#imp-empty')), 'the files are not listed');
+    expect(/01:02:05|1:02:05/.test(await page.textContent('#imp-list')), `no length in the list: ${await page.textContent('#imp-list')}`);
+    const basic = await boxes();
+    expect(JSON.stringify(basic) === JSON.stringify(empty), `the window moved when files were added: ${JSON.stringify([empty, basic])}`);
+    // «Вставить ссылку»: the link field opens with the cursor in it
+    await page.click('#imp-add-link');
+    await sleep(200);
+    expect(await vis('#imp-link-row') && await page.evaluate(() => document.activeElement?.id) === 'url-import-input', '«Вставить ссылку» did not open the link field');
+    expect(/YouTube/.test(await page.textContent('#imp-link-note')), 'no hint of what a link can be');
+    // «Всё»: the same window, the chain in sight
+    await page.evaluate(() => applyUiLevel('full'));
+    await sleep(200);
+    const full = await boxes();
+    expect(JSON.stringify(full) === JSON.stringify(basic), `the window changed with the level: ${JSON.stringify([basic, full])}`);
+    expect(await vis('#imp-chain') && await vis('#upload-model') && await vis('#upload-speakers') && await vis('#imp-sound'), '«Всё»: the chain is not in sight');
+    const stages = await page.$$eval('#imp-chain .imp-stg', els => els.map(e => e.querySelector('.imp-stg-n').textContent));
+    expect(stages.join() === 'Звук,Текст,Голоса,Итоги', `the stages: ${stages}`);
+    expect(await page.evaluate(() => !!document.getElementById('upload-language').closest('.imp-stg[data-stage="text"]')), 'the language is not in the stage «Текст»');
+    expect(await page.$$eval('#imp-sound .imp-sw', els => els.map(e => e.dataset.key).join()) === 'denoise,loudnorm,leveling,vad', 'the switches of «Звук»');
+    // a mode fills the stages
+    await page.click('#imp-presets [data-preset="sub"]');
+    await sleep(150);
+    let st = await page.evaluate(() => ({ d: document.getElementById('imp-sw-diarization').checked, s: document.getElementById('imp-sw-summary').checked,
+      t: document.getElementById('imp-sw-transcribe').checked, on: document.querySelector('#imp-presets [aria-checked="true"]').dataset.preset }));
+    expect(!st.d && !st.s && st.t && st.on === 'sub', `«Субтитры и перевод» did not fill the stages: ${JSON.stringify(st)}`);
+    await page.click('#imp-presets [data-preset="rec"]');
+    await sleep(150);
+    expect(/^Добавить/.test(await page.textContent('#imp-go')) && !(await page.isChecked('#imp-sw-transcribe')), '«Только запись» does not only add');
+    expect(await page.isDisabled('#imp-sw-summary') && await page.isDisabled('#upload-model'), '«Только запись»: the recognition stays to be chosen');
+    await page.click('#imp-presets [data-preset="sum"]');
+    await sleep(150);
+    // a switch by hand: «Мои настройки»
+    await page.click('#imp-sw-summary');
+    await sleep(150);
+    st = await page.evaluate(() => ({ on: document.querySelector('#imp-presets [aria-checked="true"]').dataset.preset, d: document.querySelector('#imp-presets [data-preset="mine"] .wm-card-d').textContent }));
+    expect(st.on === 'mine' && /вручную/.test(st.d), `a switch by hand did not make «Мои настройки»: ${JSON.stringify(st)}`);
+    // what does not apply to the model: greyed with the reason (leveling not for Whisper, the silence skip only for it)
+    await page.evaluate(() => { window.__impModel = document.getElementById('upload-model').value; window.__impAdded = []; });
+    const na = async (model) => page.evaluate((m) => {
+      const sel = document.getElementById('upload-model');
+      if (![...sel.options].some(o => o.value === m)) { sel.add(new Option(m, m)); window.__impAdded.push(m); }
+      sel.value = m;
+      impOnModel();
+      return [...document.querySelectorAll('#imp-sound .imp-sw')].filter(e => e.classList.contains('is-na'))
+        .map(e => [e.dataset.key, e.querySelector('input').disabled, !!e.querySelector('.imp-sw-why')?.textContent]);
+    }, model);
+    const w = await na('large-v3'), g = await na('gigaam-v3-e2e-rnnt');
+    expect(JSON.stringify(w) === '[["leveling",true,true]]', `Whisper: ${JSON.stringify(w)}`);
+    expect(JSON.stringify(g) === '[["vad",true,true]]', `GigaAM: ${JSON.stringify(g)}`);
+    // the start sends what the stages say (a path, answered here)
+    const sent = [];
+    await page.route('**/api/meetings/local-path', r => { sent.push(JSON.parse(r.request().postData() || '{}')); r.fulfill({ status: 200, contentType: 'application/json', body: '{"created": []}' }); });
+    await page.route('**/api/import/folder-files', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"is_dir": false}' }));
+    await page.evaluate(() => {
+      state.imp.items = [];
+      impAddPaths(['D:\\Записи\\встреча.mp4']);
+      impPreset('sub');
+      impToggle('leveling', true);
+      impSubmit();
+    });
+    await until(() => document.getElementById('modal-import').classList.contains('hidden'), 'the window did not close after the start');
+    await page.unroute('**/api/meetings/local-path');
+    await page.unroute('**/api/import/folder-files');
+    const pr = sent[0] && sent[0].processing;
+    expect(pr && pr.transcribe === true && pr.diarization === false && pr.summary === false && pr.leveling === true && pr.vad === false
+      && sent[0].model_name === 'gigaam-v3-e2e-rnnt', `what was sent: ${JSON.stringify(sent)}`);
+  } finally {
+    await page.evaluate((l) => {
+      if (typeof impIsOpen === 'function' && impIsOpen()) closeModal('import');
+      if (window.__impProbe) window.impProbeDuration = window.__impProbe;
+      const sel = document.getElementById('upload-model');
+      for (const m of window.__impAdded || []) sel.querySelector(`option[value="${m}"]`)?.remove();
+      if (window.__impModel != null) sel.value = window.__impModel;
+      applyUiLevel(l);
+    }, level0);
+  }
 });
 
 // Reading: a recording opens with its text; the recognition is one button that says it opens («версии и
@@ -1916,10 +2011,9 @@ await step('import menu and drop veil', async () => {
   await page.evaluate(() => hideDropOverlay());
 });
 
-// The import window in the mode of the ▾ menu's item (asked by the user: every item opened the same window):
-// «＋ Импорт» itself opens everything; each mode says what it is in the head and shows only its own fields, the
-// recognition card stays; the segmented control switches the mode; a second click on ▾ closes its menu; the split
-// button stands as «● Запись ▾» (same height, radius and ▾)
+// The ▾ menu's items open the one window (no tabs any more): «＋ Импорт» and «Файлы» with the drop zone, «Ссылка» at
+// the link field, «Папка» with the folder picker (without it, here in a browser, the path field opens with the cursor in
+// it); a second click on ▾ closes its menu; the split button stands as «● Запись ▾» (same height, radius and ▾)
 await step('import window modes', async () => {
   await page.evaluate(() => switchAppView('libtable'));
   await sleep(300);
@@ -1928,48 +2022,44 @@ await step('import window modes', async () => {
   await page.click('#strip-import');
   await sleep(400);
   expect(await page.isVisible('#modal-import'), '«＋ Импорт» did not open the window');
-  expect(await head() === 'Импорт' && await vis('#imp-empty') && await vis('#imp-link-row') && await vis('#imp-path-row'), '«＋ Импорт» does not show everything');
-  expect(await vis('#imp-sound'), '«＋ Импорт» does not show the processing');
-  expect(await page.getAttribute('#imp-modes [data-imp-mode="all"]', 'aria-checked') === 'true', 'the segment «Все параметры» is not chosen');
+  expect(await head() === 'Импорт' && await vis('#imp-drop') && await vis('#imp-presets'), '«＋ Импорт» does not show the drop zone and the modes');
+  expect(!(await vis('#imp-modes')), 'the tabs of the window are still there');
   await page.evaluate(() => closeModal('import'));
   await sleep(250);
-  const modes = { files: ['Импорт файлов', '#imp-empty'], folder: ['Импорт папки', '#imp-folder-empty'], link: ['Импорт по ссылке', '#imp-link-row'] };
-  for (const [mode, [title, own]] of Object.entries(modes)) {
+  const own = { files: null, folder: ['#imp-path-row', 'local-path-input'], link: ['#imp-link-row', 'url-import-input'] };
+  for (const [mode, field] of Object.entries(own)) {
     await page.click('#strip-import-more');
     await sleep(200);
     await page.click(`#imp-menu [data-imp="${mode}"]`);
-    await sleep(400);
-    expect(await head() === title, `${mode}: the head says «${await head()}»`);
-    expect(await vis(own), `${mode}: its own field is not shown`);
-    for (const other of ['#imp-empty', '#imp-folder-empty', '#imp-link-row', '#imp-path-row']) {
-      const shown = await vis(other);
-      const want = other === own || (mode === 'folder' && other === '#imp-path-row');
-      expect(shown === want, `${mode}: ${other} is ${shown ? 'shown' : 'hidden'}`);
+    try {
+      await until(() => !document.getElementById('modal-import').classList.contains('hidden'), `${mode}: the window did not open`);
+      // «Папка»: the path field once the server has said there is no folder picker here
+      if (field) await until((id) => document.activeElement?.id === id, `${mode}: the cursor is not in its field`, 5000, field[1]);
+      else await sleep(300);
+      expect(await head() === 'Импорт' && await vis('#imp-drop'), `${mode}: not the one window («${await head()}»)`);
+      for (const row of ['#imp-link-row', '#imp-path-row']) {
+        const want = !!field && field[0] === row;
+        expect(await vis(row) === want, `${mode}: ${row} is ${want ? 'hidden' : 'shown'}`);
+      }
+    } finally {
+      await page.evaluate(() => closeModal('import'));
+      await sleep(250);
     }
-    expect(await vis('#upload-model') && await vis('#upload-language') && await vis('#upload-speakers'), `${mode}: the recognition card is not whole`);
-    expect(await page.getAttribute(`#imp-modes [data-imp-mode="${mode}"]`, 'aria-checked') === 'true', `${mode}: its segment is not chosen`);
-    if (mode === 'link') {
-      expect(await page.evaluate(() => document.activeElement?.id) === 'url-import-input', '«Ссылка»: the cursor is not in the link');
-      expect(/YouTube/.test(await page.textContent('#modal-import .imp-link-lead')), '«Ссылка»: no hint of what a link can be');
-    }
+  }
+  // «Папка…» in the window: the same path field without the Windows picker
+  await page.evaluate(() => openImportDialog({}));
+  await sleep(300);
+  try {
+    await page.click('#imp-add-folder');
+    await until(() => !document.getElementById('imp-path-row').classList.contains('hidden'), '«Папка…» did not open the path field');
+  } finally {
     await page.evaluate(() => closeModal('import'));
     await sleep(250);
   }
-  // the segmented control switches the mode inside the window
-  await page.evaluate(() => openImportDialog({ mode: 'files' }));
-  await sleep(300);
-  await page.click('#imp-modes [data-imp-mode="link"]');
-  await sleep(200);
-  expect(await head() === 'Импорт по ссылке' && await vis('#imp-link-row') && !(await vis('#imp-empty')), 'the segment did not switch to the link');
-  await page.click('#imp-modes [data-imp-mode="all"]');
-  await sleep(200);
-  expect(await head() === 'Импорт' && await vis('#imp-empty') && await vis('#imp-path-row'), 'the segment did not switch to everything');
-  await page.evaluate(() => closeModal('import'));
-  await sleep(250);
-  // Ctrl+O: the files mode
+  // Ctrl+O: the window
   await page.keyboard.press('Control+o');
   await sleep(400);
-  expect(await head() === 'Импорт файлов', 'Ctrl+O did not open the files mode');
+  expect(await page.isVisible('#modal-import') && await vis('#imp-drop'), 'Ctrl+O did not open the window');
   await page.evaluate(() => closeModal('import'));
   await sleep(250);
   // a second click on ▾ closes its menu
