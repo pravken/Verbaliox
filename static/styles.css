@@ -5904,12 +5904,12 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 .wm-step { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 11px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
 .wm-step h4 { margin: 0; font-size: var(--fs-label); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hc-dim, #8E8E93); }
 .wm-step ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
-/* on: a green check and the text as it is; off: a grey dash and the text dimmed (asked by the user: what is on and
-   what is off seen at a glance); a warning: orange */
+/* on: a green check; off: a grey cross and the text dimmed; the text names the thing itself either way (asked by the
+   user: «— Без субтитров» read as neither on nor off); a warning: orange */
 .wm-step li { display: flex; align-items: baseline; gap: 7px; font-size: var(--fs-caption); color: #E5E5EA; min-width: 0; }
 .wm-step li::before { content: '\2713'; flex: none; width: 12px; text-align: center; font-weight: 700; color: #30D158; }
 .wm-step li.wm-no { color: var(--hc-dim, #8E8E93); }
-.wm-step li.wm-no::before { content: '\2014'; font-weight: 400; color: #636366; }
+.wm-step li.wm-no::before { content: '\2715'; font-weight: 400; color: #8E8E93; }
 .wm-step li.wm-warn { color: #FF9F0A; }
 .wm-step li.wm-warn::before { content: '!'; color: #FF9F0A; }
 @media (max-width: 900px) { .wm-steps { grid-template-columns: minmax(0, 1fr); } }
@@ -6012,7 +6012,8 @@ button.hm-mt-mode:hover { background: rgb(var(--accent-rgb) / 0.22); }
 /* «К звучащей фразе»: comes while the recording plays and the phrase heard is out of the text in view */
 .txn-fab { position: absolute; z-index: 7; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 11px;
   border-radius: 16px; background: var(--fill-bg); color: var(--fill-fg); font-size: var(--fs-ui); font-weight: 500; white-space: nowrap;
-  box-shadow: var(--shadow-menu); opacity: 0; visibility: hidden; transform: translateY(6px); pointer-events: none;
+  /* a crisp edge and a small shadow (reported: the wide soft shadow looked like a blur around it) */
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 2px 6px rgb(0 0 0 / 0.35); opacity: 0; visibility: hidden; transform: translateY(6px); pointer-events: none;
   transition: opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-out), visibility 0s linear var(--dur), background-color var(--dur-fast); }
 .txn-fab.txn-fab-on { opacity: 1; visibility: visible; transform: none; pointer-events: auto; transition-delay: 0s; }
 .txn-fab:hover { background: var(--fill-bg-hover); }

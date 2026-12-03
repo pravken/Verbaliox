@@ -164,7 +164,10 @@ function wmSegKey(e) {
 }
 
 // --- What the mode does: the strip under the head ---
-function wmLi(on, text) { return `<li class="${on ? 'wm-yes' : 'wm-no'}">${escapeHtml(text)}</li>`; }
+// a line of the strip: on — the thing as it is set; off — the thing's own name, crossed (never «Без …» beside a mark)
+function wmLi(on, text, offName = '') {
+  return `<li class="${on ? 'wm-yes' : 'wm-no'}" title="${escapeHtml(t(on ? 'wmStateOn' : 'wmStateOff'))}">${escapeHtml(on || !offName ? text : t(offName))}</li>`;
+}
 
 function wmPresetName(id) {
   const p = typeof recordPresets === 'function' ? recordPresets().find(x => x.id === id) : null;
@@ -193,17 +196,17 @@ function renderModeStrip() {
   box.classList.remove('hidden');
   const eff = WM.data.effective, auto = m.record !== 'none' && m.record !== 'manual';
   const screenOk = !!WM.data.screen_supported;
-  const when = [wmLi(m.record !== 'none', t(`wmRec_${m.record}`)), wmLi(m.record !== 'none', t('wmPresetLine').replace('{name}', () => wmPresetName(m.preset)))];
-  if (m.screen === 'none') when.push(wmLi(false, t('wmScreenLine_none')));
+  const when = [wmLi(m.record !== 'none', t(`wmRec_${m.record}`), 'wmOff_record'), wmLi(m.record !== 'none', t('wmPresetLine').replace('{name}', () => wmPresetName(m.preset)))];
+  if (m.screen === 'none') when.push(wmLi(false, '', 'wmOff_screen'));
   else when.push(screenOk ? wmLi(true, t(`wmScreenLine_${m.screen}`)) : `<li class="wm-no wm-warn">${escapeHtml(t('wmScreenUnsupported'))}</li>`);
   // «Тихо во время встречи» keeps the captions from starting by themselves in a meeting (static/js/studio.js captionsHeldAtStart)
-  const during = [wmLi(m.captions, t(!m.captions ? 'wmCaptionsOff' : m.quiet ? 'wmCaptionsHeld' : 'wmCaptionsOn'))];
-  if (m.captions) during.push(wmLi(!!m.translate, m.translate ? t('wmTranslateLine').replace('{lang}', () => wmLangLabel(m.translate)) : t('liveNoTranslation')));
+  const during = [wmLi(m.captions, t(m.quiet ? 'wmCaptionsHeld' : 'wmCaptionsOn'), 'wmOff_captions')];
+  if (m.captions) during.push(wmLi(!!m.translate, m.translate ? t('wmTranslateLine').replace('{lang}', () => wmLangLabel(m.translate)) : '', 'wmOff_translate'));
   // either way a fact, not a switch turned off: «Модели ждут конца встречи» or «Модели работают во время встречи»
   during.push(wmLi(true, t(m.quiet ? 'wmQuietOn' : 'wmQuietOff')));
   const tx = m.transcribe !== 'manual';
-  const after = [wmLi(tx, t(`wmTx_${m.transcribe}`)), wmLi(tx && !!m.summary, wmSummaryLabel(m.summary)),
-    wmLi(tx && m.note, t(m.note ? 'wmNoteOn' : 'wmNoteOff'))];
+  const after = [wmLi(tx, t(`wmTx_${m.transcribe}`), 'wmOff_tx'), wmLi(tx && !!m.summary, wmSummaryLabel(m.summary), 'wmOff_summary'),
+    wmLi(tx && m.note, t('wmNoteOn'), 'wmOff_note')];
   const why = eff.reason === 'hand' ? '' : `<span class="wm-why">${escapeHtml(wmReason(eff))}</span>`;
   const sub = m.record === 'none' ? t('wmSubNone') : auto ? t('wmSubAuto') : t('wmSubManual');
   const head = `<b>${escapeHtml(t('wmModeTitle').replace('{name}', () => wmName(m)))}</b>${why}<span class="wm-sub">${escapeHtml(sub)}</span>`;

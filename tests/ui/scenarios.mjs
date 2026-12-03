@@ -4590,7 +4590,7 @@ await step('work modes: switch, editor, strip', async () => {
   await until(() => !document.getElementById('modal-modes').classList.contains('hidden') && document.getElementById('wm-name').value === t('wmName_rec'),
     'the editor did not open on «Только запись»');
   await page.selectOption('#wm-f-transcribe', 'manual');
-  await until(() => document.getElementById('td-mode').textContent.includes(t('wmTx_manual'))
+  await until(() => document.getElementById('td-mode').textContent.includes(t('wmOff_tx'))
     && document.querySelector('#wm-f-summary').closest('.wm-row').hasAttribute('data-dim'), 'the strip did not follow «Расшифровка: вручную»');
   await page.selectOption('#wm-f-transcribe', 'now');
   await until(() => !document.querySelector('#wm-f-summary').closest('.wm-row').hasAttribute('data-dim'), 'the summary row stayed dimmed');
