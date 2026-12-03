@@ -1,129 +1,130 @@
-<!-- The import window (package B, static/js/importdlg.js): part of static/index.html. The files, links and
-     paths to add, the model, what is done to the sound before recognition and to the text after it. -->
+<!-- The import window (static/js/importdlg.js): part of static/index.html. One drop zone with its three ways to add
+     (files, a folder, a link), the list of what is added, the work modes of «Сегодня» as the ways to process it. In
+     «Всё» the processing chain Звук → Текст → Голоса → Итоги is in sight under them, each stage with its switches. The
+     window keeps one size in both levels and whatever is in its list; «Отмена» and the main button stay in place. -->
   <div id="modal-import" class="hidden fixed inset-0 modal-backdrop z-50 flex items-center justify-center p-4" data-click="closeModalOnBackdrop" data-click-args='[{"$": "event"}, "import"]'>
-    <div class="imp-card modal-card" aria-labelledby="imp-title">
+    <div class="imp-card modal-card" aria-labelledby="imp-title" data-dragover="preventEvent" data-dragover-args='[{"$": "event"}]' data-drop="impDropFiles" data-drop-args='[{"$": "event"}]'>
       <div class="imp-head">
-        <span id="imp-head-ic" class="dc-head-ic imp-head-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg></span>
+        <span class="dc-head-ic imp-head-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg></span>
         <h3 id="imp-title" class="imp-title" data-i18n="impTitle">Импорт</h3>
         <span id="imp-summary" class="imp-summary"></span>
         <span class="flex-1"></span>
         <button data-click="closeModal" data-click-args='["import"]' class="imp-x" data-i18n-title="tipCloseModal" title="Закрыть окно">✕</button>
       </div>
 
-      <!-- What is imported: the window in the mode of the ▾ menu's item, switched here (all the ways with «Все параметры») -->
-      <div id="imp-modes" class="imp-seg" role="radiogroup" data-i18n-aria="impModesAria" aria-label="Что импортировать">
-        <button type="button" role="radio" aria-checked="false" data-imp-mode="files" data-click="impSetMode" data-click-args='["files"]' data-i18n="impModeFiles">Файлы</button>
-        <button type="button" role="radio" aria-checked="false" data-imp-mode="folder" data-click="impSetMode" data-click-args='["folder"]' data-i18n="impModeFolder">Папка</button>
-        <button type="button" role="radio" aria-checked="false" data-imp-mode="link" data-click="impSetMode" data-click-args='["link"]' data-i18n="impModeLink">Ссылка</button>
-        <button type="button" role="radio" aria-checked="false" data-imp-mode="all" data-click="impSetMode" data-click-args='["all"]' data-i18n="impModeAll">Все параметры</button>
-      </div>
-
       <div class="imp-body">
-        <!-- What is added: files (dropped or chosen), links, paths on the disk -->
-        <div class="imp-files imp-cardsec" data-dragover="preventEvent" data-dragover-args='[{"$": "event"}]' data-drop="impDropFiles" data-drop-args='[{"$": "event"}]'>
-          <input id="file-input" type="file" multiple accept="video/*,audio/*,.mkv,.webm,.mov,.mp4,.mp3,.wav,.m4a,.ogg,.flac" class="hidden" data-change="handleFileSelect" data-change-args='[{"$": "files"}]' data-i18n-title="impPickFiles" title="Выбрать файлы" />
-          <h4 class="pcd-h"><span class="pcd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/></svg></span><span data-i18n="impWhat">Что добавить</span></h4>
-          <div id="imp-list" class="flex flex-col gap-0.5"></div>
-          <div id="imp-empty" class="imp-empty" data-imp-modes="files all" data-click="impPickFiles">
-            <span class="imp-empty-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg></span>
-            <span data-i18n="impDropHere">Файлы можно перетащить сюда</span>
-            <span class="imp-empty-sub">MP4, MKV, MOV, WEBM, MP3, WAV, M4A</span>
-            <span class="imp-btn imp-empty-btn" data-i18n="impChooseFiles">Выбрать файлы…</span>
-          </div>
-          <!-- The folder mode: the folder picker; the files of a chosen folder are listed under it -->
-          <div id="imp-folder-empty" class="imp-empty" data-imp-modes="folder" data-click="impBrowsePath">
-            <span class="imp-empty-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 012-2h4l2 2h7a2 2 0 012 2v8a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg></span>
-            <span data-i18n="impFolderHere">Папка с записями</span>
-            <span class="imp-empty-sub" data-i18n="impFolderSub">Добавляются все аудио и видео из папки; файлы остаются на месте</span>
-            <span class="imp-btn imp-empty-btn" data-i18n="impChooseFolder">Выбрать папку…</span>
-          </div>
-          <!-- The link mode: what a link can be -->
-          <p class="imp-hint imp-link-lead" data-imp-modes="link" data-i18n="impLinkLead">YouTube, плейлисты и каналы, прямые ссылки на аудио и видео. Плейлист добавляется целиком или только первое видео.</p>
-          <!-- A link and a path on the disk are typed right here, not behind a button -->
-          <div id="imp-link-row" class="imp-inline" data-imp-modes="link all">
-            <span class="imp-row-label" data-i18n="impLinkLabel">Ссылка</span>
-            <input id="url-import-input" type="url" data-keydown="onEnter" data-keydown-args='[{"$": "event"}, "impAddLink"]' placeholder="https://…" class="imp-input" data-i18n-title="impLinkTitle" title="Ссылка на видео или подкаст" />
-            <button data-click="impAddLink" class="imp-btn imp-btn-primary" data-i18n="impAddLink">Добавить ссылку</button>
-          </div>
-          <p id="imp-link-note" class="imp-hint imp-link-note" data-imp-modes="link all" data-i18n="urlImportHint">Скачивается только звук. Используйте для записей, которые вы вправе скачивать.</p>
-          <div id="imp-path-row" class="imp-inline" data-imp-modes="folder all">
-            <span class="imp-row-label" data-i18n="impPath" data-i18n-title="impPathTitle" title="Файл или папка на диске добавляются без копирования">Путь на диске</span>
-            <input id="local-path-input" type="text" data-keydown="onEnter" data-keydown-args='[{"$": "event"}, "impAddPath"]' data-i18n-placeholder="impPathPlaceholder" placeholder="Полный путь к файлу или папке" class="imp-input" data-i18n-title="tipLocalPathInput" title="Укажите полный путь к файлу или папке на диске" />
-            <button data-click="impBrowsePath" class="imp-btn" data-i18n="impBrowse" data-i18n-title="impBrowseTip" title="Выбрать папку в проводнике">Обзор…</button>
-            <button data-click="impAddPath" class="imp-btn imp-btn-primary" data-i18n="impAddPath">Добавить путь</button>
-          </div>
+        <input id="file-input" type="file" multiple accept="video/*,audio/*,.mkv,.webm,.mov,.mp4,.mp3,.wav,.m4a,.ogg,.flac" class="hidden" data-change="handleFileSelect" data-change-args='[{"$": "files"}]' data-i18n-title="impPickFiles" title="Выбрать файлы" />
+        <!-- What is added: dropped anywhere on the window, chosen, a folder, a link -->
+        <div id="imp-drop" class="imp-drop">
+          <span class="imp-drop-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg></span>
+          <span class="imp-drop-t"><b data-i18n="impDropTitle">Перетащите файлы или папку сюда</b><span data-i18n="impDropSub">Видео и звук: MP4, MKV, MOV, MP3, WAV, M4A и другие</span></span>
+          <span class="imp-drop-a">
+            <button type="button" id="imp-add-files" data-click="impPickFiles" class="imp-btn" data-i18n="impPickFiles">Выбрать файлы</button>
+            <button type="button" id="imp-add-folder" data-click="impBrowsePath" class="imp-btn" data-i18n="impPickFolderBtn" data-i18n-title="impBrowseTip" title="Выбрать папку в проводнике">Папка…</button>
+            <button type="button" id="imp-add-link" data-click="impShowLink" class="imp-btn" aria-controls="imp-link-row" aria-expanded="false" data-i18n="impPasteLink">Вставить ссылку</button>
+          </span>
+        </div>
+        <!-- A link and a path on the disk: the fields open from their buttons (the path without the Windows folder picker) -->
+        <div id="imp-link-row" class="imp-inline hidden">
+          <span class="imp-row-label" data-i18n="impLinkLabel">Ссылка</span>
+          <input id="url-import-input" type="url" data-keydown="onEnter" data-keydown-args='[{"$": "event"}, "impAddLink"]' placeholder="https://…" class="imp-input" data-i18n-title="impLinkTitle" title="Ссылка на видео или подкаст" />
+          <button type="button" data-click="impAddLink" class="imp-btn imp-btn-primary" data-i18n="impAddLink">Добавить ссылку</button>
+        </div>
+        <p id="imp-link-note" class="imp-hint imp-link-note hidden"><span data-i18n="impLinkLead">YouTube, плейлисты и каналы, прямые ссылки на аудио и видео. Плейлист добавляется целиком или только первое видео.</span> <span data-i18n="urlImportHint">Скачивается только звук. Используйте для записей, которые вы вправе скачивать.</span></p>
+        <div id="imp-path-row" class="imp-inline hidden">
+          <span class="imp-row-label" data-i18n="impPath" data-i18n-title="impPathTitle" title="Файл или папка на диске добавляются без копирования">Путь на диске</span>
+          <input id="local-path-input" type="text" data-keydown="onEnter" data-keydown-args='[{"$": "event"}, "impAddPath"]' data-i18n-placeholder="impPathPlaceholder" placeholder="Полный путь к файлу или папке" class="imp-input" data-i18n-title="tipLocalPathInput" title="Укажите полный путь к файлу или папке на диске" />
+          <button type="button" data-click="impAddPath" class="imp-btn imp-btn-primary" data-i18n="impAddPath">Добавить путь</button>
+        </div>
+        <div class="imp-files">
+          <div id="imp-list" class="imp-list"></div>
+          <div id="imp-empty" class="imp-list-empty" data-i18n="impListEmpty">Файлы ещё не добавлены</div>
         </div>
 
-        <section class="imp-sec imp-cardsec">
-          <div class="imp-sec-head">
-            <h4 class="pcd-h imp-sec-h"><span class="pcd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg></span><span data-i18n="impRecognitionH">Распознавание</span></h4>
-            <span class="flex-1"></span>
-            <span id="imp-eta" class="imp-eta hidden" data-i18n-title="impEtaTip" title="Оценка по скорости этого компьютера. Зависит от модели и от того, что ещё в очереди">
-              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
-              <span id="imp-eta-text"></span>
-            </span>
-          </div>
-          <div class="imp-grid3">
-            <label class="imp-field"><span data-i18n="modelLabel">Модель распознавания</span>
-              <select id="upload-model" data-change="impOnModel" class="imp-select" data-i18n-title="tipSelectWhisper" title="Выберите модель для распознавания речи">
-                <option value="large-v3-turbo">Whisper Turbo</option>
-                <option value="large-v3">Whisper Pro</option>
-              </select>
-              <span id="upload-model-hint" class="hidden imp-hint"></span>
-            </label>
-            <label class="imp-field"><span data-i18n="speechLangLabel">Язык речи</span>
-              <select id="upload-language" class="imp-select" data-i18n-title="tipSelectSpeechLang" title="Выберите язык разговора или оставьте автоопределение">
-                <option value="auto" data-i18n="impLangAuto">Определить автоматически</option>
-                <option value="mixed" data-i18n="langMixed">Несколько языков (RU + EN вперемешку)</option>
-                <option value="ru">Русский (RU)</option>
-                <option value="en">English (EN)</option>
-              </select>
-            </label>
-            <label class="imp-field"><span data-i18n="speakersCountLabel">Число говорящих</span>
-              <select id="upload-speakers" class="imp-select" data-i18n-title="tipSelectSpeakersCount" title="Наибольшее число участников; программа найдёт не больше этого числа">
-                <option value="0" data-i18n="impLangAuto">Определить автоматически</option>
-                <option value="1">1</option>
-                <option value="2">2</option>
-                <option value="3">3</option>
-                <option value="4">4</option>
-                <option value="5">5</option>
-                <option value="6">6</option>
-              </select>
-            </label>
-          </div>
-          <!-- The precise mode in sight, beside the model: it is a choice of models, not of processing -->
-          <div id="imp-ensemble"></div>
-        </section>
-
-        <!-- Audit 8.3: the usual path is the model and the language; the rest opens on «Изменить» -->
-        <div class="imp-more-row">
-          <span id="imp-more-summary" class="imp-more-summary"></span>
-          <button id="imp-more-btn" data-click="impToggleMore" class="imp-link" aria-expanded="false" data-i18n="impMoreOpen">Изменить</button>
+        <!-- How: the work modes of «Сегодня» (static/js/modes.js), each a set of the stages below -->
+        <div class="imp-sec-row">
+          <span class="imp-sec-title" data-i18n="impHowH">Как обработать</span>
+          <span id="imp-addonly-note" class="imp-hint hidden" data-i18n="impAddOnlyHint">Запись появится в медиатеке, а распознать её можно позже кнопкой «Распознать»</span>
         </div>
-        <section class="imp-sec imp-more-item">
-          <div class="imp-sec-head">
-            <span class="imp-sec-title" data-i18n="impSound">Звук перед распознаванием</span>
-            <span class="imp-hint" data-i18n="impSoundNote">только для копии, которую слушает модель; исходные файлы не меняются</span>
-            <span class="flex-1"></span>
-            <button id="imp-reset" data-click="impResetSound" class="imp-link hidden" data-i18n="impAsSettings">Как в настройках</button>
-          </div>
-          <div id="imp-sound" class="imp-grid2"></div>
-        </section>
+        <div id="imp-presets" class="imp-wm" role="radiogroup" data-i18n-aria="impHowH" aria-label="Как обработать"></div>
 
-        <section class="imp-sec imp-more-item">
-          <div class="imp-sec-head"><span class="imp-sec-title" data-i18n="impAfter">После распознавания</span></div>
-          <div id="imp-after" class="imp-grid2"></div>
-        </section>
+        <!-- «Основное»: the language and how long it takes; in «Всё» both stand in the stage «Текст» (impPlaceLevel) -->
+        <div class="imp-lang ui-basic-only">
+          <span class="imp-lang-l" data-i18n="speechLangLabel">Язык речи</span>
+          <span id="imp-slot-lang-basic" class="imp-slot"></span>
+          <span id="imp-slot-eta-basic" class="imp-slot"></span>
+        </div>
+
+        <!-- «Всё»: the chain in sight, the heads of the stages joined by its line, each stage with its switches under its
+             head; what does not apply to the model is greyed with the reason -->
+        <div class="imp-pipe ui-full-only">
+          <div id="imp-chain" class="imp-stgs" role="group" data-i18n-aria="impChainAria" aria-label="Этапы обработки">
+            <section class="imp-stg" data-stage="sound">
+              <div class="imp-stg-h"><span class="imp-dot" aria-hidden="true"></span><span class="imp-stg-n" data-i18n="impStSound">Звук</span><span class="imp-stg-line" aria-hidden="true"></span><button type="button" id="imp-reset" data-click="impResetSound" class="imp-link hidden" data-i18n="impAsSettings">Как в настройках</button></div>
+              <div id="imp-sound" class="imp-sws"></div>
+              <p class="imp-stg-note" data-i18n="impSoundNote">только для копии, которую слушает модель; исходные файлы не меняются</p>
+            </section>
+            <section class="imp-stg" data-stage="text">
+              <div class="imp-stg-h"><span class="imp-dot" aria-hidden="true"></span><span class="imp-stg-n" data-i18n="impStText">Текст</span><span class="imp-stg-line" aria-hidden="true"></span><input id="imp-sw-transcribe" type="checkbox" role="switch" class="vs-switch" data-change="impToggle" data-change-args='["transcribe", {"$": "checked"}]' data-i18n-aria="impStTextTip" aria-label="Распознавание речи" data-i18n-title="impStTextTip" title="Распознавание речи" /></div>
+              <label class="imp-field"><span data-i18n="modelLabel">Модель распознавания</span>
+                <select id="upload-model" data-change="impOnModel" class="imp-select" data-i18n-title="tipSelectWhisper" title="Выберите модель для распознавания речи">
+                  <option value="large-v3-turbo">Whisper Turbo</option>
+                  <option value="large-v3">Whisper Pro</option>
+                </select>
+                <span id="upload-model-hint" class="hidden imp-hint"></span>
+              </label>
+              <label class="imp-field"><span data-i18n="speechLangLabel">Язык речи</span>
+                <span id="imp-slot-lang-full" class="imp-slot">
+                  <select id="upload-language" class="imp-select" data-i18n-title="tipSelectSpeechLang" title="Выберите язык разговора или оставьте автоопределение">
+                    <option value="auto" data-i18n="impLangAuto">Определить автоматически</option>
+                    <option value="mixed" data-i18n="langMixed">Несколько языков (RU + EN вперемешку)</option>
+                    <option value="ru">Русский (RU)</option>
+                    <option value="en">English (EN)</option>
+                  </select>
+                </span>
+              </label>
+              <div id="imp-ensemble" class="imp-sws"></div>
+              <span id="imp-slot-eta-full" class="imp-slot">
+                <span id="imp-eta" class="imp-eta hidden" data-i18n-title="impEtaTip" title="Оценка по скорости этого компьютера. Зависит от модели и от того, что ещё в очереди">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+                  <span id="imp-eta-text"></span>
+                </span>
+              </span>
+            </section>
+            <section class="imp-stg" data-stage="voices">
+              <div class="imp-stg-h"><span class="imp-dot" aria-hidden="true"></span><span class="imp-stg-n" data-i18n="impStVoices">Голоса</span><span class="imp-stg-line" aria-hidden="true"></span><input id="imp-sw-diarization" type="checkbox" role="switch" class="vs-switch" data-change="impToggle" data-change-args='["diarization", {"$": "checked"}]' data-i18n-aria="impDiarization" aria-label="Разделение по голосам" data-i18n-title="impDiarizationHint" title="Кто что сказал; знакомые голоса подписываются автоматически" /></div>
+              <label class="imp-field"><span data-i18n="speakersCountLabel">Число говорящих</span>
+                <select id="upload-speakers" class="imp-select" data-i18n-title="tipSelectSpeakersCount" title="Наибольшее число участников; программа найдёт не больше этого числа">
+                  <option value="0" data-i18n="impLangAuto">Определить автоматически</option>
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4">4</option>
+                  <option value="5">5</option>
+                  <option value="6">6</option>
+                </select>
+              </label>
+              <p class="imp-stg-note" data-i18n="impDiarizationHint">Кто что сказал; знакомые голоса подписываются автоматически</p>
+            </section>
+            <section class="imp-stg" data-stage="summary">
+              <div class="imp-stg-h"><span class="imp-dot" aria-hidden="true"></span><span class="imp-stg-n" data-i18n="impStSummary">Итоги</span><span class="imp-stg-line" aria-hidden="true"></span><input id="imp-sw-summary" type="checkbox" role="switch" class="vs-switch" data-change="impToggle" data-change-args='["summary", {"$": "checked"}]' data-i18n-aria="impSummary" aria-label="Делать итоги после расшифровки" data-i18n-title="impSummaryHint" title="Итоги, решения и задачи — когда текст будет готов" /></div>
+              <p class="imp-stg-note" data-i18n="impSummaryHint">Итоги, решения и задачи — когда текст будет готов</p>
+            </section>
+          </div>
+        </div>
       </div>
 
       <div class="imp-foot">
-        <label class="imp-check imp-more-item" data-i18n-title="impRememberTip" title="Эти параметры сохранятся в настройках и будут выбраны при следующем импорте">
-          <input id="imp-remember" type="checkbox" /> <span data-i18n="impRemember">Запомнить для следующих импортов</span></label>
-        <label class="imp-check imp-more-item" data-i18n-title="impNoAskTip" title="Импорт будет начинаться сразу. Это окно открывается из меню кнопки «Импорт» → «Файлы с настройками…»">
-          <input id="imp-noask" type="checkbox" /> <span data-i18n="impNoAsk">Больше не спрашивать</span></label>
-        <span class="flex-1"></span>
-        <button data-click="closeModal" data-click-args='["import"]' class="imp-btn imp-btn-lg" data-i18n="cancel">Отмена</button>
-        <button id="imp-go" data-click="impSubmit" class="imp-btn imp-btn-lg imp-btn-primary"></button>
+        <div class="imp-checks">
+          <label class="imp-check" data-i18n-title="impRememberTip" title="Эти параметры сохранятся в настройках и будут выбраны при следующем импорте">
+            <input id="imp-remember" type="checkbox" /> <span data-i18n="impRemember">Запомнить для следующих импортов</span></label>
+          <label class="imp-check" data-i18n-title="impNoAskTip" title="Файлы и папка будут импортироваться сразу, без этого окна. Окно со всеми параметрами открывается кнопкой «Импорт»">
+            <input id="imp-noask" type="checkbox" /> <span data-i18n="impNoAsk">Больше не спрашивать</span></label>
+        </div>
+        <div class="imp-acts">
+          <button type="button" id="imp-cancel" data-click="closeModal" data-click-args='["import"]' class="imp-btn imp-btn-lg" data-i18n="cancel">Отмена</button>
+          <button type="button" id="imp-go" data-click="impSubmit" class="imp-btn imp-btn-lg imp-btn-primary"></button>
+        </div>
       </div>
     </div>
   </div>

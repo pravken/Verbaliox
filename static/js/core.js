@@ -499,6 +499,7 @@ function setUILanguage(lang) {
   if (typeof rpApplyMini === 'function') rpApplyMini();  // the minimize button's title and label
   if (typeof playerDockSync === 'function') playerDockSync();  // the title's tooltip of the docked player
   if (typeof wmRelabel === 'function') wmRelabel();  // the work modes: the switch, the strip, Settings, the editor
+  if (typeof impIsOpen === 'function' && impIsOpen()) renderImport();  // the import window: its modes, switches, list
   if (state.system) {
     const p = state.system.paths;
     const dirEl = document.getElementById('settings-data-dir');
