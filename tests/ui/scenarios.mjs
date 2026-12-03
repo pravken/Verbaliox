@@ -1440,16 +1440,24 @@ await step('calendar view', async () => {
   expect(!(await page.$('#cal-view')), 'Esc did not close the calendar');
 });
 
-// «Записи»: the table by day in cards, sorted by a header, a column added in «Колонки» (the view switch stays
+// «Записи»: one table with a row per day, sorted by a header, a column added in «Колонки» (the view switch stays
 // where it was), the other views, the box selects and the bar of the selection takes the filters' place at
 // their height, the search shows the places found in the texts, a click opens the recording
 await step('records section', async () => {
   await page.click('#rail-libtable');  // the rail's «Записи» (the old sidebar's button is gone)
   await sleep(500);
   expect(await page.isVisible('#libtable-view'), 'the section did not open');
-  const rows = await page.$$eval('#lt-body .lt-card [data-mid]', els => els.length);
+  const rows = await page.$$eval('#lt-body .lt-tbl [data-mid]', els => els.length);
   expect(rows > 0, 'the table has no rows');
-  expect(await page.$eval('#lt-body .lt-card-h', h => !!h.querySelector('.lt-card-ic') && !!h.querySelector('.lt-card-n')), 'a day card has no icon or count');
+  expect(await page.locator('#lt-body .lt-tbl').count() === 1 && await page.locator('#lt-body .lt-card').count() === 0, 'the recordings are not one table');
+  // a day is a row of the table read as a section's label: its name and count, smaller than a recording's title and
+  // in another colour (asked by the user: the day's heading read as a file's name)
+  const grp = await page.$eval('#lt-body .lt-grp', h => {
+    const l = h.querySelector('.lt-grp-l'), name = document.querySelector('#lt-body .lt-row .lt-name');
+    const a = getComputedStyle(l), b = getComputedStyle(name);
+    return { n: !!h.querySelector('.lt-grp-n'), size: [parseFloat(a.fontSize), parseFloat(b.fontSize)], color: [a.color, b.color] };
+  });
+  expect(grp.n && grp.size[0] < grp.size[1] && grp.color[0] !== grp.color[1], `a day's row is not a label: ${JSON.stringify(grp)}`);
   expect(await page.$eval('#lt-body .lt-row', r => getComputedStyle(r).cursor) === 'pointer', 'a row has no hand cursor');
   await page.click('#lt-body .lt-hc[data-col="name"]');
   await sleep(200);
@@ -2861,6 +2869,35 @@ await step('a large library is drawn in parts', async () => {
   expect(r.keyed, 'the arrow key did not reach the next row, not drawn yet');
   expect(r.picked === r.ids, `Ctrl+A picked ${r.picked} of ${r.ids}`);
   expect(r.all === r.ids && !r.more, `scrolled to the end, ${r.all} of ${r.ids} rows drawn`);
+});
+
+// «Записи» as a file manager's list (asked by the user): a group's row folds its rows and keeps its count, the folded
+// groups are kept per grouping and their rows are out of the order of Shift and the arrows
+await step('records: group rows', async () => {
+  await page.evaluate(() => { switchAppView('libtable'); state.multi.clear(); LT.chip = 'all'; ltSave({ sort: 'date', dir: 'desc', group: 'day', view: 'table', collapsed: {}, feature: '', folderFilter: '' }); renderLibTable(); });
+  await until(() => document.querySelectorAll('#lt-body .lt-grp').length >= 2, 'no group rows');
+  const look = () => page.evaluate(() => {
+    const g = document.querySelector('#lt-body .lt-grp');
+    const key = g.dataset.grp;
+    const mine = state.meetings.filter(m => String(m.recorded_at || m.created_at).slice(0, 10) === key).map(m => m.id);
+    return { key, open: g.getAttribute('aria-expanded'), n: g.querySelector('.lt-grp-n').textContent, mine,
+      drawn: mine.filter(id => document.querySelector(`#lt-body [data-mid="${id}"]`)).length,
+      vis: mine.filter(id => LT.vis.includes(id)).length, ids: mine.filter(id => LT.ids.includes(id)).length,
+      kept: (ltPrefs().collapsed.day || []).includes(key) };
+  });
+  const a = await look();
+  expect(a.open === 'true' && a.n === String(a.mine.length) && a.drawn === a.mine.length && a.vis === a.mine.length, `the group open: ${JSON.stringify(a)}`);
+  await page.click('#lt-body .lt-grp');
+  await until(() => document.querySelector('#lt-body .lt-grp')?.getAttribute('aria-expanded') === 'false', 'the group did not fold');
+  const b = await look();
+  expect(b.n === a.n && b.drawn === 0 && b.vis === 0 && b.ids === a.mine.length && b.kept, `the group folded: ${JSON.stringify(b)}`);
+  // the arrows skip the folded rows
+  const skip = await page.evaluate(ids => { LT.cur = null; ltMove(1); return !ids.includes(LT.cur); }, a.mine);
+  expect(skip, 'an arrow went to a folded row');
+  await page.click('#lt-body .lt-grp');
+  await until(() => document.querySelector('#lt-body .lt-grp')?.getAttribute('aria-expanded') === 'true', 'the group did not open');
+  const c = await look();
+  expect(c.n === a.n && c.drawn === a.mine.length && !c.kept, `the group opened again: ${JSON.stringify(c)}`);
 });
 
 // «Записи»: the dates are full dates under a day's row too; the durations of the list share one form (H:MM:SS for all
