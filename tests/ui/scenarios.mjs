@@ -4467,9 +4467,17 @@ await step('work modes: switch, editor, strip', async () => {
     const shown = [...document.querySelectorAll('#td-modes .wm-lbl')].filter(x => getComputedStyle(x).display !== 'none').length;
     return { seg: Math.round(seg.height), spans: Math.round(spans.height), mid: Math.round(seg.top + seg.height / 2), gearMid: Math.round(gear.top + gear.height / 2),
       tops: [...new Set(btns.map(b => Math.round(b.top)))], heights: [...new Set(btns.map(b => Math.round(b.height)))], shown,
-      titled: [...document.querySelectorAll('#td-modes [role="radio"]')].every(b => b.title) };
+      titled: [...document.querySelectorAll('#td-modes [role="radio"]')].every(b => b.title),
+      widths: [...new Set(btns.map(b => Math.round(b.width)))], width: Math.round(seg.width),
+      inStrip: document.getElementById('td-mode').contains(document.getElementById('td-modes')),
+      headRows: new Set([...document.querySelector('.td-head').children].filter(c => c.offsetParent)
+        .map(c => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2))).size };
   });
-  expect(box.seg === box.spans && box.tops.length === 1 && box.heights.length === 1 && Math.abs(box.mid - box.gearMid) <= 1 && box.shown === 1 && box.titled,
+  // the switch in the strip it rules (not in the head with the calendar between them), the head in one row
+  expect(box.inStrip && box.headRows === 1, `the switch is not with its strip or the head wraps: ${JSON.stringify(box)}`);
+  // icons of one width, no name in the switch: its width does not change with the mode (reported: it jumped)
+  expect(box.seg === box.spans && box.tops.length === 1 && box.heights.length === 1 && Math.abs(box.mid - box.gearMid) <= 1 && box.shown === 0
+    && box.widths.length === 1 && box.titled,
     `the mode switch is not aligned: ${JSON.stringify(box)}`);
   const first = await page.evaluate(() => document.querySelector('#td-modes [aria-checked="true"]').dataset.mode);
   // a click turns a mode on: its settings written, the strip says what it does
@@ -4477,6 +4485,8 @@ await step('work modes: switch, editor, strip', async () => {
   await until(() => document.querySelector('#td-modes [data-mode="sum"]').getAttribute('aria-checked') === 'true'
     && state.system.settings.meet_auto_all === 'true' && state.system.settings.call_auto_record === 'true', '«Запись и итоги» did not turn on');
   expect((await strip()).includes(await page.evaluate(() => t('wmRec_calendar_calls'))), `the strip: ${await strip()}`);
+  const width2 = await page.evaluate(() => Math.round(document.getElementById('td-modes').getBoundingClientRect().width));
+  expect(width2 === box.width, `the switch changed its width with the mode: ${box.width} → ${width2}`);
   // the arrows move along the switch
   await page.focus('#td-modes [data-mode="sum"]');
   await page.keyboard.press('ArrowLeft');

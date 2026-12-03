@@ -193,25 +193,29 @@ function renderModeStrip() {
   box.classList.remove('hidden');
   const eff = WM.data.effective, auto = m.record !== 'none' && m.record !== 'manual';
   const screenOk = !!WM.data.screen_supported;
-  const when = [wmLi(m.record !== 'none', t(`wmRec_${m.record}`)), wmLi(true, t('wmPresetLine').replace('{name}', () => wmPresetName(m.preset)))];
+  const when = [wmLi(m.record !== 'none', t(`wmRec_${m.record}`)), wmLi(m.record !== 'none', t('wmPresetLine').replace('{name}', () => wmPresetName(m.preset)))];
   if (m.screen === 'none') when.push(wmLi(false, t('wmScreenLine_none')));
   else when.push(screenOk ? wmLi(true, t(`wmScreenLine_${m.screen}`)) : `<li class="wm-no wm-warn">${escapeHtml(t('wmScreenUnsupported'))}</li>`);
   // «Тихо во время встречи» keeps the captions from starting by themselves in a meeting (static/js/studio.js captionsHeldAtStart)
   const during = [wmLi(m.captions, t(!m.captions ? 'wmCaptionsOff' : m.quiet ? 'wmCaptionsHeld' : 'wmCaptionsOn'))];
   if (m.captions) during.push(wmLi(!!m.translate, m.translate ? t('wmTranslateLine').replace('{lang}', () => wmLangLabel(m.translate)) : t('liveNoTranslation')));
-  during.push(wmLi(m.quiet, t(m.quiet ? 'wmQuietOn' : 'wmQuietOff')));
+  // either way a fact, not a switch turned off: «Модели ждут конца встречи» or «Модели работают во время встречи»
+  during.push(wmLi(true, t(m.quiet ? 'wmQuietOn' : 'wmQuietOff')));
   const tx = m.transcribe !== 'manual';
   const after = [wmLi(tx, t(`wmTx_${m.transcribe}`)), wmLi(tx && !!m.summary, wmSummaryLabel(m.summary)),
     wmLi(tx && m.note, t(m.note ? 'wmNoteOn' : 'wmNoteOff'))];
   const why = eff.reason === 'hand' ? '' : `<span class="wm-why">${escapeHtml(wmReason(eff))}</span>`;
   const sub = m.record === 'none' ? t('wmSubNone') : auto ? t('wmSubAuto') : t('wmSubManual');
-  const html = `<div class="wm-plan-h"><b>${escapeHtml(t('wmModeTitle').replace('{name}', () => wmName(m)))}</b>${why}<span class="wm-sub">${escapeHtml(sub)}</span></div>
-    <div class="wm-steps">
+  const head = `<b>${escapeHtml(t('wmModeTitle').replace('{name}', () => wmName(m)))}</b>${why}<span class="wm-sub">${escapeHtml(sub)}</span>`;
+  const html = `<div class="wm-steps">
       <div class="wm-step"><h4>${escapeHtml(t('wmGrpWhen'))}</h4><ul>${when.join('')}</ul></div>
       <div class="wm-step"><h4>${escapeHtml(t('wmGrpDuring'))}</h4><ul>${during.join('')}</ul></div>
       <div class="wm-step"><h4>${escapeHtml(t('wmGrpAfter'))}</h4><ul>${after.join('')}</ul></div>
     </div>`;
-  if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+  // the switch stays in its place beside the title: only the title and the steps are drawn again
+  const top = document.getElementById('td-mode-head'), steps = document.getElementById('td-mode-steps');
+  if (top && top.dataset.html !== head) { top.innerHTML = head; top.dataset.html = head; }
+  if (steps && steps.dataset.html !== html) { steps.innerHTML = html; steps.dataset.html = html; }
 }
 
 // The chip of a meeting's card in «Сегодня» whose own rule gives it a mode: always the same slot (empty without one)
