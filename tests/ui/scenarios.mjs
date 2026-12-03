@@ -5609,7 +5609,7 @@ await step('the language of the analysis follows the setting', async () => {
 // «Студия» beside «Запись» goes; the switch, the settings, «Импорт» and «Запись» stay where they were; back to «Всё»
 await step('the interface «Основное» and back', async () => {
   await page.evaluate(() => switchAppView('home'));
-  const boxes = () => page.evaluate(() => Object.fromEntries(['rail-level', 'sb-settings-btn', 'rail-home', 'rail-libtable', 'tb-rec'].map(id => {
+  const boxes = () => page.evaluate(() => Object.fromEntries(['rail-level', 'sb-settings-btn', 'rail-home', 'rail-libtable', 'tb-rec', 'strip-import', 'tb-bell'].map(id => {
     const r = document.getElementById(id).getBoundingClientRect(); return [id, [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join()];
   })));
   const before = await boxes();
@@ -5623,7 +5623,7 @@ await step('the interface «Основное» and back', async () => {
     if (shown.join() !== 'false,false,false,false,false,true') throw new Error(`what «Основное» shows: ${shown.join()}`);
     if (await page.getAttribute('#rail-level', 'aria-checked') !== 'true') throw new Error('the switch does not say it is on');
     const after = await boxes();
-    for (const id of ['rail-level', 'sb-settings-btn', 'rail-home', 'tb-rec']) {
+    for (const id of ['rail-level', 'sb-settings-btn', 'rail-home', 'tb-rec', 'strip-import', 'tb-bell']) {  // «Студия» goes, left of them
       if (before[id] !== after[id]) throw new Error(`${id} moved: ${before[id]} -> ${after[id]}`);
     }
     const got = await page.evaluate(() => fetch('/api/system').then(r => r.json()));

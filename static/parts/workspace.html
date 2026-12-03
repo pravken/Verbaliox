@@ -22,6 +22,15 @@
         <span id="strip-grow" class="strip-grow"></span>
       </div>
       <span id="strip-acts" class="strip-acts"></span>
+      <!-- «Студия» on its own (asked by the user: inside the capsule it fitted badly), left of the queue, the bell, «Импорт»
+           and «Запись»: only «Всё» has it, so the buttons right of it stay where they are when the interface changes (asked
+           by the user: the buttons in the same places in both). While recording its outline tells whether the captions are
+           on (updateRecordButtonState in static/js/shell.js) -->
+      <button data-click="recStudioChip" id="tb-rec-studio" type="button" class="st-pill tb-studio ui-full-only" data-i18n-title="tbRecOpenStudio" title="Открыть студию: субтитры и текст записи" data-i18n-aria="tbRecOpenStudio" aria-label="Открыть студию: субтитры и текст записи">
+          <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.5 10.2a2 2 0 1 0 0 3.6M17 10.2a2 2 0 1 0 0 3.6"/></svg>
+          <span data-i18n="tbRecStudio">Студия</span>
+          <svg class="st-pill-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
       <!-- «Обработка» (static/js/queue.js renderQueueChip): the job running with its ring, step, percent and time left,
            «+N» for the jobs after it; left of «Импорт» in both interface levels, nothing while nothing runs (Импорт and
            Запись hang from the right edge, so they never move). A click opens the drawer #q-pop (statusbar.html) -->
@@ -42,13 +51,6 @@
       <!-- Recording: a button at the right end. While recording the capsule is three buttons (asked by the user: the way
            to the studio was not obvious): the dot, the time and the sources open the studio, «Студия ›» says so and shows
            whether the captions are on, «Стоп» stops (updateRecordButtonState in static/js/shell.js) -->
-      <!-- «Студия» on its own beside «Запись» (asked by the user: inside the capsule it fitted badly); while recording its
-           outline tells whether the captions are on (updateRecordButtonState in static/js/shell.js) -->
-      <button data-click="recStudioChip" id="tb-rec-studio" type="button" class="st-pill tb-studio ui-full-only" data-i18n-title="tbRecOpenStudio" title="Открыть студию: субтитры и текст записи" data-i18n-aria="tbRecOpenStudio" aria-label="Открыть студию: субтитры и текст записи">
-          <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.5 10.2a2 2 0 1 0 0 3.6M17 10.2a2 2 0 1 0 0 3.6"/></svg>
-          <span data-i18n="tbRecStudio">Студия</span>
-          <svg class="st-pill-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </button>
       <div id="tb-rec-wrap" class="relative tb-rec-wrap">
         <button data-click="recButtonClick" data-click-args='[{"$": "event"}]' id="tb-rec" class="tb-rec" data-i18n-title="tipTbRecord" data-i18n-aria="tipTbRecord" aria-label="Начать запись с последними настройками (Ctrl+Alt+R)" title="Начать запись с последними настройками (Ctrl+Alt+R)">
           <span id="tb-rec-dot" class="tb-rec-dot"></span><span id="tb-rec-clock" class="tb-rec-clock hidden"><span id="tb-rec-clock-t"></span></span><span class="rec-src rec-src-tb hidden" data-rec-src></span><span id="tb-rec-label" class="tb-lbl" data-i18n="tbRecord">Запись</span>
