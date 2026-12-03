@@ -55,7 +55,20 @@ const LT_ICON = {
   cols: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
 };
 
+// The interface «Основное» (html[data-ui-level="basic"]): one table of the name, the date, the length and the state,
+// without the bar of the filters, the views, the groups and «Колонки» (its sort and widths stay the user's). Nothing of
+// it is saved: «Всё» shows the table as it was left
+const LT_BASIC_COLS = ['name', 'date', 'duration', 'status'];
+function ltBasic() { return document.documentElement.dataset.uiLevel === 'basic'; }
+
 function ltPrefs() {
+  const p = ltStoredPrefs();
+  if (!ltBasic()) return p;
+  return { ...p, cols: LT_BASIC_COLS, view: 'table', group: 'none', feature: '', folderFilter: '', dense: false,
+    sort: LT_BASIC_COLS.includes(p.sort) ? p.sort : 'date', dir: LT_BASIC_COLS.includes(p.sort) ? p.dir : 'desc' };
+}
+
+function ltStoredPrefs() {
   if (LT.prefs) return LT.prefs;
   let p = {};
   try { p = JSON.parse(localStorage.getItem(LT_KEY) || '{}') || {}; } catch (e) {}
@@ -90,7 +103,7 @@ function ltPrefs() {
 }
 
 function ltSave(changes) {
-  LT.prefs = { ...ltPrefs(), ...changes };
+  LT.prefs = { ...ltStoredPrefs(), ...changes };
   try { localStorage.setItem(LT_KEY, JSON.stringify(LT.prefs)); } catch (e) {}
 }
 
@@ -324,7 +337,7 @@ function ltCell(col, m) {
 }
 
 // --- What is shown: the chips, the feature, the folder, the search, the sort and the groups ---
-function ltChipMatch(m, chip = LT.chip) {
+function ltChipMatch(m, chip = ltBasic() ? 'all' : LT.chip) {
   if (chip === 'summary') return !!m.has_summary;
   if (chip === 'untranscribed') return LT_UNTRANSCRIBED.includes(m.status);
   if (chip === 'video') return !!m.is_video;
@@ -1389,3 +1402,5 @@ registerView('libtable', {
   hide: () => { syncLibTableButton(); LT.colsOpen = false; state.multi.clear(); nextFrame(renderLibSelectionBar); },
   refresh: renderLibTable,
 });
+// «Основное» / «Всё» changed: the columns and the bar of that interface (renderLibTable draws only while it is seen)
+window.addEventListener('vx-ui-level', () => { LT.colsOpen = false; renderLibTable(); });

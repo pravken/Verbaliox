@@ -5578,6 +5578,32 @@ await step('details: the processing history', async () => {
   await page.evaluate(() => { applyUiLevel('full'); openRecordTab('transcript'); });
 });
 
+// «Основное» in «Записи»: the name, the date, the length and the state, without the bar of the filters and views and
+// «Обработать всё»; the search stays; the icon and the name of a row stay where they are; «Всё» gets its table back
+await step('the interface «Основное»: «Записи»', async () => {
+  await page.evaluate(() => { applyUiLevel('full'); switchAppView('libtable'); });
+  await until(() => document.querySelectorAll('#lt-body .lt-row').length > 0, 'no rows in «Записи»');
+  const cols = () => page.$$eval('#lt-body .lt-hrow [data-col]', els => els.map(e => e.dataset.col).join());
+  const place = () => page.evaluate(() => { const r = document.querySelector('#lt-body .lt-row'); const k = r.querySelector('.lt-kind').getBoundingClientRect();
+    const n = r.querySelector('.lt-c-name').getBoundingClientRect(); const q = document.getElementById('lt-q').getBoundingClientRect();
+    return [k.x, n.x, q.x, q.width, q.height].map(Math.round).join(); });
+  const full = await cols(), fullPlace = await place();
+  await page.evaluate(() => applyUiLevel('basic'));
+  try {
+    expect(await cols() === 'name,date,duration,status', `the columns of «Основное»: ${await cols()}`);
+    expect(!(await page.isVisible('#lt-bar')) && !(await page.isVisible('#lt-process')), 'the bar of the filters or «Обработать всё» is shown');
+    expect(await place() === fullPlace, `the icon, the name or the search moved: ${fullPlace} -> ${await place()}`);
+    await page.fill('#lt-q', 'Планёрка');
+    await until(() => document.querySelectorAll('#lt-body .lt-row').length === 1, 'the search of «Основное» does not find the recording');
+    await page.fill('#lt-q', '');
+    await page.evaluate(() => onLibTableSearch(''));
+  } finally {
+    await page.evaluate(() => applyUiLevel('full'));
+  }
+  expect(await cols() === full, `«Всё» did not get its columns back: ${await cols()}`);
+  expect(await page.isVisible('#lt-bar'), 'the bar of the filters is not back in «Всё»');
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));
