@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -110,11 +111,23 @@ class ImportPathsTest(unittest.TestCase):
         self.addCleanup(lambda: [delete_meeting(i) for i in self.ids])
 
     def _local_path(self, meta):
-        with mock.patch.object(library, "enqueue_meeting_job"), mock.patch.object(media_date, "probe", return_value=meta):
+        with mock.patch.object(library, "enqueue_meeting_job"), mock.patch.object(media_date, "read_soon") as soon, \
+                mock.patch.object(media_date, "probe", return_value=meta) as probe:
             out = library.api_add_local_path(library.LocalPathPayload(path=str(self.src)))
-        mid = out["created"][0]["id"]
-        self.ids.append(mid)
+            probe.assert_not_called()  # the import answers without reading the file: listed with the file's date
+            soon.assert_called_once()
+            mid = out["created"][0]["id"]
+            self.ids.append(mid)
+            first = get_meeting(mid)
+            self.assertEqual((first["recorded_at"], first["recorded_from"]), ("2024-04-05 06:07:08", ""))
+            media_date.backfill_once(pause=0)  # what read_soon does a moment later
         return get_meeting(mid)
+
+    def test_read_soon_reads_in_the_background(self):
+        done = threading.Event()
+        with mock.patch.object(media_date, "backfill_once", side_effect=lambda pause: done.set()):
+            media_date.read_soon()
+            self.assertTrue(done.wait(5))
 
     def test_import_by_path_takes_the_metadata(self):
         m = self._local_path("2024-04-01 10:00:00")

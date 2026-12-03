@@ -624,7 +624,8 @@ def api_add_local_path(payload: LocalPathPayload) -> Dict[str, Any]:
                 part.unlink(missing_ok=True)
                 raise HTTPException(status_code=507, detail=f"Не удалось сохранить «{mf.name}»: {e}")
             source_path = dest
-        recorded_at, recorded_from = media_date.recorded_time(mf, _file_time(mf))
+        # the file's date now, its metadata's time a moment later (media_date.read_soon): no ffprobe here
+        recorded_at = _file_time(mf)
         m = create_meeting(
             title=mf.stem,
             filename=mf.name,
@@ -635,13 +636,14 @@ def api_add_local_path(payload: LocalPathPayload) -> Dict[str, Any]:
             num_speakers_hint=chosen_speakers,
             source="local",
             recorded_at=recorded_at,
-            recorded_from=recorded_from,
             title_is_default=True,
         )
         _keep_processing(m["id"], payload.processing)
         _queue_or_keep(m["id"], payload.processing)
         created.append(m)
 
+    if created:
+        media_date.read_soon()
     if not created and existing:
         raise HTTPException(status_code=409, detail="Этот файл уже есть в медиатеке" if len(existing) == 1
                             else "Эти файлы уже есть в медиатеке")
@@ -649,7 +651,9 @@ def api_add_local_path(payload: LocalPathPayload) -> Dict[str, Any]:
 
 
 def _library_paths() -> Dict[str, int]:
-    """normcase(path) of every recording's file -> its id."""
+    """normcase(path) of every recording's file -> its id. Made without touching the disk: resolve() opened
+    every recording's file, and one on a sleeping or unplugged drive held each import for seconds (the paths
+    are stored resolved already)."""
     from app.database import _db_lock, get_connection
 
     with _db_lock:
@@ -659,7 +663,7 @@ def _library_paths() -> Dict[str, int]:
     out: Dict[str, int] = {}
     for r in rows:
         try:
-            out.setdefault(os.path.normcase(str(Path(r["media_path"]).resolve())), int(r["id"]))
+            out.setdefault(os.path.normcase(os.path.abspath(r["media_path"])), int(r["id"]))
         except (OSError, ValueError):
             continue
     return out

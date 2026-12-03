@@ -68,14 +68,26 @@ async function importPaths(paths, mode = 'files') {
   if (askImportParams()) { openImportDialog({ mode }); impAddPaths(paths); return; }
   if (!requireRecognitionModel()) return;
   const created = [];
-  for (const path of paths) {
-    const r = await fetch('/api/meetings/local-path', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }),
-    });
-    const out = await readJson(r);
-    if (r.status === 409) { showToast(serverText(out.detail)); continue; }  // already in the library: the rest still go
-    if (!r.ok) { showError(serverText(out.detail)); break; }
-    created.push(...(out.created || []));
+  // Said at once, file by file: a copy (Settings «Копировать») or a slow disk takes a while, and the
+  // window looked as if the drop or the picker had done nothing
+  const nameOf = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || String(p);
+  const say = (i) => paths.length === 1
+    ? t('impAddingPath').replace('{name}', () => nameOf(paths[0]))
+    : t('impAddingPaths').replace('{i}', () => String(i + 1)).replace('{n}', () => String(paths.length)).replace('{name}', () => nameOf(paths[i]));
+  const note = progressToast(say(0));
+  try {
+    for (const [i, path] of paths.entries()) {
+      note.set(say(i));
+      const r = await fetch('/api/meetings/local-path', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }),
+      });
+      const out = await readJson(r);
+      if (r.status === 409) { showToast(serverText(out.detail)); continue; }  // already in the library: the rest still go
+      if (!r.ok) { showError(serverText(out.detail)); break; }
+      created.push(...(out.created || []));
+    }
+  } finally {
+    note.done();
   }
   if (!created.length) return;
   switchAppView('library');
