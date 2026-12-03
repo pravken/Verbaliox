@@ -1,6 +1,6 @@
 // Verbaliox page script: the work modes (app/work_modes.py). A mode is a saved scenario: when to record, what runs
-// during a meeting, what follows it. One mode is in force for the whole program: the switch in the head of «Сегодня»
-// (static/parts/home.html), the strip under it says what the mode does and why it is on, the editor (the window
+// during a meeting, what follows it. One mode is in force for the whole program: the cards of the strip of «Сегодня»
+// (static/parts/home.html) pick it, the strip under them says what the mode does and why it is on, the editor (the window
 // «Режимы работы», static/parts/modals.html) saves each change at once. The tray's «Режим» submenu goes the same way.
 // The server applies a mode by writing its settings; the page reads them again on the «work_mode» event.
 
@@ -122,17 +122,34 @@ function wmReason(eff) {
   return t('wmWhyHand');
 }
 
-// --- The switch of «Сегодня» ---
+// --- The switch of «Сегодня»: a card for each mode (asked by the user: the segmented switch read as ordinary tabs) ---
+// What a mode does, in one short line drawn from its fields (true for the user's own modes as well): the captions when it
+// shows them, else what it records and what follows the recording
+function wmDoes(m) {
+  if (!m) return '';
+  if (m.record === 'none') return t(m.captions ? 'wmDoCaptionsOnly' : 'wmDo_none');
+  if (m.captions) return t(m.translate ? 'wmDoCaptionsTr' : 'wmDoCaptions');
+  const after = m.transcribe === 'manual' ? 'manual' : m.transcribe === 'background' ? 'later' : m.summary ? 'sum' : 'now';
+  return t('wmDoLine').replace('{what}', () => t(`wmDoWhat_${m.record}`)).replace('{after}', () => t(`wmDoAfter_${after}`));
+}
+
+const WM_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+// Every card keeps its size whichever is on: the check and the tag of a rule sit in the card's top row, which is there
+// on every card (the icon's height), so nothing below them moves
 function renderModeSwitch() {
   const box = document.getElementById('td-modes');
   if (!box) return;
-  const on = WM.data ? WM.data.effective.id : '';
+  const eff = WM.data ? WM.data.effective : null, on = eff ? eff.id : '';
   const modes = wmModes();
   box.closest('.wm-head')?.classList.toggle('hidden', !modes.length);
+  const tag = eff && (eff.reason === 'schedule' || eff.reason === 'meeting') ? t(eff.reason === 'schedule' ? 'wmTagSchedule' : 'wmTagMeeting') : '';
   const html = modes.map(m => {
-    const sel = m.id === on;
-    return `<button type="button" role="radio" aria-checked="${sel}" tabindex="${sel ? 0 : -1}" class="tk-seg-btn wm-btn wm-i-${escapeHtml(m.icon)}${sel ? ' tk-on' : ''}"
-      title="${escapeHtml(wmName(m))}" aria-label="${escapeHtml(wmName(m))}" data-mode="${escapeHtml(m.id)}" ${pageCall('click', 'wmPick', [m.id])}>${wmIcon(m)}<span class="wm-lbl">${escapeHtml(wmName(m))}</span></button>`;
+    const sel = m.id === on, name = escapeHtml(wmName(m)), does = escapeHtml(wmDoes(m)), id = `wm-card-d-${escapeHtml(m.id)}`;
+    return `<button type="button" role="radio" aria-checked="${sel}" tabindex="${sel ? 0 : -1}" class="wm-card wm-i-${escapeHtml(m.icon)}${sel ? ' on' : ''}"
+      title="${name}. ${does}" aria-label="${name}" aria-describedby="${id}" data-mode="${escapeHtml(m.id)}" ${pageCall('click', 'wmPick', [m.id])}>
+      <span class="wm-card-top"><span class="wm-card-ic">${wmIcon(m)}</span>${sel && tag ? `<span class="wm-card-tag" title="${escapeHtml(wmReason(eff))}">${escapeHtml(tag)}</span>` : ''}<span class="wm-card-mark">${sel ? WM_CHECK : ''}</span></span>
+      <span class="wm-card-n">${name}</span><span class="wm-card-d" id="${id}">${does}</span></button>`;
   }).join('');
   if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
 }
@@ -152,7 +169,7 @@ async function wmPick(id) {
   if (typeof isRecording === 'function' && isRecording()) showToast(t('wmChangedRecording'));
 }
 
-// Arrows move along the switch (a radiogroup), Home and End to its ends
+// Arrows move along the cards (a radiogroup), Home and End to its ends
 function wmSegKey(e) {
   const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, Home: 'first', End: 'last' };
   if (!(e.key in keys) || !WM.data) return;
@@ -215,7 +232,7 @@ function renderModeStrip() {
       <div class="wm-step"><h4>${escapeHtml(t('wmGrpDuring'))}</h4><ul>${during.join('')}</ul></div>
       <div class="wm-step"><h4>${escapeHtml(t('wmGrpAfter'))}</h4><ul>${after.join('')}</ul></div>
     </div>`;
-  // the switch stays in its place beside the title: only the title and the steps are drawn again
+  // the cards stay in their place above the title: only the title and the steps are drawn again
   const top = document.getElementById('td-mode-head'), steps = document.getElementById('td-mode-steps');
   if (top && top.dataset.html !== head) { top.innerHTML = head; top.dataset.html = head; }
   if (steps && steps.dataset.html !== html) { steps.innerHTML = html; steps.dataset.html = html; }

@@ -23,20 +23,21 @@
           <div id="td-spans" class="tk-seg" role="radiogroup" data-i18n-aria="tdCalendar" aria-label="Календарь"></div>
           </div>
         </header>
-        <!-- The work mode (static/js/modes.js): its switch beside what it does, together under the head (asked by the user:
-             the switch stood in the head with the calendar's dates between it and its strip) -->
+        <!-- The work mode (static/js/modes.js): a card for each mode above what the one in force does (asked by the user:
+             the segmented switch read as ordinary tabs). The cards and the tile «Настроить…» share one grid: #td-modes
+             (the radiogroup) lays its cards out in the grid of .wm-cards (display: contents) -->
         <section id="td-mode" class="wm-plan hidden">
-          <div class="wm-plan-top">
-            <div id="td-mode-head" class="wm-plan-h" aria-live="polite"></div>
-            <div class="wm-head hidden">
-              <div class="wm-switch">
-                <div id="td-modes" class="tk-seg wm-seg" role="radiogroup" data-i18n-aria="wmSwitchLabel" aria-label="Режим работы" data-keydown="wmSegKey" data-keydown-args='[{"$": "event"}]'></div>
-                <button type="button" id="td-modes-gear" class="wm-gear" data-click="openModesEditor" data-i18n-title="wmSetup" title="Настроить режимы" data-i18n-aria="wmSetup" aria-label="Настроить режимы">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-                </button>
-              </div>
+          <div class="wm-head hidden">
+            <div class="wm-cards">
+              <div id="td-modes" class="wm-cards-in" role="radiogroup" data-i18n-aria="wmSwitchLabel" aria-label="Режим работы" data-keydown="wmSegKey" data-keydown-args='[{"$": "event"}]'></div>
+              <button type="button" id="td-modes-gear" class="wm-card wm-card-setup" data-click="openModesEditor" data-i18n-title="wmSetup" title="Настроить режимы" data-i18n-aria="wmSetup" aria-label="Настроить режимы">
+                <span class="wm-card-top"><span class="wm-card-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span>
+                <span class="wm-card-n" data-i18n="wmSetupShort">Настроить…</span>
+                <span class="wm-card-d" data-i18n="wmSetupCap">Режимы, расписание и правила</span>
+              </button>
             </div>
           </div>
+          <div id="td-mode-head" class="wm-plan-h" aria-live="polite"></div>
           <div id="td-mode-steps" aria-live="polite"></div>
         </section>
         <div id="td-untx"></div>
