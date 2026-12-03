@@ -138,6 +138,32 @@ class BetaChannelTest(unittest.TestCase):
         self.assertTrue(updater.is_newer("0.6.0", "0.6.0-beta.2"))
 
 
+class UpdateCardTest(unittest.TestCase):
+    """The card «Версия X готова к установке» of the page: the size of the archive and whether a signature was checked."""
+
+    def test_the_size_of_the_archive_comes_with_the_release(self):
+        import httpx
+
+        rel = {"tag_name": "v9.1.0", "assets": [
+            {"name": "Verbaliox-v9.1.0.zip", "size": 50331648,
+             "browser_download_url": f"{updater.DOWNLOAD_PREFIX}v9.1.0/Verbaliox-v9.1.0.zip"},
+            {"name": "SHA256SUMS.txt", "size": "x", "browser_download_url": f"{updater.DOWNLOAD_PREFIX}v9.1.0/SHA256SUMS.txt"},
+        ]}
+        req = httpx.Request("GET", updater.LATEST_URL)
+        latest = updater._latest_from_api(httpx.Response(200, json=rel, request=req), beta=False)
+        self.assertEqual(latest["zip_size"], 50331648)
+        latest = updater._latest_from_api(httpx.Response(200, json={"tag_name": "v9.1.0", "assets": []}, request=req), beta=False)
+        self.assertEqual(latest["zip_size"], 0)
+
+    def test_the_status_says_whether_the_signature_is_checked(self):
+        from app import database
+
+        database.init_db()
+        self.assertEqual(updater.status()["signature_checked"], bool(updater.RELEASE_PUBLIC_KEY))
+        with mock.patch.object(updater, "RELEASE_PUBLIC_KEY", ""):
+            self.assertFalse(updater.status()["signature_checked"])
+
+
 class ReleaseNotesTest(unittest.TestCase):
     """The text of a release page comes from the version's sections of CHANGELOG.md."""
 

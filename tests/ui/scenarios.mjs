@@ -6212,6 +6212,71 @@ await step('notifications', async () => {
   }
 });
 
+// The card of a new version: first in «Уведомления» and at the top of Settings → Обновления, «Скачано → Подпись
+// проверена → Установится при выходе», «Перезапустить сейчас» installs, «Что нового» shows the notes; while it
+// downloads, its percent and no restart
+await step('update card', async () => {
+  const info = { current: '0.9.8', available: true, auto: true, enabled: true, signature_checked: true, git_checkout: false, can_install: true, checked_at: 1,
+    latest: { version: '9.9.9', zip_size: 50331648, notes: '## 9.9.9 — English\n\n- New.\n\n## 9.9.9\n\n- Новое.', url: '' },
+    download: { active: false, done: true, progress: 100, version: '9.9.9' } };
+  let installs = 0;
+  await page.route(/\/api\/update(\?.*)?$/, route => route.fulfill({ json: info }));  // the hourly check of the page too
+  await page.route('**/api/update/install', route => { installs++; return route.fulfill({ json: { ok: true } }); });
+  const ask = await page.evaluate(() => { window._ntAsk = window.askConfirm; window.askConfirm = async () => true; return true; });
+  try {
+    await page.evaluate(async () => { updateState.info = await (await fetch('/api/update')).json(); renderUpdateStatus(); });
+    expect(await page.textContent('#tb-bell-n') === '1', 'the new version is not counted on the bell');
+    await page.click('#tb-bell');
+    await until(() => nt.open && !!document.querySelector('#nt-pop .vcard'), 'no card in the drawer');
+    const card = await page.evaluate(() => {
+      const c = document.querySelector('#nt-pop .vcard');
+      return { first: c.previousElementSibling.classList.contains('qd-sec') && !c.previousElementSibling.previousElementSibling.classList.contains('qd-sec'),
+        title: c.querySelector('.vcard-h').textContent, steps: [...c.querySelectorAll('.qd-steps li')].map(li => `${li.className}:${li.textContent.replace('✓', '').trim()}`),
+        btns: [...c.querySelectorAll('.qd-acts button')].map(b => b.textContent.trim()) };
+    });
+    expect(card.first, 'the card is not first under «Новое»');
+    expect(/Версия 9\.9\.9 готова к установке.*48 МБ/.test(card.title), `the title: ${card.title}`);
+    expect(card.steps.join(' ') === 'done:Скачано done:Подпись проверена on:Установится при выходе', `the steps: ${card.steps}`);
+    expect(card.btns.join() === 'Перезапустить сейчас,Что нового', `the buttons: ${card.btns}`);
+    if (shots) await page.locator('#nt-pop').screenshot({ path: `${shots}/update-card.png` });
+    await page.click('#nt-pop .vcard .qd-acts button:nth-child(2)');
+    await until(() => !!document.getElementById('upd-dlg'), '«Что нового» did not open the notes');
+    expect((await page.textContent('#upd-dlg')).includes('Новое'), 'the notes of the version');
+    await page.evaluate(() => document.getElementById('upd-dlg')?.remove());
+    if (!(await page.isVisible('#nt-pop'))) await page.click('#tb-bell');
+    await page.click('#nt-pop .vcard .qd-acts button:nth-child(1)');
+    await until(() => installs === 1, '«Перезапустить сейчас» did not install', 3000).catch(() => {});
+    expect(installs === 1, `install asked ${installs} times`);
+    // at the top of Settings → Обновления
+    await page.evaluate(() => { closeNoticeDrawer(); openModal('settings', 'updates'); });
+    await sleep(400);
+    const set = await page.evaluate(() => {
+      const slot = document.getElementById('upd-card-set');
+      return { shown: !!slot.querySelector('.vcard') && slot.getClientRects().length > 0, first: slot.previousElementSibling.classList.contains('sx-section-head') };
+    });
+    expect(set.shown && set.first, `the card of the settings: ${JSON.stringify(set)}`);
+    // downloading: the percent on «Скачано», no restart yet
+    info.download = { active: true, done: false, progress: 40 };
+    await page.evaluate(async () => { updateState.info = await (await fetch('/api/update')).json(); renderUpdateStatus(); });
+    const dl = await page.evaluate(() => { const c = document.querySelector('#upd-card-set .vcard');
+      return [c.querySelector('.vcard-h b').textContent, c.querySelector('.qd-steps li.on')?.textContent || '', c.querySelector('.qd-acts button').disabled]; });
+    expect(/скачивается/.test(dl[0]) && /Скачано\s*40%/.test(dl[1]) && dl[2], `the card while downloading: ${dl}`);
+    if (shots) await page.screenshot({ path: `${shots}/update-card-settings.png` });
+    await page.evaluate(() => { ntReadAll(); });
+    expect(await page.evaluate(() => document.getElementById('tb-bell-n').classList.contains('hidden')), 'the version read is still counted');
+  } finally {
+    await page.unroute(/\/api\/update(\?.*)?$/);
+    await page.unroute('**/api/update/install');
+    if (ask) await page.evaluate(() => { window.askConfirm = window._ntAsk; });
+    await page.evaluate(async () => {
+      document.getElementById('upd-dlg')?.remove();
+      closeNoticeDrawer(); closeModal('settings');
+      try { updateState.info = await (await fetch('/api/update')).json(); } catch (e) { updateState.info = null; }
+      renderUpdateStatus();
+    }).catch(() => {});
+  }
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));

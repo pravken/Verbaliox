@@ -1,10 +1,11 @@
 // «Уведомления»: the bell of the top strip (#tb-bell, between «Обработка» and «Импорт», at the same place in both
 // interface levels) with the count of what is new, and its drawer at the right edge (#nt-pop) in the look of
-// «Обработка» (queue.js). «Новое»: what has not been read; «Ранее»: the rest.
+// «Обработка» (queue.js). «Новое»: the card of a new version first, then what has not been read; «Ранее»: the rest.
 // What is told: a recording transcribed or summarized, a recording that failed («Повторить»), a model installed or
-// whose download failed («Повторить»). The toasts stay as they are: this is the list of
+// whose download failed («Повторить»), a new version (the card). The toasts stay as they are: this is the list of
 // what happened while nobody looked. Kept in this browser (localStorage): the list and what was read.
-const nt = { open: false, html: '', items: [], seq: 0 };
+// The card of a new version (renderUpdateCards) also stands at the top of Settings → Обновления.
+const nt = { open: false, html: '', items: [], updRead: '', seq: 0 };
 const NT_STORE = 'verbaliox_notices';
 const NT_MAX = 40;
 const NT_WORKING = ['queued', 'downloading', 'extracting_audio', 'transcribing', 'diarizing', 'summarizing'];
@@ -15,11 +16,12 @@ function ntLoad() {
   try {
     const d = JSON.parse(localStorage.getItem(NT_STORE) || '{}');
     nt.items = Array.isArray(d.items) ? d.items.filter(x => x && x.id && x.key).slice(0, NT_MAX) : [];
+    nt.updRead = String(d.updRead || '');
     nt.seq = nt.items.reduce((a, x) => Math.max(a, Number(String(x.id).split('-')[1]) || 0), 0);
   } catch (e) { nt.items = []; }
 }
 function ntSave() {
-  try { localStorage.setItem(NT_STORE, JSON.stringify({ items: nt.items.slice(0, NT_MAX) })); } catch (e) {}
+  try { localStorage.setItem(NT_STORE, JSON.stringify({ items: nt.items.slice(0, NT_MAX), updRead: nt.updRead })); } catch (e) {}
 }
 
 // A new notification, the newest first. dedupe: the same event told twice in a minute (an event and a reload of the
@@ -109,14 +111,70 @@ async function ntRetryMeeting(mid) {
 }
 function ntReadAll() {
   nt.items.forEach(x => { x.read = true; });
+  nt.updRead = ntUpdSig();
   ntSave();
+  renderNoticeBell();
+  renderNoticeDrawer();
+}
+
+// --- The card of a new version (app/updater.py through app.js updateState) ---
+// ready: downloaded and checked; loading: downloading; new: found, not downloaded (automatic updates off, or failed)
+function ntUpdPhase(info) {
+  if (!info || !info.available || !info.latest) return '';
+  const dl = info.download || {};
+  if (info.git_checkout) return 'git';
+  if (dl.active) return 'loading';
+  if (dl.done && !dl.stale) return 'ready';
+  return 'new';
+}
+function ntUpdSig() {
+  const info = typeof updateState === 'object' ? updateState.info : null;
+  const ph = ntUpdPhase(info);
+  return ph ? `${info.latest.version}:${ph === 'loading' ? 'new' : ph}` : '';
+}
+function updCardHtml(info) {
+  const ph = ntUpdPhase(info);
+  if (!ph) return '';
+  const v = info.latest.version || '';
+  const dl = info.download || {};
+  const title = t(ph === 'ready' ? 'updCardReady' : ph === 'loading' ? 'updCardLoading' : 'updCardNew').replace('{v}', () => v);
+  const mb = Number(info.latest.zip_size || 0) / 1048576;
+  const size = mb ? mdSize(mb) : '';
+  // the step running: the download (with its percent), then waiting for the exit or the button
+  const on = ph === 'ready' ? 2 : ph === 'loading' ? 0 : -1;
+  const labels = [
+    [t('updStepDownloaded'), ph === 'loading' ? `${Math.round(dl.progress || 0)}%` : ''],
+    [t(info.signature_checked ? 'updStepSigned' : 'updStepSum'), ''],
+    [t(info.auto ? 'updStepOnExit' : 'updStepOnClick'), ''],
+  ];
+  const steps = ph === 'git' ? '' : `<ol class="qd-steps qd-steps3">${labels.map(([label, small], i) => {
+    const cls = i < on ? 'done' : i === on ? 'on' : '';
+    return `<li class="${cls}"><span class="qd-dot">${cls === 'done' ? '✓' : cls === 'on' ? '<i></i>' : ''}</span>${escapeHtml(label)}${small ? `<small>${escapeHtml(small)}</small>` : ''}</li>`;
+  }).join('')}</ol>`;
+  const goLabel = ph === 'git' ? t('updateGitBtn') : ph === 'new' ? t('updCardInstall') : t('updCardRestart');
+  const go = `<button type="button" class="st-btn st-btn-sm st-btn-go" ${ph === 'loading' ? 'disabled' : 'data-click="installUpdate"'} title="${escapeHtml(ph === 'ready' ? t('updCardRestartTip') : goLabel)}">${escapeHtml(goLabel)}</button>`;
+  const notes = `<button type="button" class="st-btn st-btn-sm" data-click="openUpdateDialog">${escapeHtml(t('updCardNotes'))}</button>`;
+  return `<div class="vcard" data-phase="${ph}"><div class="vcard-h"><b>${escapeHtml(title)}</b><span class="qd-kind">${escapeHtml(size)}</span></div>`
+    + steps
+    + (dl.error && ph === 'new' ? `<p class="vcard-err">${escapeHtml(serverText(dl.error))}</p>` : '')
+    + `<div class="qd-acts">${go}${notes}</div></div>`;
+}
+// The card at the top of Settings → Обновления and in the drawer; called by app.js renderUpdateStatus
+function renderUpdateCards() {
+  const info = typeof updateState === 'object' ? updateState.info : null;
+  const slot = document.getElementById('upd-card-set');
+  if (slot) {
+    const html = updCardHtml(info);
+    if (slot.innerHTML !== html) slot.innerHTML = html;
+    slot.classList.toggle('hidden', !html);
+  }
   renderNoticeBell();
   renderNoticeDrawer();
 }
 
 // --- The bell and the drawer ---
 function ntUnread() {
-  return nt.items.filter(x => !x.read).length;
+  return nt.items.filter(x => !x.read).length + (ntUpdSig() && ntUpdSig() !== nt.updRead ? 1 : 0);
 }
 function renderNoticeBell() {
   const btn = document.getElementById('tb-bell');
@@ -152,20 +210,23 @@ function ntRow(x) {
 function renderNoticeDrawer() {
   const pop = document.getElementById('nt-pop');
   if (!pop || !nt.open) return;
+  const info = typeof updateState === 'object' ? updateState.info : null;
+  const card = updCardHtml(info);
   const fresh = nt.items.filter(x => !x.read);
   const old = nt.items.filter(x => x.read).slice(0, 20);
   const unread = ntUnread();
   let html = `<div class="qd-head"><h4 id="nt-pop-title">${escapeHtml(t('ntTitle'))}</h4>`
     + `<button type="button" class="nt-read-all" data-click="ntReadAll" ${unread ? '' : 'disabled'}>${escapeHtml(t('ntReadAll'))}</button>`
     + `<button type="button" class="q-close" data-click="closeNoticeDrawer" title="${escapeHtml(t('close'))}" aria-label="${escapeHtml(t('close'))}">✕</button></div>`;
-  if (fresh.length) {
+  if (card || fresh.length) {
     html += `<div class="qd-sec">${escapeHtml(t('ntNew'))} <span class="qd-dim">${unread}</span></div>`
-      + `<div class="qd-list" id="nt-new">${fresh.map(ntRow).join('')}</div>`;
+      + card
+      + (fresh.length ? `<div class="qd-list" id="nt-new">${fresh.map(ntRow).join('')}</div>` : '');
   }
   if (old.length) {
     html += `<div class="qd-sec">${escapeHtml(t('ntEarlier'))}</div><div class="qd-list" id="nt-old">${old.map(ntRow).join('')}</div>`;
   }
-  if (!nt.items.length) html += `<div class="qd-note qd-empty">${escapeHtml(t('ntEmpty'))}</div>`;
+  if (!card && !nt.items.length) html += `<div class="qd-note qd-empty">${escapeHtml(t('ntEmpty'))}</div>`;
   if (html === nt.html) return;
   nt.html = html;
   const keep = pop.scrollTop;
@@ -202,6 +263,6 @@ document.addEventListener('DOMContentLoaded', renderNoticeBell);
 // another window of the program read or got notifications: the same list here
 window.addEventListener('storage', e => { if (e.key === NT_STORE) { ntLoad(); renderNoticeBell(); renderNoticeDrawer(); } });
 document.addEventListener('pointerdown', e => {
-  if (nt.open && !e.target.closest('#nt-pop, #tb-bell, .modal-backdrop')) closeNoticeDrawer();
+  if (nt.open && !e.target.closest('#nt-pop, #tb-bell, .modal-backdrop, #upd-dlg')) closeNoticeDrawer();
 });
 window.addEventListener('resize', () => { if (nt.open) placeDrawer(document.getElementById('nt-pop')); });

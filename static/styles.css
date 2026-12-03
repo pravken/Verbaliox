@@ -5562,6 +5562,9 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .md-foot { justify-content: flex-start; }
 .sx-head-act { display: flex; align-items: center; gap: 12px; }
 .sx-head-act > .ui-btn { margin-left: auto; flex: none; }
+.qd-steps.qd-steps3 { grid-template-columns: repeat(3, 1fr); }
+.qd-steps.qd-steps3::before { left: 16.67%; right: 16.67%; }
+.qd-steps li small { display: block; font-size: var(--fs-label); font-weight: 400; color: var(--hc-dim, #8E9198); font-variant-numeric: tabular-nums; }
 
 /* The bell of the notifications (static/js/notices.js): between «Обработка» and «Импорт», at the same place in both
    interface levels; the count of what is new on its corner */
@@ -5577,7 +5580,7 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
   font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--bg, #1C1D20); pointer-events: none; }
 .tb-bell-n.hidden { display: none; }
 
-/* The drawer «Уведомления»: «Новое» and «Ранее»; an unread one is bold with a dot */
+/* The drawer «Уведомления»: «Новое» (the card of a new version first) and «Ранее»; an unread one is bold with a dot */
 .nt-read-all { margin-left: auto; align-self: center; padding: 2px 6px; border-radius: 6px; font-size: var(--fs-caption); font-weight: 500; color: var(--accent-text); }
 .nt-read-all:hover:not(:disabled) { background: rgb(var(--accent-rgb) / 0.12); }
 .nt-read-all:disabled { color: #6E7076; cursor: default; }
@@ -5599,6 +5602,16 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .nt-act:hover { text-decoration: underline; text-underline-offset: 3px; }
 .nt-t { width: 64px; flex: none; text-align: right; white-space: nowrap; color: #8E9198; font-size: var(--fs-label); padding-top: 2px; }
 .nt.unread .nt-t::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; vertical-align: 1px; border-radius: 50%; background: var(--accent-hi); }
+
+/* The card of a new version: in «Уведомления» and at the top of Settings → Обновления */
+.vcard { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; background: var(--card); border: 1px solid rgb(var(--accent-rgb) / 0.35); }
+.vcard-h { display: flex; align-items: baseline; gap: 10px; }
+.vcard-h b { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 600; color: #F5F5F7; }
+.vcard-err { margin: 0; font-size: var(--fs-caption); color: #F08A84; }
+.vcard .qd-acts .st-btn { justify-content: center; }
+.vcard-slot:empty, .vcard-slot.hidden { display: none; }
+.vcard-slot .vcard { max-width: 560px; }
+.vcard-slot .qd-acts { max-width: 380px; }
 
 /* The top-left corner without a notch (asked by the user): the first button of the rail exactly as high as the strip,
    from the top, without a line of its own (the strip keeps its colours of the states) */
