@@ -437,7 +437,9 @@ class LiveSession:
         from app import vocab
 
         rules = vocab.current()
-        segs = [_Seg(a, b, vocab.fix_text(t, rules)) for x in segs
+        from app.text_utils import is_live_noise
+
+        segs = [_Seg(a, b, vocab.fix_text(t, rules)) for x in segs if not is_live_noise(x.text)
                 for a, b, t in split_sentences_text(x.start, x.end, x.text.strip())]
         if self.speech_lang:
             self.lang = self.speech_lang
@@ -539,8 +541,10 @@ class LiveSession:
         parts = f.pace.run(self.received, lambda: asr_onnx.recognize_phrase(self.onnx_model, phrase))
         f.drafted_to = end
         text = vocab.fix_text(" ".join(t for _, _, t in parts), vocab.current()).strip()
-        if not text:
-            return  # nothing heard: the window's draft stays
+        from app.text_utils import is_live_noise
+
+        if not text or is_live_noise(text):
+            return  # nothing heard (or noise heard as words): the window's draft stays
         self.partial = " ".join(keep + [text])
         tr = self.translator  # once: configure() in another request may set it to None meanwhile
         if tr:
@@ -551,6 +555,7 @@ class LiveSession:
         ended (a pause of 0.5 s, or 20 s of speech without one) is recognized once and its sentences are final;
         the phrase still being spoken is the draft, recognized again every 0.3 s or more (live_phrases.DraftPace)."""
         from app import asr_onnx, live_phrases as lp, vocab
+        from app.text_utils import is_live_noise
 
         onnx_id = self.onnx_model
         if not asr_onnx.is_loaded(onnx_id):
@@ -591,7 +596,7 @@ class LiveSession:
                 text = vocab.fix_text(t, rules).strip()
                 if ph.seam and k == 0:  # the seam of a forced cut: the word cut in half is not heard twice
                     text = lp.drop_seam_repeat(ph.seam, text)
-                if text:
+                if text and not is_live_noise(text):
                     parts.append((s, e, text))
             if ph.after_cut and parts and lp.tail_fragment(b - a, " ".join(t for _, _, t in parts)):
                 parts = []  # only the tail of the cut word: no line of one letter
@@ -615,6 +620,7 @@ class LiveSession:
             ph.drafted_to = c.pos
             parts = ph.pace.run(self.received, lambda: asr_onnx.recognize_phrase(onnx_id, phrase))
             draft = vocab.fix_text(" ".join(t for _, _, t in parts), rules).strip()
+            draft = "" if is_live_noise(draft) else draft
             self.partial = lp.drop_seam_repeat(ph.seam, draft) if ph.seam and c.continued else draft
         with self._audio_lock:
             self._cut(max(0, ph.keep_from() - self.base))

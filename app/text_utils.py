@@ -80,6 +80,42 @@ def is_low_quality_segment(
     return False
 
 
+# What Whisper writes on music, noise or silence when it hears no speech (the end of a video's subtitles it learnt
+# from): dropped from the live captions when the model itself was not sure there was speech (no_speech_prob)
+SILENCE_PHRASES = {
+    "you", "thank you", "thank you very much", "thanks", "thanks for watching", "thank you for watching",
+    "bye", "спасибо за просмотр", "спасибо за внимание",
+}
+
+
+def is_silence_phrase(text: str) -> bool:
+    t = re.sub(r"[^\w\s]", " ", str(text).lower())
+    return " ".join(t.split()) in SILENCE_PHRASES
+
+
+def is_repetition_loop(text: str) -> bool:
+    """A decoder stuck on one syllable or word («Ла-ла-ла-ла…» over a melody): eight words or more, most of them one.
+    Real speech repeats a word a few times («да, да, да»), not over half a line of it."""
+    words = re.findall(r"\w+", str(text).lower())
+    if len(words) < 8:
+        return False
+    top = max(words.count(w) for w in set(words))
+    return top / len(words) >= 0.6
+
+
+def is_live_noise(text: str, no_speech_prob: Optional[float] = None, avg_logprob: Optional[float] = None,
+                  compression_ratio: Optional[float] = None) -> bool:
+    """A live caption not to show: the checks of a recording's transcription (is_hallucination,
+    is_low_quality_segment), a repetition loop, and Whisper's lines of silence when it doubted there was speech.
+    Live captions have no retry at a higher temperature and no noise filter before them: music and noise from the
+    computer reach the model as they are (found by the user: «Ла-ла-ла…», «안녕», «you», «Thank you.» over a melody)."""
+    if is_hallucination(text) or is_repetition_loop(text):
+        return True
+    if is_low_quality_segment(no_speech_prob, avg_logprob, compression_ratio):
+        return True
+    return is_silence_phrase(text) and (no_speech_prob is None or no_speech_prob > 0.3)
+
+
 def _clean_words(words: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], int]:
     kept: List[Dict[str, Any]] = []
     removed = 0

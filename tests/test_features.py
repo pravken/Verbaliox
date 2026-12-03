@@ -561,6 +561,31 @@ class LiveCaptionFailureTest(unittest.TestCase):
         self.assertIn("нет модели", s.error)
         self.assertAlmostEqual(s.offset + s.audio.size / live.SR, 600.0, places=3)  # times stay right
 
+    def test_music_heard_as_words_is_not_a_caption(self):
+        """Over a melody the caption model wrote «Ла-ла-ла…» and «Thank you.» (found by the user): only the speech is
+        a line (the Whisper worker drops what it doubted by its probabilities; the window drops loops and known lines)."""
+        from unittest import mock
+
+        from app import live
+        from app.database import init_db
+
+        init_db()
+
+        class Heard:
+            def transcribe(self, audio, lang):
+                return [live._Seg(0.0, 1.5, "Что-что-что слышно?"),
+                        live._Seg(1.6, 4.0, "Ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-"),
+                        live._Seg(4.1, 4.6, "Продолжение следует..."),
+                        live._Seg(4.7, 5.5, "Обсудим бюджет.")], "ru", 0.99
+
+        s = live.LiveSession("ru", None)
+        s.onnx_model = None
+        with mock.patch.object(live, "_caption_worker", lambda: Heard()):
+            s.add_pcm16((np.zeros(9 * live.SR, dtype="<i2")).tobytes())
+            s.step()
+        texts = [x["text"] for x in s.lines]
+        self.assertEqual(texts, ["Что-что-что слышно?", "Обсудим бюджет."])
+
     def test_worker_start_backs_off(self):
         from unittest import mock
 

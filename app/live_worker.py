@@ -31,6 +31,7 @@ def main() -> None:
     from app.database import get_all_settings
     from app.hardware import get_hardware_info
     from app.live import caption_model
+    from app.text_utils import is_live_noise
     from app.transcriber import _load_whisper_with_fallback
 
     settings = get_all_settings()
@@ -64,7 +65,9 @@ def main() -> None:
                 vad_filter=True,
                 vad_parameters={"min_silence_duration_ms": 400},
             )
-            out = [[round(s.start, 2), round(s.end, 2), s.text] for s in segments if (s.text or "").strip()]
+            # music and noise heard as words are not shown (app/text_utils.is_live_noise)
+            out = [[round(s.start, 2), round(s.end, 2), s.text] for s in segments if (s.text or "").strip()
+                   and not is_live_noise(s.text, s.no_speech_prob, s.avg_logprob, s.compression_ratio)]
             proto.write(json.dumps({
                 "ok": True, "segments": out,
                 "language": getattr(info, "language", None),
