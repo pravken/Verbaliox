@@ -4782,6 +4782,23 @@ button.sc-at:hover { color: var(--accent-text); }
 @container (max-width: 640px) { .ih-dl { grid-template-columns: minmax(0, 1fr); gap: 0; } .ih-dl dd { margin-bottom: 6px; } }
 @media (prefers-reduced-motion: reduce) { .ih-running .ih-dot i { animation: none; } }
 
+/* «Основное», the open recording (static/js/workspace.js renderTxSum, txSpkAskHtml): the summary above the text,
+   «Кто это?» at a voice without a name; the speakers' filter is in «Всё» */
+html[data-ui-level="basic"] #speaker-pills-container { display: none; }
+.tx-sum { margin-bottom: 14px; padding: 14px 18px 6px; border-radius: 12px; background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line); }
+.tx-sum-h { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.tx-sum-t { margin: 0 auto 0 0; font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; }
+.tx-sum-link { height: 28px; padding: 0 6px; border-radius: 6px; font-size: var(--fs-label); color: var(--accent-text); background: none; border: 0; cursor: pointer; }
+.tx-sum-link:hover { text-decoration: underline; }
+.tx-sum-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tx-sum-b { max-height: 240px; overflow-y: auto; font-size: var(--fs-ui); }
+.spk-ask { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; min-width: 0; flex-wrap: wrap; font-size: var(--fs-caption); color: #8E8E93; }
+.spk-ask-chip { height: 22px; padding: 0 9px; border-radius: 11px; border: 1px solid rgba(255, 255, 255, 0.14); background: transparent; color: #E5E5EA;
+  font-size: var(--fs-caption); cursor: pointer; transition: background-color var(--dur) ease, border-color var(--dur) ease; }
+.spk-ask-chip:hover { background: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.24); }
+.spk-ask-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.spk-ask-other { color: #8E8E93; border-style: dashed; }
+
 /* A window opens with motion (asked by the user, as on the try-on page): it fades in and grows a little from where
    it was opened. A panel shown again after «hidden» plays it again; one redrawn while open does not */
 @keyframes vx-pop { from { opacity: 0; transform: translateY(4px) scale(.97); } }

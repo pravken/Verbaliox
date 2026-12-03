@@ -590,7 +590,7 @@
           <span class="flex-1"></span>
           <!-- the features the recording is about (static/js/features.js): at the right, in one place for
                every recording (after the title and its info they moved with their length) -->
-          <span id="meeting-features" class="ft-row"></span>
+          <span id="meeting-features" class="ft-row ui-full-only"></span>
         </div>
 
         <div class="rec-head-row rec-head-tabs">
@@ -598,8 +598,8 @@
              «Расшифровка» (opened first), «Анализ», «Участники», «Сведения» -->
         <div id="tb-record" class="tb-group tb-rec-tabs hidden" role="group" data-i18n-aria="tbRecordGroup" aria-label="Открытая запись">
           <button data-click="openRecordTab" data-click-args='["transcript"]' id="nav-transcript" class="tb-subtab" data-i18n-title="tipTabTranscript" title="Показать полную расшифровку речи по ролям и таймкодам (Ctrl+3)"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg><span class="tb-lbl" data-i18n="tabTranscript">Расшифровка</span></button>
-          <button data-click="openRecordTab" data-click-args='["summary"]' id="nav-summary" class="tb-subtab" data-i18n-title="tipTabSummary" title="Итоги, задачи и ответы на вопросы по записи"><svg class="tb-ai" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2l1.9 5.6 5.6 1.9-5.6 1.9L10 17l-1.9-5.6-5.6-1.9 5.6-1.9z"/><path d="M18.5 13l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg><span class="tb-lbl" data-i18n="tabSummary">Анализ</span><span id="nav-summary-n" class="tb-badge hidden"></span></button>
-          <button data-click="openRecordTab" data-click-args='["speakers"]' id="nav-speakers" class="tb-subtab" data-i18n-title="tipTabSpeakers" title="Управление участниками, прослушивание образцов голоса и переименование"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M15.5 6.2a3 3 0 0 1 0 5.6M17.5 14.4A5.5 5.5 0 0 1 20.5 19"/></svg><span class="tb-lbl" data-i18n="tabSpeakers">Участники</span><span id="nav-speakers-n" class="tb-badge hidden"></span></button>
+          <button data-click="openRecordTab" data-click-args='["summary"]' id="nav-summary" class="tb-subtab" data-i18n-title="tipTabSummary" title="Итоги, задачи и ответы на вопросы по записи"><svg class="tb-ai" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2l1.9 5.6 5.6 1.9-5.6 1.9L10 17l-1.9-5.6-5.6-1.9 5.6-1.9z"/><path d="M18.5 13l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg><span class="tb-lbl ui-full-only" data-i18n="tabSummary">Анализ</span><span class="tb-lbl ui-basic-only" data-i18n="tabSummaryBasic">Итоги</span><span id="nav-summary-n" class="tb-badge hidden"></span></button>
+          <button data-click="openRecordTab" data-click-args='["speakers"]' id="nav-speakers" class="tb-subtab ui-full-only" data-i18n-title="tipTabSpeakers" title="Управление участниками, прослушивание образцов голоса и переименование"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M15.5 6.2a3 3 0 0 1 0 5.6M17.5 14.4A5.5 5.5 0 0 1 20.5 19"/></svg><span class="tb-lbl" data-i18n="tabSpeakers">Участники</span><span id="nav-speakers-n" class="tb-badge hidden"></span></button>
           <button data-click="openRecordTab" data-click-args='["info"]' id="nav-info" class="tb-subtab" data-i18n-title="tipTabInfo" title="Где лежит файл, его формат, даты и состояние обработки"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.4"/></svg><span class="tb-lbl" data-i18n="tabInfo">Сведения</span></button>
         </div>
 
@@ -625,8 +625,8 @@
         </div>
 
         <span class="flex-1"></span>
-        <!-- Right: Translation menu (text translation / voice dub) + Document Export Menu -->
-        <div class="flex items-center justify-end gap-2 shrink-0">
+        <!-- Right: Translation menu (text translation / voice dub) + Document Export Menu; in «Основное» they are in «⋯» -->
+        <div class="flex items-center justify-end gap-2 shrink-0 ui-full-only">
           <div class="relative shrink-0">
             <button data-click="toggleTranslateMenu" data-click-args='[{"$": "event"}]' id="translate-menu-btn"
               data-i18n-title="tipTranslateMenu" title="Перевод текста, субтитры и озвучка голосом"
@@ -702,28 +702,28 @@
           <div class="tx-toolbar max-w-6xl mx-auto flex items-center justify-between gap-3">
             <!-- With a text there, recognition is two controls: the version shown («Текст: … ▾», a menu of the versions)
                  and «⋯» with the actions of the «Распознавание» panel (the panel is the one place of them) -->
-            <div id="tx-quick" class="tx-quick hidden">
+            <div id="tx-quick" class="tx-quick hidden ui-full-only">
               <button id="tx-model-chip" data-click="openTxVersionMenu" data-click-args='[{"$": "el"}]' class="tx-model-chip" aria-haspopup="menu"
                 data-i18n-title="tipTxModelChip" title="Версия текста: модель, которой он распознан. Показать другую"></button>
               <button id="tx-more-btn" data-click="openTxMoreMenu" data-click-args='[{"$": "el"}]' class="tx-model-chip tx-more" aria-haspopup="menu"
                 data-i18n-title="txMoreTip" title="Распознавание: распознать заново, голоса, версии" data-i18n-aria="txMoreTip" aria-label="Распознавание: распознать заново, голоса, версии">⋯</button>
             </div>
                         <!-- Left: Speaker Filter Pills (they wrap within their part; the tools stay on one line) -->
-            <div class="flex-1 min-w-0 flex items-center gap-1.5 flex-wrap min-h-[28px]" id="speaker-pills-container">
+            <div class="flex-1 min-w-0 flex items-center gap-1.5 flex-wrap min-h-[28px] tx-pills" id="speaker-pills-container">
               <!-- Populated dynamically -->
             </div>
 
             <!-- Right: Transcript Editing, Auto-Scroll & Search Tools -->
             <div id="tx-tools" class="flex items-center gap-1.5 shrink-0 ml-auto">
               <!-- The look of the text: a chat (a bubble for each phrase) or the text as before (setTxLayout in workspace.js) -->
-              <div class="tx-layout" role="radiogroup" data-i18n-aria="txLayoutAria" aria-label="Вид расшифровки">
+              <div class="tx-layout ui-full-only" role="radiogroup" data-i18n-aria="txLayoutAria" aria-label="Вид расшифровки">
                 <button data-click="setTxLayout" data-click-args='["chat"]' id="tx-layout-chat" role="radio" aria-checked="true" data-i18n="txLayoutChat" data-i18n-title="txLayoutChatTip" title="Реплики облачками: аватар и имя один раз на серию реплик">Чат</button>
                 <button data-click="setTxLayout" data-click-args='["text"]' id="tx-layout-text" role="radio" aria-checked="false" data-i18n="txLayoutText" data-i18n-title="txLayoutTextTip" title="Сплошной текст: реплики одного говорящего одним абзацем">Текст</button>
               </div>
               <!-- Following the speech (txnav.js setAutoScroll): a switch that shows on or off; the item of «Оригинал ▾» says the same -->
               <button data-click="toggleAutoScroll" id="autoscroll-btn" type="button" role="switch" aria-checked="true" hidden
                 data-i18n-title="tipAutoScroll" title="Прокручивать текст за звучащей речью. Прокрутка вручную приостанавливает следование на несколько секунд"
-                class="ui-btn ui-btn-subtle tx-follow">
+                class="ui-btn ui-btn-subtle tx-follow ui-full-only">
                 <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h10.5M3.75 12h7.5m-7.5 5.25h10.5"/><path stroke-linecap="round" stroke-linejoin="round" d="M18 8.25v9m0 0l-2.75-2.75M18 17.25l2.75-2.75"/>
                 </svg>
@@ -731,9 +731,9 @@
                 <span class="tx-follow-sw" aria-hidden="true"></span>
               </button>
               <!-- Quick translation languages (the studio's): show the translation, or make it -->
-              <div id="tx-quick-langs" class="flex items-center gap-1"></div>
+              <div id="tx-quick-langs" class="flex items-center gap-1 ui-full-only"></div>
               <!-- Language of the text: original, a translation, or both side by side (menu filled by renderTranslationControls) -->
-              <div id="tx-view-controls" class="hidden relative shrink-0">
+              <div id="tx-view-controls" class="hidden relative shrink-0 ui-full-only">
                 <button data-click="toggleTxViewMenu" data-click-args='[{"$": "event"}]' id="tx-view-btn" class="ui-btn ui-btn-subtle"
                   data-i18n-title="tipTxView" title="Язык текста: оригинал, перевод или оба рядом">
                   <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-1.605.42-3.113 1.157-4.418"/></svg>
@@ -747,7 +747,7 @@
               <button data-click="rpToggleNoFillers" id="clean-fillers-btn" aria-pressed="false" hidden
                 data-i18n-title="rdPlyrNoFillersTip"
                 title="Скрыть «э-э», слова-паразиты и повторы слов. Только в показе текста: запись и сам текст не меняются"
-                class="ui-btn ui-btn-subtle">
+                class="ui-btn ui-btn-subtle ui-full-only">
                 <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" d="M4 7h16M4 12h6M4 17h11"/><path stroke-linecap="round" d="M13 12h7" opacity=".45"/><path stroke-linecap="round" d="M12.5 9.5l8 5"/></svg>
                 <span class="tx-tool-label" data-i18n="rdPlyrNoFillers">Без запинок</span>
               </button>
@@ -775,7 +775,7 @@
 
         <!-- Voices left without a name while names of «Кто был на встрече» are free (people.js spRenderVoicesHint):
              one line, «Сопоставить» opens «Участники» at «Сопоставить голоса» -->
-        <div id="tx-voices-hint" class="hidden border-b apple-border bg-apple-bg/95 px-6 py-1.5 shrink-0">
+        <div id="tx-voices-hint" class="hidden ui-full-only border-b apple-border bg-apple-bg/95 px-6 py-1.5 shrink-0">
           <div class="max-w-3xl mx-auto flex items-center gap-2 min-w-0">
             <span id="tx-voices-text" class="tx-hint-t"></span>
             <button id="tx-voices-match" class="chapter-all" data-click="spOpenVoiceMatch" data-i18n="txVoicesMatch">Сопоставить</button>
@@ -783,7 +783,7 @@
         </div>
 
         <!-- Chapters (from the "Chapters" analysis): a clickable table of contents above the text -->
-        <div id="chapters-bar" class="hidden border-b apple-border bg-apple-bg/95 px-6 py-1.5 shrink-0">
+        <div id="chapters-bar" class="hidden ui-full-only border-b apple-border bg-apple-bg/95 px-6 py-1.5 shrink-0">
           <div class="max-w-3xl mx-auto flex items-center gap-2 min-w-0">
             <span class="text-[11px] uppercase tracking-wider text-apple-tertiary shrink-0" data-i18n="chaptersLabel">Главы</span>
             <div id="chapters-list" class="flex items-center gap-1 overflow-x-auto min-w-0 chapters-scroll"></div>
@@ -842,6 +842,15 @@
               </button>
             </div>
           </section>
+          <!-- «Основное»: the summary of the recording above its text (renderTxSum in static/js/workspace.js) -->
+          <section id="tx-sum" class="tx-sum ui-basic-only hidden max-w-4xl mx-auto" aria-labelledby="tx-sum-title">
+            <div class="tx-sum-h">
+              <h2 id="tx-sum-title" class="tx-sum-t" data-i18n="tabSummaryBasic">Итоги</h2>
+              <button id="copy-sum" type="button" class="ui-btn ui-btn-subtle" data-click="txSumCopy" data-i18n="txSumCopy">Копировать итоги</button>
+              <button id="tx-sum-more" type="button" class="tx-sum-link" data-click="openRecordTab" data-click-args='["summary"]' data-i18n="txSumMore">Подробнее</button>
+            </div>
+            <div id="tx-sum-body" class="tx-sum-b markdown-body"></div>
+          </section>
           <div id="transcript-inner" class="max-w-4xl mx-auto space-y-1.5">
             <!-- Populated dynamically -->
           </div>
@@ -849,7 +858,7 @@
 
         <!-- The margins of the text column (txnav.js): «Содержание» on the left, «К звучащей фразе» on the right; layers
              placed by measure, hidden when the margin is too narrow (the button then sits in the corner of the text) -->
-        <nav id="tx-toc" class="txn-toc" hidden data-i18n-aria="txTocTitle" aria-label="Содержание"></nav>
+        <nav id="tx-toc" class="txn-toc ui-full-only" hidden data-i18n-aria="txTocTitle" aria-label="Содержание"></nav>
         <button id="tx-fab" type="button" class="txn-fab" data-click="txNavBack" tabindex="-1" aria-hidden="true"
           data-i18n-title="txFabTip" title="Вернуться к звучащей фразе и снова следовать за речью">
           <span class="txn-eq" aria-hidden="true"><i></i><i></i><i></i></span>

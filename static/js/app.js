@@ -569,6 +569,7 @@ function renderSummaryPanel() {
   const box = document.getElementById('summary-content');
   const m = state.activeMeeting;
   if (!m || !box) return;
+  renderTxSum();  // the summary above the text in «Основное» follows the analysis
   let tab = state.activeSummaryTab;
   const known = analysisSections().some(g => g.items.some(x => x.key === tab));
   if (!known) tab = state.activeSummaryTab = 'protocol';  // a template that is gone, "since last time" off a series

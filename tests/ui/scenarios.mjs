@@ -5680,6 +5680,70 @@ await step('the interface «Основное»: the recording screen', async () 
   await page.evaluate(() => switchAppView('home'));
 });
 
+// «Основное», the open recording: «Расшифровка», «Итоги», «Сведения»; the summary above the text with «Копировать
+// итоги»; «Кто это?» at a voice without a name names it with one click; translation, export and recognition in «⋯»;
+// the title and the tabs stay in place between the levels
+await step('the interface «Основное»: the open recording', async () => {
+  const h = { 'Content-Type': 'application/json' };
+  const id = await page.evaluate(() => state.meetings.find(m => m.title === 'Планёрка отдела')?.id || 1);
+  const was = await page.evaluate(async id => {
+    const m = await fetch(`/api/meetings/${id}`).then(r => r.json());
+    const p = await fetch(`/api/meetings/${id}/people`).then(r => r.json());
+    const [spk] = Object.entries(m.speakers || {}).filter(([, s]) => s.name === 'Анна');
+    return { spk: spk && spk[0], color: spk && spk[1].color, attendees: p.attendees_saved ? p.attendees : null };
+  }, id);
+  expect(!!was.spk, 'the demo recording has no «Анна»');
+  await page.evaluate(async ([id, was, h]) => {
+    await fetch(`/api/meetings/${id}/speakers`, { method: 'PATCH', headers: h, body: JSON.stringify({ speaker_id: was.spk, name: 'Участник 3', color: was.color }) });
+    await fetch(`/api/meetings/${id}/attendees`, { method: 'PUT', headers: h, body: JSON.stringify({ names: ['Мария', 'Олег', 'Анна'] }) });
+  }, [id, was, h]);
+  await page.evaluate(async id => { applyUiLevel('full'); spCtx.data = null; await openMeeting(id); openRecordTab('transcript'); }, id);
+  await until(() => document.querySelectorAll('#transcript-inner .segment-group').length > 2, 'the text is not shown');
+  const place = () => page.evaluate(() => ['meeting-title-input', 'nav-transcript', 'nav-info'].map(i => {
+    const r = document.getElementById(i).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; }));
+  const fullPlace = await place();
+  expect(!(await page.isVisible('#tx-sum')) && !(await page.isVisible('#transcript-inner .spk-ask')), '«Всё» shows the parts of «Основное»');
+  await page.evaluate(() => applyUiLevel('basic'));
+  try {
+    expect(JSON.stringify(await place()) === JSON.stringify(fullPlace), `the title or the tabs moved: ${JSON.stringify(fullPlace)} -> ${JSON.stringify(await place())}`);
+    for (const sel of ['#nav-speakers', '#translate-menu-btn', '#meeting-features', '#tx-quick', '#tx-layout-chat', '#speaker-pills-container', '#chapters-bar'])
+      expect(!(await page.isVisible(sel)), `«Основное» shows ${sel} in the recording`);
+    expect(await page.textContent('#nav-summary .tb-lbl:not(.ui-full-only)') === await page.evaluate(() => t('tabSummaryBasic')), '«Анализ» is not «Итоги»');
+    expect(await page.isVisible('#transcript-search'), 'the search in the text is gone');
+    // the summary above the text and its copy
+    await until(() => !document.getElementById('tx-sum').classList.contains('hidden') && /\S/.test(document.getElementById('tx-sum-body').textContent),
+      'the summary is not above the text');
+    await page.evaluate(() => { window.__copied = null; navigator.clipboard.writeText = async s => { window.__copied = s; }; });
+    await page.click('#copy-sum');
+    await until(() => (window.__copied || '').length > 5, '«Копировать итоги» copied nothing');
+    // «Кто это?»: once, at the first block of the voice, with the free name
+    await until(() => document.querySelectorAll('#transcript-inner .spk-ask').length === 1
+      && [...document.querySelectorAll('#transcript-inner .spk-ask .spk-ask-chip')].some(b => b.textContent === 'Анна'), '«Кто это?» does not offer «Анна»');
+    await page.click('#transcript-inner .spk-ask .spk-ask-chip:text-is("Анна")');
+    await until(sp => state.activeMeeting.speakers[sp].name === 'Анна' && !document.querySelector('#transcript-inner .spk-ask'),
+      'the click did not name the voice', 4000, was.spk);
+    // «⋯»: translation is there for the open recording
+    await page.click('[data-click="openActiveRecordingMenu"]');
+    await until(() => !document.getElementById('ctx-translate-item').classList.contains('hidden'), '«⋯» has no «Перевести…»');
+    await page.evaluate(() => hideContextMenu());
+    await page.click('#tx-sum-more');
+    await until(() => !document.getElementById('wview-summary')?.classList.contains('hidden'), '«Подробнее» did not open «Итоги»');
+    await page.evaluate(() => openRecordTab('transcript'));
+  } finally {
+    await page.evaluate(async ([id, was, h]) => {
+      await fetch(`/api/meetings/${id}/speakers`, { method: 'PATCH', headers: h, body: JSON.stringify({ speaker_id: was.spk, name: 'Анна', color: was.color }) });
+      await fetch(`/api/meetings/${id}/attendees`, { method: 'PUT', headers: h, body: JSON.stringify({ names: was.attendees || [] }) });
+      applyUiLevel('full');
+      spCtx.data = null;
+      await openMeeting(id);
+    }, [id, was, h]);
+  }
+  expect(await page.isVisible('#nav-speakers') && !(await page.isVisible('#tx-sum')), '«Всё» did not get «Участники» back');
+  await page.click('[data-click="openActiveRecordingMenu"]');
+  await until(() => document.getElementById('ctx-translate-item').classList.contains('hidden'), '«Всё» shows «Перевести…» in «⋯»');
+  await page.evaluate(() => hideContextMenu());
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));

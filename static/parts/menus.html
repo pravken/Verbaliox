@@ -53,7 +53,11 @@
     </button>
 
     <div class="macos-menu-sep"></div>
-    <button data-click="ctxOpenReconfigureModal" data-i18n-title="tipCtxReconfigure" title="Изменить модель Whisper или число участников и запустить заново" class="macos-menu-item">
+    <!-- «Основное»: the open recording has no «Перевод» button in its header, its translation is here (openRecordingContextMenu) -->
+    <button id="ctx-translate-item" data-click="ctxTranslate" data-i18n-title="tipTranslateOpen" title="Перевести текст расшифровки через локальную Ollama, сделать субтитры" class="macos-menu-item hidden">
+      <span data-i18n="ctxTranslate">Перевести…</span>
+    </button>
+    <button data-click="ctxOpenReconfigureModal"data-i18n-title="tipCtxReconfigure" title="Изменить модель Whisper или число участников и запустить заново" class="macos-menu-item">
       <span data-i18n="ctxReconfigure">Расшифровать заново…</span>
     </button>
     <button id="ctx-cancel-item" data-click="ctxCancelProcessing" data-i18n-title="tipCtxCancel" title="Остановить распознавание этой записи" class="macos-menu-item hidden">
