@@ -60,6 +60,13 @@ class AssistantChatsTest(unittest.TestCase):
         ac.save_chats([{"id": "a", "items": [{"id": 1, "question": "?", "status": "pending"}]}])
         self.assertEqual(ac.load_chats()[0]["items"][0]["status"], "stopped")
 
+    def test_the_times_asked_and_answered_are_kept(self):
+        # asked by the user: the messages had no date or time; the answer's own time is kept beside the question's
+        ac.save_chats([{"id": "a", "items": [{"id": 1, "question": "q", "status": "done",
+                                              "at": "2026-12-03T09:30:00.000Z", "doneAt": "2026-12-03T09:30:12.000Z"}]}])
+        item = ac.load_chats()[0]["items"][0]
+        self.assertEqual((item["at"], item["doneAt"]), ("2026-12-03T09:30:00.000Z", "2026-12-03T09:30:12.000Z"))
+
     def test_unknown_fields_and_bad_lists(self):
         ac.save_chats([{"id": "a", "secret": "x", "items": [{"id": 1, "question": "q", "status": "done", "html": "<b>"}]}])
         chat = ac.load_chats()[0]

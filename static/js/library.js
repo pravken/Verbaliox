@@ -519,6 +519,7 @@ async function makeBrief() {
     if (!res.ok) throw new Error(data.detail || t('errorGeneric'));
     item.data = data;
     item.status = 'done';
+    item.doneAt = new Date().toISOString();
   } catch (e) {
     item.error = e.message;
     item.status = 'error';
@@ -543,6 +544,7 @@ async function makeDigest(days) {
     if (!res.ok) throw new Error(data.detail || t('errorGeneric'));
     item.data = data;
     item.status = 'done';
+    item.doneAt = new Date().toISOString();
   } catch (e) {
     item.error = e.message;
     item.status = 'error';

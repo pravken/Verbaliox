@@ -576,6 +576,7 @@ async function assistantSend(text, scopeArg) {
     if (!res.ok) throw new Error(errorText(data, res));
     item.data = data;
     item.status = 'done';
+    item.doneAt = new Date().toISOString();
   } catch (e) {
     if (item.status === 'stopped') return;
     item.error = e.message || String(e);
@@ -745,9 +746,11 @@ function renderAssistantEmpty() {
 }
 
 function renderAssistantItem(item, isLast) {
+  // when it was asked and answered (asked by the user: the messages had no date or time); an answer kept from before
+  // has only the time asked
   const q = `<div class="as-q">
       <div class="as-q-bubble">${escapeHtml(item.question)}</div>
-      <div class="as-q-meta">${escapeHtml(item.scopeLabel || '')} · <button data-click="assistantEditQuestion" data-click-args='[${Number(item.id) || 0}]' class="as-link">${escapeHtml(t('rdSasEdit'))}</button></div>
+      <div class="as-q-meta">${item.at ? `<time class="as-when" datetime="${escapeHtml(item.at)}">${escapeHtml(asWhen(item.at))}</time> · ` : ''}${escapeHtml(item.scopeLabel || '')} · <button data-click="assistantEditQuestion" data-click-args='[${Number(item.id) || 0}]' class="as-link">${escapeHtml(t('rdSasEdit'))}</button></div>
     </div>`;
   let body;
   if (item.status === 'pending') {
@@ -778,7 +781,7 @@ function renderAssistantItem(item, isLast) {
           <button data-click="assistantSaveMenu" data-click-args='[{"$": "event"}, ${Number(item.id) || 0}]' class="as-act">${escapeHtml(t('rdSasSave'))}</button>
           <button data-click="assistantRetry" data-click-args='[${Number(item.id) || 0}]' class="as-act">${escapeHtml(t('rdSasRegenerate'))}</button>
           <span class="flex-1"></span>
-          <span class="as-model">${model}</span>
+          <span class="as-model">${model}${item.doneAt ? ` · <time class="as-when" datetime="${escapeHtml(item.doneAt)}">${escapeHtml(asWhen(item.doneAt))}</time>` : ''}</span>
         </div>
       </div>`;
     }
@@ -816,6 +819,17 @@ function assistantSourcesHtml(item, shown) {
         class="as-ref" title="${escapeHtml(asWhole(s, item) ? asRefTip(s, item) : `«${s.text}»`)}">▶ ${escapeHtml(asWhole(s, item) ? t('asOpenRecShort') : formatTime(s.start))}</button>`).join('');
     return `<div class="as-srcrow"><span class="as-srcrow-t">${escapeHtml(first.title)}${first.date ? `<span class="as-srcrow-d">, ${escapeHtml(first.date)}</span>` : ''}</span><span class="as-srcrow-m">${moments}</span></div>`;
   }).join('');
+}
+
+// «14:32» today, «2 дек., 14:32» this year, else with the year
+function asWhen(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date(), loc = state.uiLang === 'en' ? 'en-GB' : 'ru-RU';
+  const time = d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return time;
+  const day = d.toLocaleDateString(loc, d.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+  return `${day}, ${time}`;
 }
 
 function renderAskThread() {
