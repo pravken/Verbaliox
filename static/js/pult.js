@@ -1,5 +1,5 @@
 // Verbaliox page script: «Пульт встреч» (docs/pult-plan.md, stages 1–2). The strip of the meeting at the top,
-// the «Очередь» island of the strip and its window, the load indicator of the status bar and its window.
+// why the queue waits (the chip «Обработка» and its drawer: static/js/queue.js), the load indicator of the status bar and its window.
 // The parts are classic scripts sharing one global scope, loaded in order by index.html.
 
 // --- The strip of the meeting ---
@@ -283,17 +283,15 @@ function stripOpenCalendarSettings() {
   selectSettingsTab('calendar');
 }
 
-// --- «Очередь»: the window of the strip's island (and of the status bar) ---
-const jobs = { open: false, at: 'island', html: '' };
+// --- «Обработка»: why the queue waits (the chip and the drawer themselves: static/js/queue.js) ---
 const PANEL_ICON = {
-  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   chart: '<path d="M4 19h16"/><path d="M7 16v-5M12 16V7M17 16v-8"/>',
 };
 const panelHead = (id, icon, title) => `<div class="vx-panel-h"><span class="vx-panel-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${PANEL_ICON[icon]}</svg></span><h4 id="${id}">${escapeHtml(title)}</h4></div>`;
 
 // Why the queue waits, or nothing
-// The same reasons in a few words, for the island (the sentence of jobsHold took the whole strip: reported by the
-// user, its text slid under the buttons); the sentence stays in the island's tooltip and the queue window
+// The same reasons in a few words, for the chip of the strip (the sentence of jobsHold took the whole strip: reported
+// by the user, its text slid under the buttons); the sentence stays in the chip's tooltip and the drawer
 function jobsHoldShort() {
   if (typeof economyOn === 'function' && economyOn()) return t('islandHoldEconomy');
   if (state.queuePaused) return t('islandHoldPaused');
@@ -353,15 +351,15 @@ function holdItemText(q, meetingKey) {
   if (q.window && !q.forced && state.queueWindow && state.queueWindow.kind) return windowText('jobsWait');
   return transcribe && q.hold === 'captions' ? t('jobsWaitCaptions') : '';
 }
-// Each second of the pause: the island, the queue's window, the strip and the status bar show the time left; at
+// Each second of the pause: the chip, the drawer, the strip and the status bar show the time left; at
 // its end the queue is asked again (the transcriptions start), and every 5 s while the server still holds them
 // (found in review: «0:00» stayed until the next poll). asked: when it was last asked, 0 during the pause
 const holdTimer = { id: null, asked: 0 };
 function holdTick() {
   if (!holdPause()) { clearInterval(holdTimer.id); holdTimer.id = null; holdTimer.asked = 0; return; }
   if (!holdTimer.id) holdTimer.id = setInterval(holdTick, 1000);
-  renderJobsIsland();
-  renderJobsPop();
+  renderQueueChip();
+  renderQueueDrawer();
   if (typeof renderQueuePanel === 'function') renderQueuePanel();
   if (typeof renderStatusbar === 'function') renderStatusbar();
   if (typeof strip !== 'undefined' && strip.kind === 'after' && typeof renderStrip === 'function') renderStrip();
@@ -404,181 +402,23 @@ async function cancelQueueAnalysis(id) {
   if (!res || !res.ok) { showError(res ? errorText(await readJson(res), res) : t('errorGeneric')); return; }
   // the row goes at once; the transcription of the recording stays in the queue
   state.queue = (state.queue || []).filter(q => !(q.id === id && q.kind === 'analysis'));
-  if (!state.queue.length) islandCancelled();
-  renderJobsIsland();
-  renderJobsPop();
+  if (!state.queue.length) queueCancelled();
+  renderQueueChip();
+  renderQueueDrawer();
   if (typeof renderQueuePanel === 'function') renderQueuePanel();
   showToast(t('queueAnalysisCancelled'));
   if (typeof loadQueue === 'function') loadQueue().catch(() => {});
 }
 
-// «Очередь» as an island in the top strip (asked by the user: the rail's button said «Очередь пуста» most of the
-// time): nothing while nothing runs; a capsule before «＋ Импорт» with a progress ring and the job, «+N в очереди»;
-// «Готово» for a moment when the last job ends. The strip itself already tells about its recording: then the capsule
-// keeps only the count of the others, or only its ring (the queue window, with «Пауза» and «Отменить всё», is opened
-// from here alone). A click opens the queue's window under it.
-const island = { doneTimer: null, html: '', cancelAt: 0 };
-function islandRing(pct) {
-  const c = 56.5, d = Math.max(2, Math.min(100, pct || 0)) / 100 * c;
-  return `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="3"/>`
-    + `<circle cx="12" cy="12" r="9" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-dasharray="${d.toFixed(1)} ${c}" transform="rotate(-90 12 12)"/></svg>`;
-}
-// The queue cancelled (all of it, or its last job): it ends without «Готово» (the jobs may still be listed a moment
-// while they stop, so a time, not a flag the next drawing would clear)
-function islandCancelled() { island.cancelAt = Date.now(); }
-function islandHide(el) {
-  island.html = '';
-  el.classList.add('hidden');
-  el.innerHTML = '';
-  if (jobs.open && jobs.at === 'island') closeJobsPop();
-}
-function renderJobsIsland() {
-  let el = document.getElementById('strip-island');
-  if (!el) {
-    const acts = document.getElementById('strip-acts');
-    if (!acts) return;
-    el = document.createElement('button');
-    el.id = 'strip-island';
-    el.type = 'button';
-    el.className = 'st-island hidden';
-    el.setAttribute('aria-haspopup', 'dialog');
-    el.setAttribute('aria-expanded', 'false');
-    el.dataset.click = 'toggleJobsPop';
-    el.dataset.clickArgs = '["island"]';
-    acts.after(el);
-  }
-  const items = state.queue || [];
-  const q = items.find(x => x.state === 'running');
-  let html = '', cls = '', label = '', tipMore = '';
-  if (items.length) {
-    clearTimeout(island.doneTimer);
-    island.doneTimer = null;
-    const others = items.filter(x => x !== q).length;
-    tipMore = others ? t('islandMoreSolo').replace('{n}', () => others) : '';  // the island shows «+N» only
-    const moreText = others ? t('islandMore').replace('{n}', () => others) : '';
-    const more = others ? `<span class="st-island-n">${escapeHtml(moreText)}</span>` : '';
-    // the strip already says how its own recording goes: only the others then, or the ring alone
-    const told = q && strip.kind === 'after' && strip.click === q.id;
-    const m = q ? (state.meetings || []).find(x => x.id === q.id) || {} : {};
-    const pct = q ? m.progress ?? q.progress ?? 0 : 0;
-    if (q && !told) {
-      label = `${queueKindLabel(q)} · ${pct}%`;
-      html = `${islandRing(pct)}<span class="st-island-t">${escapeHtml(label)}</span>${more}`;
-    } else if (!q) {
-      label = jobsHold() || t('islandWaiting');
-      const short = jobsHoldShort() || t('islandWaiting');
-      html = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" opacity=".45"/><path d="M10 9v6M14 9v6"/></svg>`
-        + `<span class="st-island-t">${escapeHtml(short)}</span>${more}`;
-      cls = 'st-island-wait';
-    } else if (others) {
-      label = t('islandMoreSolo').replace('{n}', () => others);  // alone, «+1» would say nothing
-      html = `<span class="st-island-n st-island-solo">${escapeHtml(label)}</span>`;
-    } else {
-      label = `${queueKindLabel(q)} · ${pct}%`;
-      html = islandRing(pct);
-      cls = 'st-island-ring';
-    }
-  } else if (island.html && !island.doneTimer && Date.now() - island.cancelAt > 20000) {
-    // the last job ended while the island was in sight: «Готово» for a moment
-    label = t('islandDone');
-    html = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.6 2.6L16 9.8"/></svg><span class="st-island-t">${escapeHtml(label)}</span>`;
-    cls = 'st-island-done';
-    island.doneTimer = setTimeout(() => { island.doneTimer = null; islandHide(el); }, 2600);
-  } else if (island.doneTimer) {
-    return;  // «Готово» is shown
-  }
-  const sig = cls + html;
-  if (sig === island.html) return;
-  if (!html) { islandHide(el); return; }
-  const appear = el.classList.contains('hidden');
-  island.html = sig;
-  el.innerHTML = html;
-  el.className = `st-island ${cls}`;
-  el.title = [t('rlTipQueue'), label, label !== tipMore ? tipMore : ''].filter(Boolean).join(' · ');
-  el.setAttribute('aria-label', el.title);
-  if (appear) animateIn(el);
-}
-
-function renderJobsPop() {
-  const pop = document.getElementById('jobs-pop');
-  if (!pop || !jobs.open) return;
-  const items = state.queue || [];
-  const hold = jobsHold();
-  const sub = hold || (items.length ? t('jobsSubBusy') : t('jobsSubEmpty'));
-  const rows = items.map(q => {
-    const m = (state.meetings || []).find(x => x.id === q.id) || {};
-    const running = q.state === 'running';
-    const pct = running ? (m.progress ?? q.progress ?? 0) : 0;
-    const val = q.cancelling ? t('queueCancelling')
-      : running ? `${pct}%`
-      : q.follows ? t('queueAfterTranscribe')
-      : state.queuePaused ? t('queuePausedItem')
-      : holdItemText(q, 'jobsWaitMeeting') || t('queueWaiting').replace('{n}', () => q.position);
-    // held by the meeting: «Начать сейчас» under it, after the user's «Да»
-    const held = !q.cancelling && !state.queuePaused && !(typeof economyOn === 'function' && economyOn()) && !!holdItemText(q, 'jobsWaitMeeting');
-    const tip = t('jobsOpenTip').replace('{title}', () => q.title || '');
-    const cancel = queueCancelCall(q);
-    return `<div class="vx-prow vx-link" ${pageCall('click', 'jobsOpen', [q.id])} role="button" tabindex="0" title="${escapeHtml(tip)}" data-kind="${escapeHtml(q.kind || '')}">`
-      + `<span class="vx-prow-t"><b>${escapeHtml(queueKindLabel(q))}</b><small>${escapeHtml(q.title || '')}</small></span>`
-      + `<span class="vx-val ${running ? 'vx-run' : 'vx-wait'}">${escapeHtml(val)}</span>`
-      + `<button ${pageCall('click', 'stopThen', [{ $: 'event' }, cancel.fn, Number(q.id) || 0])} class="vx-x${q.cancelling ? ' invisible' : ''}" title="${escapeHtml(cancel.tip)}" aria-label="${escapeHtml(cancel.tip)}">✕</button>`
-      + (running ? `<span class="vx-pbar"><b style="width:${Math.max(3, pct)}%"></b></span>` : '')
-      + (held ? `<span class="vx-prow-go"><button ${pageCall('click', 'stopThen', [{ $: 'event' }, 'jobsRunNow', Number(q.id) || 0])} class="st-btn st-btn-sm" title="${escapeHtml(t(q.kind === 'transcribe' && state.queueMeeting && !q.forced ? 'jobsRunNowTip' : q.window && !q.forced ? 'jobsRunNowWindowTip' : 'jobsRunNowCaptionsTip'))}">${escapeHtml(t('jobsRunNow'))}</button></span>` : '')
-      + '</div>';
-  }).join('');
-  const foot = items.length
-    ? `<div class="vx-foot"><button data-click="toggleQueuePause" class="st-btn">${escapeHtml(t(state.queuePaused ? 'queueResume' : 'queuePause'))}</button>`
-      + `<button data-click="cancelWholeQueue" class="st-btn st-btn-ghost">${escapeHtml(t('queueCancelAllOk'))}</button></div>` : '';
-  const html = panelHead('jobs-pop-title', 'clock', t('rlQueue')) + `<div class="vx-sub${hold ? ' vx-hold' : ''}">${escapeHtml(sub)}</div>` + rows + foot;
-  if (html !== jobs.html) { jobs.html = html; pop.innerHTML = html; }
-}
-
-function toggleJobsPop(at) {
-  const where = at === 'status' ? 'status' : 'island';
-  if (jobs.open && jobs.at === where) { closeJobsPop(); return; }
-  closeLoadPop();
-  jobs.open = true;
-  jobs.at = where;
-  jobs.html = '';
-  const pop = document.getElementById('jobs-pop');
-  pop.classList.remove('hidden');
-  document.getElementById('strip-island')?.setAttribute('aria-expanded', String(where === 'island'));
-  renderJobsPop();
-  placePanel(pop, jobsAnchor(where), where);
-  animateIn(pop);
-  if (typeof loadQueue === 'function') loadQueue().catch(() => {});
-}
-
-function jobsAnchor(where) {
-  return document.getElementById(where === 'island' ? 'strip-island' : 'sb-queue');
-}
-
-function closeJobsPop() {
-  if (!jobs.open) return;
-  jobs.open = false;
-  document.getElementById('jobs-pop')?.classList.add('hidden');
-  document.getElementById('strip-island')?.setAttribute('aria-expanded', 'false');
-}
-
-function jobsOpen(id) {
-  closeJobsPop();
-  openMeeting(id);
-}
-
-// A window opens next to what opened it: under the strip's island; above the status bar at its left or right end
+// A window opens next to what opened it: above the status bar at its left or right end
 function placePanel(pop, anchor, where) {
   if (!pop || !anchor) return;
   const r = anchor.getBoundingClientRect();
   Object.assign(pop.style, { left: '', right: '', top: '', bottom: '' });
   pop.style.maxHeight = `${viewH() - 60}px`;
-  if (where === 'island') {  // under the strip's island, its right edge with the island's
-    pop.style.top = `${zpx(r.bottom) + 8}px`;
-    pop.style.right = `${Math.max(8, viewW() - zpx(r.right))}px`;
-  } else {
-    pop.style.bottom = '36px';
-    if (where === 'status-left') pop.style.left = `${Math.max(8, zpx(r.left))}px`;
-    else pop.style.right = `${Math.max(8, viewW() - zpx(r.right))}px`;
-  }
+  pop.style.bottom = '36px';
+  if (where === 'status-left') pop.style.left = `${Math.max(8, zpx(r.left))}px`;
+  else pop.style.right = `${Math.max(8, viewW() - zpx(r.right))}px`;
 }
 
 // --- The load: the indicator of the status bar and its window ---
@@ -748,7 +588,7 @@ function renderLoadPop() {
 
 function toggleLoadPop() {
   if (load.open) { closeLoadPop(); return; }
-  closeJobsPop();
+  if (typeof closeQueueDrawer === 'function') closeQueueDrawer();
   load.open = true;
   load.html = '';
   const pop = document.getElementById('load-pop');
@@ -778,17 +618,14 @@ function onVramData() {
   renderLoadPop();
 }
 
-// Outside click and Escape close the windows; the strip's island follows the queue
+// Outside click and Escape close the window of the load
 document.addEventListener('pointerdown', e => {
-  if (jobs.open && !e.target.closest('#jobs-pop, #sb-queue, #strip-island, .macos-menu')) closeJobsPop();
   if (load.open && !e.target.closest('#load-pop, #sb-load')) closeLoadPop();
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (jobs.open) { const at = jobs.at; closeJobsPop(); jobsAnchor(at)?.focus(); }
   if (load.open) { closeLoadPop(); document.getElementById('sb-load')?.focus(); }
 });
 window.addEventListener('resize', () => {
-  if (jobs.open) placePanel(document.getElementById('jobs-pop'), jobsAnchor(jobs.at), jobs.at);
   if (load.open) placePanel(document.getElementById('load-pop'), document.getElementById('sb-load'), 'status-left');
 });

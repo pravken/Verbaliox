@@ -170,6 +170,7 @@ function formatTiming(timing) {
 setInterval(() => {
   if (document.hidden || !(state.queue || []).some(q => q.state === 'running')) return;
   renderQueuePanel();
+  if (typeof renderQueueChip === 'function') { renderQueueChip(); renderQueueDrawer(); }  // «Обработка» (queue.js)
   if (state.activeMeeting) updateProcessingBanner(state.activeMeeting);
 }, 1000);
 
@@ -213,7 +214,7 @@ async function cancelWholeQueue() {
   if (!await confirmDialog(t('queueCancelAllTitle'), t('queueCancelAllText').replace('{n}', () => n), t('queueCancelAllOk'))) return;
   const res = await fetch('/api/queue/cancel-all', { method: 'POST' }).catch(() => null);
   if (!res || !res.ok) { showError(t('errorGeneric')); return; }
-  if (typeof islandCancelled === 'function') islandCancelled();  // the queue ends without «Готово»
+  if (typeof queueCancelled === 'function') queueCancelled();  // the queue ends without «Готово»
   showToast(t('uiCancelling'));
   await loadMeetingsList().catch(() => {});
   loadQueue();
@@ -305,7 +306,10 @@ function handleLiveEvent(ev) {
   if (!m) { scheduleListReload(); return; }
   const changed = LIVE_PROGRESS_FIELDS.filter(f => f in ev && m[f] !== ev[f]);
   for (const f of changed) m[f] = ev[f];
-  if ((state.queue || []).some(q => q.id === ev.id)) renderQueuePanel();
+  if ((state.queue || []).some(q => q.id === ev.id)) {
+    renderQueuePanel();
+    if (typeof renderQueueChip === 'function') { renderQueueChip(); renderQueueDrawer(); }
+  }
   if (changed.length) scheduleSidebarRender(changed.every(f => LIVE_ROW_FIELDS.includes(f)) ? ev.id : undefined);
 
   const active = state.activeMeeting;
@@ -2072,27 +2076,38 @@ async function uploadFiles(fileList, opts = {}) {
   });
 }
 
-// Files go to the library in the background: the window that sent them is closed already, a notice
-// shows how much went; then the list shows them, the first one opened if the library is still in view
+// Files go to the library in the background: the window that sent them is closed already, the drawer
+// «Обработка» (queue.js) shows a row for each file at once, then how much of it went, then the steps of its
+// recording; the list shows them, the first one opened if the library is still in view
 async function uploadInBackground(files, opts, after) {
   const name = files.length === 1 ? files[0].name : plural(files.length, t('impItemsForms'));
-  const note = progressToast(t('impUploading').replace('{name}', () => name).replace('{pct}', () => '0'));
+  const rows = qdImportStart(files.map(f => ({ name: f.name, size: f.size || 0 })), 'check');
+  const total = files.reduce((s, f) => s + (f.size || 0), 0) || 1;
   let last = -1;
   try {
     const created = await uploadFiles(files, { ...opts, onProgress: (r) => {
       const pct = Math.floor(r * 100);
       if (pct === last) return;
       last = pct;
-      // all sent: the app is writing the file and putting it in the queue
-      note.set(pct >= 100 ? t('impUploadSaving').replace('{name}', () => name)
-        : t('impUploading').replace('{name}', () => name).replace('{pct}', () => pct));
+      // one request for all the files: each file's share of the bytes sent, in the order they go;
+      // all sent: the app is writing the files and putting them in the queue
+      let before = 0;
+      rows.forEach((row, i) => {
+        const size = files[i].size || 0;
+        const p = r >= 1 ? 100 : size ? Math.max(0, Math.min(100, Math.floor((r * total - before) / size * 100))) : 0;
+        before += size;
+        row.pct = p;
+        row.phase = p >= 100 ? 'save' : p > 0 ? 'copy' : 'wait';
+      });
+      qdImportChanged();
     } });
-    note.done();
+    qdImportMade(rows, created || []);
     if (after) await after(created || []);
     return created || [];
   } catch (err) {
-    note.done();
-    showError(`${t('impUploadFailed').replace('{name}', () => name)}: ${humanError(err.message || err).short}`);
+    const why = humanError(err.message || err).short;
+    qdImportFailed(rows, why);
+    showError(`${t('impUploadFailed').replace('{name}', () => name)}: ${why}`);
     return [];
   }
 }

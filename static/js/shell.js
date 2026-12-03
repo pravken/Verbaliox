@@ -727,7 +727,7 @@ function renderStatusbar() {
   const text = (id) => (document.getElementById(id)?.textContent || '').trim();
   const put = (id, v) => { const el = document.getElementById(id); if (el && el.textContent !== v) el.textContent = v || '—'; };
   const items = state.queue || [];
-  if (typeof renderJobsIsland === 'function') { renderJobsIsland(); renderJobsPop(); }  // the strip's «Очередь» and its window
+  if (typeof renderQueueChip === 'function') { renderQueueChip(); renderQueueDrawer(); }  // the strip's «Обработка» and its drawer
   const q = document.getElementById('sb-queue');
   if (!q) return;
   const run = items.find(x => x.state === 'running');
@@ -753,9 +753,9 @@ function openStatusbarDownloads(e) {
   if (typeof toggleModelsPop === 'function') toggleModelsPop(e);
 }
 
-// The queue of the status bar opens the same window as the strip's «Очередь» (pult.js)
+// The queue of the status bar opens the same drawer as the strip's «Обработка» (queue.js)
 function openStatusbarQueue() {
-  toggleJobsPop('status');
+  toggleQueueDrawer();
 }
 setInterval(() => { if (!document.hidden) renderStatusbar(); }, 2000);
 

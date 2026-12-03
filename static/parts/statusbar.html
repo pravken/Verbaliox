@@ -1,7 +1,7 @@
 <!-- The status bar under the whole window (renderStatusbar in static/js/shell.js): part of static/index.html.
      On the left the load of the computer with the program's own share (a click opens #load-pop: the processor,
-     the memory, the video card and the models in memory), on the right the queue (a click opens #jobs-pop,
-     the same window as «Очередь» on the rail; static/js/pult.js) and before it a new version (#upd-pill). Above it: the question before an in-person
+     the memory, the video card and the models in memory), on the right the queue (a click opens the drawer #q-pop,
+     the same as the chip «Обработка» of the strip; static/js/queue.js) and before it a new version (#upd-pill). Above it: the question before an in-person
      meeting and the dictation of the home page (static/js/home.js). -->
   <footer id="app-statusbar" class="statusbar" role="status">
     <button data-click="toggleLoadPop" id="sb-load" class="sb-load" aria-haspopup="dialog" aria-expanded="false"
@@ -24,9 +24,10 @@
     <button data-click="openStatusbarQueue" id="sb-queue" class="sb-queue" aria-haspopup="dialog" data-i18n-title="sbQueueTip" title="Открыть очередь"></button>
   </footer>
 
-  <!-- «Нагрузка» and «Очередь»: windows of one design, opened next to what was clicked (static/js/pult.js) -->
+  <!-- «Нагрузка»: a window opened next to what was clicked (static/js/pult.js); «Обработка»: the drawer at the right edge,
+       under the strip and down to the status bar, opened by the chip #q-btn and by #sb-queue (static/js/queue.js) -->
   <div id="load-pop" class="vx-panel vx-panel-load hidden" role="dialog" aria-labelledby="load-pop-title"></div>
-  <div id="jobs-pop" class="vx-panel hidden" role="dialog" aria-labelledby="jobs-pop-title"></div>
+  <aside id="q-pop" class="q-drawer hidden" role="dialog" aria-labelledby="q-pop-title"></aside>
 
   <!-- Before an in-person meeting with the automatic recording on: record it from the microphone? -->
   <div id="hm-ask" class="hm-ask hidden" role="alertdialog" aria-labelledby="hm-ask-title">

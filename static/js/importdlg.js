@@ -68,26 +68,31 @@ async function importPaths(paths, mode = 'files') {
   if (askImportParams()) { openImportDialog({ mode }); impAddPaths(paths); return; }
   if (!requireRecognitionModel()) return;
   const created = [];
-  // Said at once, file by file: a copy (Settings «Копировать») or a slow disk takes a while, and the
-  // window looked as if the drop or the picker had done nothing
+  // Said at once, file by file, in the drawer «Обработка» (queue.js): a copy (Settings «Копировать») or a
+  // slow disk takes a while, and the window looked as if the drop or the picker had done nothing
   const nameOf = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || String(p);
-  const say = (i) => paths.length === 1
-    ? t('impAddingPath').replace('{name}', () => nameOf(paths[0]))
-    : t('impAddingPaths').replace('{i}', () => String(i + 1)).replace('{n}', () => String(paths.length)).replace('{name}', () => nameOf(paths[i]));
-  const note = progressToast(say(0));
+  const rows = qdImportStart(paths.map(p => ({ name: nameOf(p) })), 'wait');
+  let i = 0;
   try {
-    for (const [i, path] of paths.entries()) {
-      note.set(say(i));
+    for (; i < paths.length; i++) {
+      rows[i].phase = 'check';
+      qdImportChanged();
       const r = await fetch('/api/meetings/local-path', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: paths[i] }),
       });
       const out = await readJson(r);
-      if (r.status === 409) { showToast(serverText(out.detail)); continue; }  // already in the library: the rest still go
-      if (!r.ok) { showError(serverText(out.detail)); break; }
+      if (r.status === 409) { qdImportDrop([rows[i]]); showToast(serverText(out.detail)); continue; }  // already in the library: the rest still go
+      if (!r.ok) { qdImportFailed([rows[i]], serverText(out.detail) || t('errorGeneric')); showError(serverText(out.detail)); i++; break; }
       created.push(...(out.created || []));
+      qdImportMade([rows[i]], out.created || []);
     }
+  } catch (err) {
+    const why = humanError(err.message || err).short;
+    qdImportFailed([rows[i]], why);
+    showError(why);
+    i++;
   } finally {
-    note.done();
+    qdImportDrop(rows.slice(i).filter(r => r.phase === 'wait' || r.phase === 'check'));  // not sent after a failure
   }
   if (!created.length) return;
   switchAppView('library');

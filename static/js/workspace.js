@@ -1777,7 +1777,7 @@ async function cancelProcessing(id) {
   }
   // its last job cancelled: the queue ends without «Готово»
   const left = (state.queue || []).filter(q => q.id !== id);
-  if (!left.length && typeof islandCancelled === 'function') islandCancelled();
+  if (!left.length && typeof queueCancelled === 'function') queueCancelled();
   showToast(t('uiCancelling'));
   await loadMeetingsList();
 }
