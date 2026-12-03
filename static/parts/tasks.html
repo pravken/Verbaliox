@@ -1,4 +1,5 @@
 <!-- Tasks from all recordings (package D, static/js/tasks.js): part of static/parts/workspace.html.
+     Opens on the user's own tasks («Мои»); «Жду от других», «Остальные» (a summary by person) and «Все задачи» beside.
      A list (by person, by due date, by recording) or a month calendar, with the Summary panel on the right. -->
     <div id="tasks-view" class="hidden flex-1 min-h-0 tk-view">
       <!-- The head as in «Записи»: the section's icon, its name and numbers, the search and the actions -->
@@ -26,12 +27,15 @@
 
       <div class="tk-bar">
         <div class="tk-fl">
-        <div id="tk-filters" class="tk-filters"></div>
+        <div id="tk-filters" class="tk-filters" role="group" data-i18n-aria="tkScopeLabel" aria-label="Чьи задачи"></div>
         <span class="tk-vsep" aria-hidden="true"></span>
         <div class="tk-ppl-wrap">
           <button id="tk-ppl-btn" class="tk-chip" data-click="openTasksPeopleMenu" data-click-args='[{"$": "event"}]' aria-haspopup="true"></button>
           <button id="tk-ppl-clear" class="tk-x hidden" data-click="clearTasksPeople" data-i18n-title="tkPeopleClear" title="Сбросить фильтр по людям">✕</button>
         </div>
+        <!-- The state of the tasks (open, overdue, done, all): greyed in the summary by person, its place kept -->
+        <span id="tk-status-box" class="tk-tbg">
+          <button id="tk-status-btn" class="tk-chip" data-click="openTasksStatusMenu" data-click-args='[{"$": "event"}]' aria-haspopup="menu" data-i18n-aria="tkStatusLabel" aria-label="Состояние задач"></button></span>
         <!-- The grouping of the list, as «По дням ▾» in «Записи»: greyed in the calendar, its place kept -->
         <span id="tk-groups-box" class="tk-tbg">
           <button id="tk-group-btn" class="tk-chip" data-click="openTasksGroupMenu" data-click-args='[{"$": "event"}]' aria-haspopup="menu" data-i18n-aria="tkGroupLabel" aria-label="Группировка"></button></span>

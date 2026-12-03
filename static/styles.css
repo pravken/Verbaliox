@@ -4336,6 +4336,42 @@ body.db-dragging-now, body.db-dragging-now * { cursor: grabbing !important; }
 #tasks-view .tk-colbar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #tasks-view .tk-tcards { padding: 0 0 6px; }
 #tasks-view .tk-cal-main { padding: 0 24px 16px; }
+/* Whose tasks (tasks.js tkScope): «Выполнено» folded under my tasks; «Остальные» one row per person in the grid of a
+   task's row (the chevron where the checkbox is, the face where the meeting's icon is), a row unfolding to that
+   person's tasks under a thin line; no name chosen yet: one card that asks for it */
+.tk-fold-btn { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.tk-chev { display: inline-flex; width: 22px; height: 22px; align-items: center; justify-content: center; border-radius: 6px; color: var(--hc-dim, #8E8E93); transform: rotate(-90deg); transition: transform var(--dur-fast, 120ms) ease; }
+.tk-chev-on { transform: none; }
+.tk-fold-btn:hover .tk-chev { background: rgba(255, 255, 255, 0.06); color: #F5F5F7; }
+#tasks-view .tk-fold .tk-group-head { margin-bottom: 4px; }
+#tasks-view .tk-fold .tk-group-title { color: var(--hc-dim, #AEAEB2); }
+.tk-prow { cursor: pointer; }
+.tk-prow .tk-pchev { justify-self: center; }
+.tk-prow .tk-ava { justify-self: center; }
+.tk-pname { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.tk-pname b { overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: #F5F5F7; }
+.tk-pnum { font-variant-numeric: tabular-nums; font-size: var(--fs-ui); color: #E5E5EA; }
+.tk-pnum-over { color: #FF8A80; font-weight: 600; }
+.tk-prow-on { background: rgba(255, 255, 255, 0.03); }
+.tk-ptasks { margin: 2px 0 6px 34px; padding-left: 8px; border-left: 1px solid var(--hc-line, rgba(255, 255, 255, 0.1)); }
+#tasks-view .tk-ptasks .tk-row { border-top: 0; }
+.tk-pfoot { display: flex; align-items: center; gap: 12px; padding: 4px 12px 2px; font-size: var(--fs-caption); }
+.tk-link { padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; font-size: var(--fs-caption); cursor: pointer; }
+.tk-link:hover { text-decoration: underline; }
+.tk-prest { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; border-top: 1px solid rgba(255, 255, 255, 0.05); font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
+.tk-empty-sm { padding: 18px 20px; }
+#tasks-view .tk-people { padding-bottom: 8px; }
+#tasks-view .tk-meask { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; padding: 14px 16px; border-color: rgb(var(--accent-rgb) / 0.35); }
+.tk-meask-t { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: var(--fs-caption); color: var(--hc-dim, #AEAEB2); }
+.tk-meask-t b { font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; }
+.tk-meask-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; }
+.tk-meask-or { margin-left: 6px; }
+/* a narrow list: the rows of «Остальные» keep their grid and the names of their columns, without the recording */
+@container tklist (max-width: 760px) {
+  #tasks-view .tk-list .tk-prow, #tasks-view .tk-list .tk-colbar[data-pbar] { display: grid; grid-template-columns: 22px 18px minmax(0, 1fr) 4.5rem 5.5rem 6.5rem 26px !important; }
+  #tasks-view .tk-list .tk-prow > :nth-child(7), #tasks-view .tk-list .tk-colbar[data-pbar] > :nth-child(7) { display: none; }
+  #tasks-view .tk-list .tk-colbar[data-pbar] { padding: 7px 24px; align-items: center; }
+}
 /* a narrow window (as «Записи», the same width): the view and «Колонки» on the first line, the filters and the
    grouping under them */
 #tasks-view { container-type: inline-size; }
