@@ -5819,6 +5819,15 @@ await step('the interface «Основное»: «Сегодня»', async () =>
       'the cards of «Основное» are not «Мои задачи» alone');
     expect(!(await page.isVisible('#td-spans')) && !(await page.isVisible('#td-mode')), 'the calendar or the cards of the modes are shown');
     expect(await page.isVisible('#td-day'), 'the meetings of the day are not shown');
+    // «Мои задачи» is as wide as «Встречи сегодня» in a narrow window too (found by the user: under 1250 px it took
+    // one cell of a grid, half of the width)
+    const vp = page.viewportSize();
+    for (const w of [1200, vp.width]) {
+      await page.setViewportSize({ width: w, height: vp.height });
+      await sleep(150);
+      const ws = await page.evaluate(() => ['#td-cards .td-card-mine', '#td-day'].map(q => Math.round(document.querySelector(q).getBoundingClientRect().width)));
+      expect(Math.abs(ws[0] - ws[1]) <= 1, `at ${w} px «Мои задачи» is ${ws[0]} px wide, «Встречи сегодня» ${ws[1]} px`);
+    }
     await until(() => /\S/.test(document.querySelector('#td-basic-mode b')?.textContent || ''), 'the line of the mode does not name it');
     await page.click('#td-mode-change');
     await until(() => document.querySelectorAll('#text-menu [role="menuitem"], #text-menu button').length > 1, '«Изменить» does not list the modes');

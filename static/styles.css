@@ -3960,6 +3960,9 @@ html[data-ui-level="basic"] .ui-full-only, html:not([data-ui-level="basic"]) .ui
 html[data-ui-level="basic"] .td-wrap { max-width: 940px; margin: 0 auto; width: 100%; }
 html[data-ui-level="basic"] .td-body { grid-template-columns: minmax(0, 1fr); }
 html[data-ui-level="basic"] .td-side { order: -1; }
+/* «Основное»: the cards one under another at the whole width, at any width of the window (found by the user: under
+   1250 px «Мои задачи» took one cell of the grid of the narrow window, half of the width) */
+html[data-ui-level="basic"] .td-body .td-cards { display: flex; }
 .td-basic { display: flex; flex-direction: column; gap: 8px; }
 .td-bl { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 44px; padding: 8px 14px; border-radius: 12px;
   background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line); font-size: var(--fs-ui); color: #E5E5EA; }
@@ -4200,7 +4203,8 @@ html[data-ui-level="basic"] .td-side { order: -1; }
 @media (prefers-reduced-motion: reduce) { .td-wave .hm-card { animation: none; } }
 .td-tools { display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; margin-left: auto; }
 /* a narrow window: the day over the width, the cards in a row under it */
-@media (max-width: 1250px) { .td-body { grid-template-columns: minmax(0, 1fr); } .td-body .td-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-items: start; } }
+/* auto-fit: the empty tracks collapse, so fewer cards than columns (one card) take the whole width */
+@media (max-width: 1250px) { .td-body { grid-template-columns: minmax(0, 1fr); } .td-body .td-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start; } }
 /* ==================================================================   «Пульт встреч», stage 6 (docs/pult-plan.md): one card everywhere (static/js/pult_cards.js), the tasks
    ========================================================================= */
 /* the card: one frame, background and rounding; its head the icon of its kind in a square, the name, a number */
