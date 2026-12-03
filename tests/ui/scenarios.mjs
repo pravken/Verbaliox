@@ -4788,6 +4788,42 @@ await step('segmented switches: the chosen one glides', async () => {
   } finally { await page.emulateMedia({ reducedMotion: null }); }
 });
 
+// A widget with looks to switch keeps one height whatever look and whatever data (asked by the user: «Нагрузка
+// недели» changed height between columns, bars, ring and line, and the cards below jumped with it); «Статистика»
+// keeps its height from «С предыдущим» to «Год назад»
+await step('dashboard widgets keep their height across views', async () => {
+  const heights = async (id) => {
+    const n = await page.locator(`.db-w-${id} .db-chsw button`).count();
+    const hs = [];
+    for (let k = 0; k < n; k++) {
+      await page.click(`.db-w-${id} .db-chsw button >> nth=${k}`);
+      await until(([id, k]) => document.querySelectorAll(`.db-w-${id} .db-chsw button`)[k]?.classList.contains('on'), `the look ${k} of ${id} was not chosen`, 5000, [id, k]);
+      hs.push(await page.evaluate((id) => Math.round(document.querySelector(`.db-w-${id} .db-c`).getBoundingClientRect().height), id));
+    }
+    return hs;
+  };
+  await page.evaluate(() => { switchAppView('dashboard'); DB.at = ''; setDashPeriod('week'); });
+  await until(() => DB.data && DB.data.period === 'week' && !DB.data.past, 'the week did not come');
+  const all = {};
+  for (const id of ['time', 'load']) all[id] = await heights(id);
+  await page.evaluate(() => { DB.at = '2020-01-06'; dbReload(); });
+  await until(() => DB.data && DB.data.past, 'the past week did not come');
+  await sleep(300);
+  for (const id of ['time', 'load']) all[id].push(...await heights(id));
+  await page.evaluate(() => { DB.at = ''; dbReload(); });
+  for (const [id, hs] of Object.entries(all)) expect(new Set(hs).size === 1, `the body of ${id} changes height: ${hs.join(', ')}`);
+  const kh = [];
+  const was = await page.evaluate(() => dbPrefs().compare);
+  for (const k of [0, 1]) {
+    await page.click(`.db-w-kpis .db-wp button >> nth=${k}`);
+    await until((k) => document.querySelectorAll('.db-w-kpis .db-wp button')[k]?.classList.contains('on'), 'the comparison was not chosen', 5000, k);
+    await sleep(200);
+    kh.push(await page.evaluate(() => Math.round(document.querySelector('.db-w-kpis').getBoundingClientRect().height)));
+  }
+  await page.evaluate((was) => setDashCompare(was), was);
+  expect(kh[0] === kh[1], `«Статистика» changes height with the comparison: ${kh.join(', ')}`);
+});
+
 // The period's switch and its arrows in the head of «Обзор» stay put whatever period and whichever one is shown
 // (asked by the user: the group is aligned right, and the name «30 ноября – 6 декабря» or «Декабрь 2026» moved it)
 await step('dashboard head: the period switch and arrows stay put', async () => {

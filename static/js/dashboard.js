@@ -396,12 +396,18 @@ function renderDashboard() {
     const sizes = DB.edit ? `<span class="db-sizes">${def.sizes.map(s => `<button data-click="setDashSize" data-click-args='[${i}, "${s}"]' class="${s === size ? 'on' : ''}" title="${escapeHtml(t(`dbSize_${s}`))}">${s}</button>`).join('')}</span>` : '';
     const tools = DB.edit ? `<span class="db-tools"><span class="db-grip" title="${escapeHtml(t('dbDragTip'))}">⋮⋮</span>`
       + `<button data-click="removeDashWidget" data-click-args='[${i}]' class="db-x" title="${escapeHtml(t('dbRemove'))}" aria-label="${escapeHtml(t('dbRemove'))}">✕</button></span>` : '';
-    return `<section class="db-w db-w-${w.id}${w.id === 'summary' ? ' db-summary' : ''}" style="grid-column:span ${DB_SIZES[size]}" data-i="${i}" data-wid="${w.id}">`
+    return `<section class="db-w db-w-${w.id}${w.id === 'summary' ? ' db-summary' : ''}${dbHasViews(w.id, size) ? ' db-views' : ''}" style="grid-column:span ${DB_SIZES[size]}" data-i="${i}" data-wid="${w.id}">`
       + `<h3 class="db-h">${dbHeadHtml(w.id, size)}</h3>`
       + `<div class="db-c">${dbWidgetHtml(w.id, size)}</div>${tools}${sizes}</section>`;
   }).join('') || `<div class="db-empty">${escapeHtml(t('dbEmpty'))}</div>`;
   if (grid.classList.contains('db-wave')) dbWaveDelays(grid);
   renderDashDrawer();
+}
+
+// A widget with looks or periods to switch keeps one height of its body whatever is chosen and whatever the data
+// (asked by the user: «Нагрузка недели» changed height from one look to another): styles.css, .db-views
+function dbHasViews(id, size) {
+  return ['time', 'load', 'apps', 'people'].includes(id) || (id === 'worked' && size !== 'S');
 }
 
 // The head of a widget: its title, then its tools (the look of a chart, its own period, «Показатели»), then its link

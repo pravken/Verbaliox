@@ -6001,3 +6001,25 @@ button.hm-mt-mode:hover { background: rgb(var(--accent-rgb) / 0.22); }
    switch and the arrows never move (asked by the user); «Текущий период» of «Обзор» comes left of the switch */
 #db-now:empty { display: none; }
 .tk-month, .cal-label { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* «Обзор»: a widget with looks or periods to switch (dbHasViews in dashboard.js) keeps one height of its body,
+   that of its tallest look with the usual data, whatever look, period or data (asked by the user: the cards
+   jumped, and those below with them). The chart grows into the room, the key and the notes under it sit at the
+   bottom, a message alone in the middle; more rows than fit (a quarter by weeks as bars) scroll inside */
+.db-w.db-views > .db-c { display: flex; flex-direction: column; height: var(--db-c-h, 180px); overflow-y: auto; scrollbar-width: thin; }
+.db-w-time.db-views { --db-c-h: 180px; }
+.db-w-load.db-views { --db-c-h: 232px; }
+.db-w-worked.db-views { --db-c-h: 276px; }
+.db-w-apps.db-views { --db-c-h: 230px; }
+.db-w-people.db-views { --db-c-h: 212px; }
+.db-w.db-views > .db-c > * { flex: none; }
+.db-w.db-views > .db-c > :is(.dbc-cols, .dbc-line, .dbc-ring, .db-apps-cols) { flex: 1 0 auto; }
+.db-w.db-views > .db-c > .dbc-cols { min-height: 112px; height: auto; }
+.db-w.db-views > .db-c > .dbc-line { display: flex; flex-direction: column; }
+.db-w.db-views > .db-c > .dbc-line > .dbc-plot { flex: 1 0 88px; height: auto; }
+.db-w.db-views > .db-c > :is(.dbc-key, .db-time-foot) { margin-top: auto; padding-top: 8px; }
+.db-w.db-views > .db-c > .db-note:only-child, .db-w.db-views > .db-c > .db-pp-cap + .db-note:last-child { margin: auto; text-align: center; }
+.db-w.db-views > .db-c > .db-apps-off:only-child { margin: auto 0; }
+/* «Статистика»: the change under each figure keeps two lines, so «к той же неделе год назад» does not make the
+   tiles taller than «к прошлой неделе» */
+.db-kt-d { min-height: calc(2 * 1.35em); }
