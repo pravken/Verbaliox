@@ -4472,16 +4472,16 @@ await step('work modes: switch, editor, strip', async () => {
     return { seg: Math.round(seg.height), spans: Math.round(spans.height), mid: Math.round(seg.top + seg.height / 2), gearMid: Math.round(gear.top + gear.height / 2),
       tops: [...new Set(btns.map(b => Math.round(b.top)))], heights: [...new Set(btns.map(b => Math.round(b.height)))], shown,
       titled: [...document.querySelectorAll('#td-modes [role="radio"]')].every(b => b.title),
-      widths: [...new Set(btns.map(b => Math.round(b.width)))], width: Math.round(seg.width),
+      width: Math.round(seg.width),
       inStrip: document.getElementById('td-mode').contains(document.getElementById('td-modes')),
       headRows: new Set([...document.querySelector('.td-head').children].filter(c => c.offsetParent)
         .map(c => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2))).size };
   });
   // the switch in the strip it rules (not in the head with the calendar between them), the head in one row
   expect(box.inStrip && box.headRows === 1, `the switch is not with its strip or the head wraps: ${JSON.stringify(box)}`);
-  // icons of one width, no name in the switch: its width does not change with the mode (reported: it jumped)
-  expect(box.seg === box.spans && box.tops.length === 1 && box.heights.length === 1 && Math.abs(box.mid - box.gearMid) <= 1 && box.shown === 0
-    && box.widths.length === 1 && box.titled,
+  // every mode named (asked by the user), the width the same whichever is on (checked after a click below)
+  expect(box.seg === box.spans && box.tops.length === 1 && box.heights.length === 1 && Math.abs(box.mid - box.gearMid) <= 1
+    && box.shown >= 4 && box.titled,
     `the mode switch is not aligned: ${JSON.stringify(box)}`);
   const first = await page.evaluate(() => document.querySelector('#td-modes [aria-checked="true"]').dataset.mode);
   // a click turns a mode on: its settings written, the strip says what it does
