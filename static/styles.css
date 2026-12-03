@@ -5425,20 +5425,128 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .hm-pop .hm-select:hover { background: #34373B; }
 .hm-pop .hm-select:focus { border-color: rgb(var(--accent-rgb) / 0.6); outline: none; }
 
-/* «Очередь» as an island in the top strip (asked by the user, the iPhone way): a dark capsule before «＋ Импорт» with
-   the ring of the job, its name and percent, «+N в очереди»; «Готово» green for a moment; no rail button, no
-   «Очередь пуста» in the status bar */
-.st-island { display: inline-flex; align-items: center; gap: 8px; height: var(--ctl-h, 32px); box-sizing: border-box; padding: 0 12px 0 6px;
-  border-radius: 16px; background: #0B0C0E; border: 1px solid var(--line); color: #E6E7EA; font-size: var(--fs-ui); font-weight: 500;
-  white-space: nowrap; flex: none; cursor: pointer; transition: background-color var(--dur-fast, 120ms) ease; }
-.st-island:hover { background: #15171A; }
-.st-island.hidden { display: none; }
-.st-island svg { width: 20px; height: 20px; flex: none; }
-.st-island-t { font-variant-numeric: tabular-nums; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.st-island-n { color: var(--hc-dim, #9A9CA1); font-weight: 400; padding-left: 8px; border-left: 1px solid var(--line); }
-.st-island-n.st-island-solo { padding-left: 6px; border-left: 0; }
-.st-island-wait { color: var(--hc-dim, #AEAEB2); }
-.st-island-done { color: #7EE787; }
+/* «Обработка» in the top strip (static/js/queue.js): a chip left of «＋ Импорт» in both levels with the ring of the job,
+   its step, percent and time left, «+N» for the jobs after it; «Готово» green for a moment; nothing while nothing runs.
+   Narrower windows keep the percent alone */
+.q-anchor { display: contents; }
+#tb-bell-slot:empty { display: none; }
+.qchip { display: inline-flex; align-items: center; gap: 8px; height: var(--ctl-h, 32px); box-sizing: border-box; padding: 0 12px 0 9px; flex: none;
+  border-radius: 16px; border: 1px solid rgb(var(--accent-rgb) / 0.4); background: rgb(var(--accent-rgb) / 0.1); color: var(--accent-pale);
+  font-size: var(--fs-caption); font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast, 120ms) ease; }
+.qchip:hover, .qchip[aria-expanded="true"] { background: rgb(var(--accent-rgb) / 0.2); }
+.qchip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.qchip.hidden { display: none; }
+.qchip.q-wait { border-color: var(--line); background: var(--elevated); color: var(--hc-dim, #AEAEB2); }
+.qchip.q-done { border-color: rgba(48, 209, 88, 0.4); background: rgba(48, 209, 88, 0.1); color: #7EE787; }
+.q-long, .q-short { font-variant-numeric: tabular-nums; }
+.q-long { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.q-short { display: none; }
+.q-ring { width: 16px; height: 16px; border-radius: 50%; flex: none;
+  background: conic-gradient(var(--accent-hi) calc(var(--p) * 1%), rgba(255, 255, 255, 0.14) 0);
+  -webkit-mask: radial-gradient(circle 4px, transparent 98%, #000 100%); mask: radial-gradient(circle 4px, transparent 98%, #000 100%); }
+.q-wait-ic { width: 17px; height: 17px; flex: none; }
+.q-more { font-size: var(--fs-label); line-height: 16px; color: var(--hc-dim, #C7C9CE); background: rgba(255, 255, 255, 0.1); border-radius: 8px; padding: 0 6px; }
+@media (max-width: 1180px) {
+  .q-long { display: none; }
+  .q-short { display: inline; }
+  .qchip { padding: 0 10px 0 8px; gap: 6px; }
+}
+
+/* The drawer «Обработка» (as a browser's downloads): at the right edge under the strip, down to the status bar
+   (placeQueueDrawer sets top and bottom); what runs now with its steps and the time left, the import, what comes next,
+   what is done today, the pause of the queue */
+.q-drawer { position: fixed; right: 0; top: 52px; bottom: 30px; z-index: 55; width: 400px; max-width: 100vw; box-sizing: border-box;
+  overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px;
+  background: var(--panel); border-left: 1px solid var(--line); box-shadow: -18px 0 40px rgba(0, 0, 0, 0.35);
+  font-size: var(--fs-ui); color: #E6E7EA; white-space: normal; user-select: none; animation: qd-in 180ms cubic-bezier(.2, .8, .2, 1) both; }
+.q-drawer.hidden { display: none; }
+.q-drawer > * { flex-shrink: 0; }
+@keyframes qd-in { from { transform: translateX(24px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .q-drawer { animation: none; } }
+.qd-head { display: flex; align-items: baseline; gap: 10px; }
+.qd-head h4 { margin: 0; font-size: 16px; font-weight: 600; color: #F5F5F7; }
+.qd-sub { color: var(--hc-dim, #8E9198); font-size: var(--fs-caption); }
+.q-close { margin-left: auto; align-self: center; width: 26px; height: 26px; border-radius: 6px; color: var(--hc-dim, #8E9198); flex: none; }
+.q-close:hover { background: var(--elevated); color: #F5F5F7; }
+.qd-note { font-size: var(--fs-caption); color: var(--hc-dim, #AEAEB2); line-height: 1.4; }
+.qd-note.qd-hold { color: #FFC56B; }
+.qd-sec { display: flex; gap: 6px; margin-top: 6px; font-size: var(--fs-label); letter-spacing: 0.06em; text-transform: uppercase; font-weight: 600; color: #8E9198; }
+.qd-dim { color: var(--hc-dim, #8E9198); font-weight: 400; letter-spacing: 0; text-transform: none; }
+.qd-now { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; background: var(--card); border: 1px solid rgb(var(--accent-rgb) / 0.35); }
+.qd-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.qd-n { flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font: inherit; font-size: 14.5px; font-weight: 600; color: #F5F5F7;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.qd-n:hover { text-decoration: underline; text-underline-offset: 3px; }
+.qd-kind { flex: none; color: var(--hc-dim, #8E9198); font-size: var(--fs-caption); }
+.qd-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); position: relative; }
+.qd-steps::before { content: ""; position: absolute; left: 12.5%; right: 12.5%; top: 10px; height: 2px; background: rgba(255, 255, 255, 0.14); }
+.qd-steps li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; text-align: center; line-height: 1.25;
+  font-size: var(--fs-label); color: #8E9198; }
+.qd-dot { width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; background: var(--card);
+  border: 2px solid rgba(255, 255, 255, 0.18); font-size: 11px; color: #FFFFFF; }
+.qd-steps .done { color: var(--hc-dim, #AEAEB2); }
+.qd-steps .done .qd-dot { background: #2EA043; border-color: #2EA043; }
+.qd-steps .on { color: #F5F5F7; font-weight: 600; }
+.qd-steps .on .qd-dot { border-color: var(--accent-hi); }
+.qd-steps .on .qd-dot i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-hi); animation: qd-pulse 1.4s ease-in-out infinite; }
+.qd-steps .skip { text-decoration: line-through; opacity: 0.5; }
+@keyframes qd-pulse { 50% { transform: scale(0.55); opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) { .qd-steps .on .qd-dot i { animation: none; } }
+.qd-prog { height: 6px; border-radius: 3px; background: var(--elevated); overflow: hidden; }
+.qd-prog i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--accent-lo), var(--accent-hi)); transition: width var(--dur-slow, 300ms) ease; }
+.qd-meta { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-caption); }
+.qd-stage { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.qd-left { flex: none; color: var(--hc-dim, #8E9198); }
+/* two buttons of one width, their words centred */
+.qd-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.qd-acts .st-btn { justify-content: center; height: 30px; }
+.qd-stop { color: #F08A84; border-color: rgba(229, 83, 75, 0.4); }
+.qd-stop:hover:not(:disabled) { background: rgba(229, 83, 75, 0.12); }
+.qd-list, .qd-next, .qd-done { display: flex; flex-direction: column; }
+.qd-note.qd-empty { padding: 4px 0 2px; }
+.qd-val { font-variant-numeric: tabular-nums; }
+.qd-skip:disabled { cursor: default; }
+.qd-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 6px; margin: 0 -6px; border-top: 1px solid var(--line); border-radius: 0; }
+.qd-row:first-child { border-top: 0; }
+.qd-link { cursor: pointer; }
+.qd-link:hover { background: rgba(255, 255, 255, 0.04); border-radius: 8px; }
+.qd-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+.qd-pos, .qd-ok, .qd-ic { width: 22px; height: 22px; flex: none; display: grid; place-items: center; font-size: var(--fs-label); }
+.qd-pos { border-radius: 50%; background: var(--elevated); color: var(--hc-dim, #AEAEB2); font-variant-numeric: tabular-nums; }
+.qd-ok { border-radius: 50%; background: rgba(48, 209, 88, 0.15); color: #7EE787; }
+.qd-ic { border-radius: 6px; background: var(--elevated); color: var(--hc-dim, #AEAEB2); }
+.qd-ic svg { width: 13px; height: 13px; }
+.qd-rn { flex: 1; min-width: 0; font-size: 13px; }
+.qd-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #F5F5F7; }
+.qd-rn small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #8E9198; font-size: var(--fs-label); }
+.qd-rn small b { font-weight: 500; color: var(--hc-dim, #AEAEB2); }
+.qd-go { flex: none; }
+.qd-open { flex: none; color: var(--accent-text); font-size: var(--fs-caption); font-weight: 500; }
+.q-x { width: 24px; height: 24px; flex: none; border-radius: 6px; color: #8E9198; font-size: 11px; }
+.q-x:hover { background: var(--elevated); color: #F08A84; }
+/* import rows: each file with its own chain, from the first second after the choice */
+.qd-imp .qd-row { align-items: flex-start; }
+.qd-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin-top: 3px; font-size: var(--fs-label); color: #6E7076; white-space: nowrap; }
+.qd-chain span + span::before { content: "›"; margin-right: 4px; color: #6E7076; font-weight: 400; }
+.qd-chain .done { color: #7EE787; }
+.qd-chain .on { color: var(--accent-text); font-weight: 600; }
+.qd-chain .qd-err { white-space: normal; }
+.qd-chk { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); }
+.qd-spin { width: 11px; height: 11px; box-sizing: border-box; border-radius: 50%; border: 2px solid rgb(var(--accent-rgb) / 0.3); border-top-color: var(--accent-hi);
+  animation: qd-spin 0.8s linear infinite; }
+@keyframes qd-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .qd-spin { animation: none; } }
+.qd-mini { height: 3px; margin-top: 6px; border-radius: 2px; background: var(--elevated); overflow: hidden; }
+.qd-mini i { display: block; height: 100%; background: var(--accent-hi); transition: width 0.3s linear; }
+.qd-pct { width: 64px; flex: none; padding-top: 1px; text-align: right; white-space: nowrap; font-size: var(--fs-caption); color: var(--hc-dim, #AEAEB2); font-variant-numeric: tabular-nums; }
+.qd-okt { color: #7EE787; }
+.qd-err { color: #F08A84; }
+/* the pause stays in sight at the bottom of a long drawer */
+.qd-foot { margin-top: auto; position: sticky; bottom: -14px; margin-bottom: -14px; padding: 12px 0 14px; display: flex; align-items: center; gap: 10px;
+  border-top: 1px solid var(--line); background: var(--panel); font-size: 13px; }
+.qd-pause { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.qd-pause small { display: block; color: #8E9198; font-size: var(--fs-label); }
+.qd-cancel-all { flex: none; }
 #sb-queue { display: none !important; }
 
 /* The top-left corner without a notch (asked by the user): the first button of the rail exactly as high as the strip,
@@ -5491,10 +5599,6 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 /* «Колонки» of «Записи» and «Задачи»: wide enough for «Строки» and its two choices (the segment overflowed the
    panel by a few pixels); the same width in both sections */
 .lt-colpop { width: 290px; }
-
-/* The strip's «Очередь» island with the ring alone: the strip tells about the only job, the island stays to open the
-   queue's window */
-.st-island.st-island-ring { padding: 0 6px; gap: 0; }
 
 /* Rows of «Люди» and the strip's meeting: reached by the keyboard, the focus shown */
 .pv-row:focus-visible, .strip-main:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

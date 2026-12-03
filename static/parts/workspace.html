@@ -22,6 +22,13 @@
         <span id="strip-grow" class="strip-grow"></span>
       </div>
       <span id="strip-acts" class="strip-acts"></span>
+      <!-- «Обработка» (static/js/queue.js renderQueueChip): the job running with its ring, step, percent and time left,
+           «+N» for the jobs after it; left of «Импорт» in both interface levels, nothing while nothing runs (Импорт and
+           Запись hang from the right edge, so they never move). A click opens the drawer #q-pop (statusbar.html) -->
+      <span class="q-anchor"><button id="q-btn" type="button" class="qchip hidden" data-click="toggleQueueDrawer" aria-haspopup="dialog" aria-expanded="false" aria-controls="q-pop"
+        data-i18n-title="qdTitle" title="Обработка" data-i18n-aria="qdTitle" aria-label="Обработка"></button></span>
+      <!-- the place of the notifications' bell, between the queue and «Импорт» (no width yet) -->
+      <span id="tb-bell-slot"></span>
       <!-- Import from any section (asked by the user), a split button as «● Запись ▾»: «＋ Импорт» opens the window
            with everything; its ▾ the menu of what to import (files, a folder, a link), each opening the window in its mode -->
       <div class="imp-split">

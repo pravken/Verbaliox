@@ -948,8 +948,8 @@ document.addEventListener('keydown', e => {
 
 function openModal(name, tab) {
   if (name === 'settings') mountSettingsPage();  // the settings are a page of the main area (shell.js)
-  // «Очередь» and «Нагрузка» stand above the windows (z 60): they close when a window opens
-  if (typeof closeJobsPop === 'function') closeJobsPop();
+  // «Обработка» and «Нагрузка» stand above the page: they close when a window opens
+  if (typeof closeQueueDrawer === 'function') closeQueueDrawer();
   if (typeof closeLoadPop === 'function') closeLoadPop();
   const modal = document.getElementById(`modal-${name}`);
   _modalReturnFocus[name] = document.activeElement;
@@ -1215,7 +1215,7 @@ const VX_LAYERS = [
     document.getElementById('hm-day-btn')?.setAttribute('aria-expanded', 'false');
   }, '#hm-day-pop'],
   ['lt-cols', vxTry(() => LT.colsOpen), vxCall('closeLibTableColumnsMenu'), '#lt-cols-pop'],
-  ['jobs-pop', vxTry(() => jobs.open), vxCall('closeJobsPop'), '#jobs-pop'],
+  ['q-pop', vxTry(() => qd.open), vxCall('closeQueueDrawer'), '#q-pop'],
   ['load-pop', vxTry(() => load.open), vxCall('closeLoadPop'), '#load-pop'],
   ['models-pop', vxTry(() => modelsPop.open), vxCall('closeModelsPop'), '#models-pop'],
   ['rp-pop', vxTry(() => !!rp.open), vxCall('rpClosePop'), '.rp-pop:not(.hidden)'],
@@ -1260,6 +1260,7 @@ function vxSyncLayers() {
 // way keeps to the window's edge and scrolls; one too wide moves left. Checked as it opens and while its content grows.
 function vxFitInView(el, owner) {
   if (!el || !el.isConnected || getComputedStyle(el).position !== 'fixed') return;
+  if (el.classList.contains('q-drawer')) return;  // the drawer «Обработка» stands at the window's edge by design (queue.js)
   const H = window.innerHeight, W = window.innerWidth, m = 8;
   // a menu kept in the page (the recording's context menu) opens again in a taller window: the limit set for the
   // low one goes first, or it would scroll with room to spare
