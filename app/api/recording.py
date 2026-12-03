@@ -1139,6 +1139,7 @@ class LibraryAskPayload(BaseModel):
     folder_id: Optional[int] = None  # only recordings in this folder and the folders inside it
     meeting_ids: Optional[List[int]] = None  # only these recordings
     history: List[Dict[str, str]] = []  # the conversation so far: {question, answer}, the last few
+    ask_id: Optional[str] = None  # the stages of the answer go to the page over /api/events with this id
 
 @router.post("/api/library/ask")
 def api_library_ask(payload: LibraryAskPayload) -> Dict[str, Any]:
@@ -1156,7 +1157,7 @@ def api_library_ask(payload: LibraryAskPayload) -> Dict[str, Any]:
         scope = ids if scope is None else [i for i in scope if i in ids]
     try:
         return ask_library(payload.question, answer_lang=payload.lang, model_name=payload.model, meeting_ids=scope,
-                           history=payload.history)
+                           history=payload.history, ask_id=payload.ask_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except RuntimeError as e:

@@ -5541,6 +5541,102 @@ await step('the interface «Основное» and back', async () => {
   await until(() => document.documentElement.dataset.uiLevel === 'full' && !!document.getElementById('rail-tasks').offsetParent, 'not back to «Всё»');
 });
 
+// The assistant's answer shows its stages as the server reports them (the event «ask_stage» of /api/events, app/library_qa
+// AskSteps): «Ищу в записях → Читаю фрагменты (5 из 8) → Пишу ответ»; under the answer «Как получен ответ: 3 этапа · 7 с»
+// opens to the stages and the places of the recordings used. The model is replaced by a held answer
+await step('assistant answer stages', async () => {
+  await page.evaluate(async () => { switchAppView('ask'); await assistantLoad(); });
+  await until(() => ASSIST.ready, 'the conversations did not load');
+  let release;
+  const held = new Promise(res => { release = res; });
+  const asked = [];
+  // two recordings of the library (earlier steps delete some of the demo ones)
+  const recs = await page.evaluate(() => state.meetings.slice(0, 2).map(m => ({ id: m.id, title: m.title })));
+  expect(recs.length === 2, 'fewer than two recordings');
+  const answer = {
+    found: true, mode: 'search', model: 'qwen2.5:7b', answer: 'Список задач готовит **Анна** [1], срок — пятница [2].',
+    sources: [{ n: 1, meeting_id: recs[0].id, title: recs[0].title, date: '2026-11-20', start: 12, speaker: 'Анна', text: 'Разошлю список к пятнице' },
+      { n: 2, meeting_id: recs[1].id, title: recs[1].title, date: '2026-11-21', start: 850, speaker: 'Олег', text: 'Срок — пятница' }],
+    steps: [{ stage: 'search', ms: 900, records: 5 }, { stage: 'read', ms: 300, done: 8, total: 8 }, { stage: 'write', ms: 5800, cited: 2 }], ms: 7000,
+  };
+  await page.route('**/api/library/ask', async route => {
+    asked.push(route.request().postDataJSON());
+    await held;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) });
+  });
+  const steps = () => page.evaluate(() => [...document.querySelectorAll('#ask-thread .as-steps li')].map(li =>
+    `${li.className || '-'}|${li.querySelector('.as-step-t').textContent}|${li.querySelector('small').textContent}`));
+  try {
+    await page.evaluate(() => {
+      assistantNewChat();
+      window.__modelOff = window.assistantModelOff;
+      window.assistantModelOff = () => false;
+      assistantSend('Кто отвечает за список задач?');
+    });
+    await until(() => document.querySelectorAll('#ask-thread .as-steps li').length === 3, 'no stages while the answer is prepared');
+    let got = await steps();
+    expect(got.join() === 'on|Ищу в записях|…,-|Читаю фрагменты|,-|Пишу ответ|', `at the start: ${got.join(' / ')}`);
+    for (let i = 0; i < 30 && !asked.length; i++) await sleep(100);
+    expect(asked.length === 1 && /^ask-\d+$/.test(asked[0].ask_id || ''), `the request: ${JSON.stringify(asked[0])}`);
+    const askId = asked[0].ask_id;
+    // the server's events: the search done, 5 fragments of 8 read; an event of another answer changes nothing
+    await page.evaluate(id => {
+      handleLiveEvent({ type: 'ask_stage', ask_id: 'ask-1', plan: ['write'], steps: [{ stage: 'write' }] });
+      handleLiveEvent({ type: 'ask_stage', ask_id: id, plan: ['search', 'read', 'write'],
+        steps: [{ stage: 'search', ms: 900, records: 5 }, { stage: 'read', done: 5, total: 8 }] });
+    }, askId);
+    got = await steps();
+    expect(got.join() === 'done|Ищу в записях|найдено 5 записей,on|Читаю фрагменты|5 из 8,-|Пишу ответ|', `while reading: ${got.join(' / ')}`);
+    const geo = await page.evaluate(() => {
+      const ol = document.querySelector('#ask-thread .as-steps'), dots = [...ol.querySelectorAll('.as-step-dot')].map(d => d.getBoundingClientRect());
+      return { tops: new Set(dots.map(d => Math.round(d.top))).size, w: Math.round(dots[0].width), green: getComputedStyle(ol.querySelector('.done .as-step-dot')).backgroundColor };
+    });
+    expect(geo.tops === 1 && geo.w === 22 && geo.green === 'rgb(48, 209, 88)', `the chain: ${JSON.stringify(geo)}`);
+    if (shots) await page.screenshot({ path: `${shots}/assistant-stages-reading.png` });
+    await page.evaluate(id => handleLiveEvent({ type: 'ask_stage', ask_id: id, plan: ['search', 'read', 'write'],
+      steps: [{ stage: 'search', ms: 900, records: 5 }, { stage: 'read', ms: 300, done: 8, total: 8 }, { stage: 'write' }] }), askId);
+    got = await steps();
+    expect(got.join() === 'done|Ищу в записях|найдено 5 записей,done|Читаю фрагменты|8 фрагментов,on|Пишу ответ|…', `while writing: ${got.join(' / ')}`);
+    release();
+    await until(() => document.querySelector('#ask-thread .as-how-btn'), 'no «Как получен ответ» under the answer');
+    const how = await page.evaluate(() => ({ text: document.querySelector('#ask-thread .as-how-btn').textContent.trim(),
+      hidden: document.querySelector('#ask-thread .as-how-list').hidden, chain: !!document.querySelector('#ask-thread .as-steps') }));
+    expect(how.text === 'Как получен ответ: 3 этапа · 7 с' && how.hidden && !how.chain, `under the answer: ${JSON.stringify(how)}`);
+    await page.click('#ask-thread .as-how-btn');
+    const open = await page.evaluate(() => ({
+      expanded: document.querySelector('#ask-thread .as-how-btn').getAttribute('aria-expanded'),
+      rows: [...document.querySelectorAll('#ask-thread .as-how-list > li')].map(li => `${li.querySelector('.as-how-t').textContent}|${li.querySelector('.as-how-note').textContent}|${li.querySelector('.as-how-ms').textContent}`),
+      refs: [...document.querySelectorAll('#ask-thread .as-how-ref')].map(b => b.textContent.replace(/\s+/g, ' ').trim()),
+    }));
+    expect(open.expanded === 'true' && open.rows.join() === 'Поиск в записях|найдено 5 записей|0,9 с,Чтение фрагментов|8 фрагментов|0,3 с,Составление ответа|в ответе 2 места|5,8 с'
+      && open.refs.join() === `▶ ${recs[0].title} · 00:12,▶ ${recs[1].title} · 14:10`, `the stages opened: ${JSON.stringify(open)}`);
+    // opened, it stays open when the conversation is drawn again
+    await page.evaluate(() => renderAssistant());
+    expect(await page.evaluate(() => !document.querySelector('#ask-thread .as-how-list').hidden), 'the stages closed on a redraw');
+    if (shots) await page.screenshot({ path: `${shots}/assistant-stages-how.png` });
+    // a general answer has no search: no line under it
+    await page.evaluate(() => {
+      currentChat().items.push({ id: 994, question: 'Что такое RICE?', scope: state.askScope, scopeLabel: '', status: 'done', at: new Date().toISOString(),
+        data: { found: true, mode: 'general', answer: 'Метод оценки.', sources: [], steps: [{ stage: 'write', ms: 2000 }], ms: 2100 } });
+      renderAssistant();
+    });
+    expect(await page.evaluate(() => document.querySelectorAll('#ask-thread .as-how').length === 1), 'a general answer shows how it was made');
+    await page.click('#ask-thread .as-how-ref >> nth=1');
+    await until(id => state.appView === 'library' && state.activeMeeting && state.activeMeeting.id === id, 'a place does not open its recording', 5000, recs[1].id);
+  } finally {
+    release();
+    await page.unroute('**/api/library/ask');
+    await page.evaluate(() => {
+      window.assistantModelOff = window.__modelOff;
+      const chat = currentChat();
+      if (chat) ASSIST.chats = ASSIST.chats.filter(c => c !== chat);
+      ASSIST.chatId = null;
+      assistantSaveSoon();
+      switchAppView('home');
+    });
+  }
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));

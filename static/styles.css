@@ -4438,6 +4438,40 @@ html[data-ui-level="basic"] .ui-full-only, html:not([data-ui-level="basic"]) .ui
 .as-srcrow-t { min-width: 0; overflow-wrap: anywhere; }
 .as-srcrow-d { color: var(--hc-dim, #8E8E93); }
 .as-srcrow-m { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+/* The stages of an answer while it is prepared (assistant.js assistantStepsHtml): the chain of the queue's steps —
+   a line through the dots, done ones ticked green, the one under way pulsing, a note under each */
+.as-steps { list-style: none; margin: 2px 0; padding: 0; display: grid; grid-template-columns: repeat(var(--as-steps, 3), minmax(0, 1fr)); position: relative; }
+.as-steps::before { content: ""; position: absolute; left: calc(50% / var(--as-steps, 3)); right: calc(50% / var(--as-steps, 3)); top: 10px; height: 2px; background: rgba(255, 255, 255, 0.12); }
+.as-steps li { display: flex; flex-direction: column; align-items: center; gap: 5px; position: relative; min-width: 0; text-align: center; line-height: 1.25;
+  font-size: var(--fs-label); color: var(--hc-dim, #8E8E93); }
+.as-steps li small { display: block; min-height: 13px; font-size: 10.5px; font-weight: 400; color: var(--hc-dim, #8E8E93); font-variant-numeric: tabular-nums; }
+.as-step-dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--panel); border: 2px solid rgba(255, 255, 255, 0.16);
+  font-size: 11px; color: #fff; }
+.as-step-t { overflow-wrap: anywhere; }
+.as-steps .done { color: #C7C7CC; }
+.as-steps .done .as-step-dot { background: #30D158; border-color: #30D158; }
+.as-steps .on { color: #F5F5F7; font-weight: 600; }
+.as-steps .on .as-step-dot { border-color: var(--accent-hi); }
+.as-steps .on .as-step-dot i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-hi); animation: as-step-pulse 1.4s ease-in-out infinite; }
+@keyframes as-step-pulse { 50% { transform: scale(0.55); opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) { .as-steps .on .as-step-dot i { animation: none; } }
+/* Under the answer: «Как получен ответ: 3 этапа · 7 с», opening to the stages and the places used */
+.as-how { margin-top: 10px; }
+.as-how-btn { display: inline-flex; align-items: center; gap: 6px; padding: 0; font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); font-variant-numeric: tabular-nums; }
+.as-how-btn:hover { color: #C7C7CC; }
+.as-how-chev { width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-2px); transition: transform var(--dur); }
+.as-how-btn[aria-expanded="true"] .as-how-chev { transform: rotate(225deg) translate(-1px, -1px); }
+.as-how-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.as-how-list[hidden] { display: none; }
+.as-how-list li { display: grid; grid-template-columns: 18px minmax(0, auto) minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; font-size: var(--fs-caption); color: #C7C7CC; }
+.as-how-n { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: rgba(48, 209, 88, 0.15); color: #7FD28C; font-size: 10.5px; }
+.as-how-note { color: var(--hc-dim, #8E8E93); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-how-t { white-space: nowrap; }
+.as-how-ms { color: var(--hc-dim, #8E8E93); font-variant-numeric: tabular-nums; }
+.as-how-places { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.as-how-ref { max-width: 100%; }
+.as-how-ref-t { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;
+  font-family: 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; }
 
 /* «Люди»: the directory on the left, the card of the one chosen on the right, in cards with icons (people.js) */
 .pv-view:not(.hidden) { display: flex; flex-direction: column; min-width: 0; background: var(--bg-deep); color: #F5F5F7; font-size: var(--fs-ui); }

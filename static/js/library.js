@@ -294,6 +294,7 @@ function handleLiveEvent(ev) {
   if (ev.type === 'call') { handleCallEvent(ev); return; }
   if (ev.type === 'economy') { onEconomyEvent(ev); return; }
   if (ev.type === 'work_mode') { wmLoad(); return; }  // the mode in force or a mode changed (static/js/modes.js)
+  if (ev.type === 'ask_stage') { assistantStageEvent(ev); return; }  // the stages of an answer (static/js/assistant.js)
   // Text recognized so far, while the recording is still being transcribed
   if (ev.type === 'segments') {
     if (state.activeMeeting && state.activeMeeting.id === ev.id) selectMeeting(ev.id, false);
