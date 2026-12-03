@@ -43,6 +43,10 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 - **Assistant**: the stages of an answer while it is prepared, the time a question was asked and answered.
 - **Overview**: widgets keep their height; the bars start on one line; the scrollbar no longer covers the values.
 
+### Security
+
+- DOMPurify, which cleans the analysis text before it is shown, is updated to 3.4.18 (a fix of a sanitizer bypass, GHSA-qm7q-q8h9-jg8q).
+
 ## 0.9.9
 
 ### Интерфейс «Основное» и «Всё»
@@ -79,6 +83,10 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 - **Расшифровка**: содержание на полях, возврат к звучащей фразе, видимый переключатель «Следовать».
 - **Ассистент**: этапы подготовки ответа, время вопроса и ответа.
 - **Обзор**: виджеты сохраняют высоту; полосы диаграмм начинаются на одной линии; полоса прокрутки не закрывает значения.
+
+### Безопасность
+
+- DOMPurify, очищающий текст анализа перед показом, обновлён до 3.4.18 (исправлен обход очистки, GHSA-qm7q-q8h9-jg8q).
 
 ## 0.9.8 — English
 
