@@ -248,7 +248,9 @@ function animateHeadIcon(view) {
 // buttons change height at 1180 px, and the bar stayed where the button had been)
 function placeRailIndicator(still) {
   const rail = document.getElementById('app-rail');
-  const ind = rail && rail.querySelector('.rail-ind'), on = _railOn && document.getElementById(_railOn);
+  const ind = rail && rail.querySelector('.rail-ind');
+  let on = _railOn && document.getElementById(_railOn);
+  if (on && !on.offsetParent) on = document.getElementById('rail-more');  // «Основное»: a section of «Ещё»
   if (!ind) return false;
   if (!on) { ind.style.opacity = '0'; return false; }
   ind.classList.toggle('rail-ind-still', !!still);
@@ -256,6 +258,44 @@ function placeRailIndicator(still) {
   return true;
 }
 window.addEventListener('resize', () => placeRailIndicator(true));
+
+// The interface: «Всё» (every tool) or «Основное» (the main ones: no «Обзор», «Задачи», «Люди», «Словарь» in the rail,
+// they are under «Ещё»; no «Студия» beside «Запись»). The setting ui_level; remembered here too so the window
+// does not show the other interface for a moment while the settings load
+function applyUiLevel(level) {
+  const basic = level === 'basic';
+  document.documentElement.dataset.uiLevel = basic ? 'basic' : 'full';
+  try { localStorage.setItem('verbaliox_ui_level', basic ? 'basic' : 'full'); } catch (e) {}
+  const b = document.getElementById('rail-level');
+  if (b) {
+    b.setAttribute('aria-checked', String(basic));
+    b.title = t(basic ? 'rlTipLevelOn' : 'rlTipLevelOff');
+  }
+  placeRailIndicator(true);
+}
+(() => { let v = null; try { v = localStorage.getItem('verbaliox_ui_level'); } catch (e) {} if (v) applyUiLevel(v); })();
+
+async function toggleUiLevel() {
+  const s = (state.system && state.system.settings) || {};
+  const next = s.ui_level === 'basic' ? 'full' : 'basic';
+  applyUiLevel(next);
+  if (state.system) state.system.settings = { ...s, ui_level: next };
+  const res = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ settings: { ui_level: next } }) }).catch(() => null);
+  if (!res || !res.ok) showError(t('errorGeneric'));
+}
+
+// «Ещё» of «Основное»: the sections it does not show in the rail
+function openRailMore() {
+  const btn = document.getElementById('rail-more');
+  const r = btn.getBoundingClientRect();
+  setTimeout(() => openTextMenuAt([
+    { label: t('rlOverview'), key: 'Ctrl+2', run: () => switchAppView('dashboard') },
+    { label: t('rlTasks'), key: 'Ctrl+4', run: () => switchAppView('tasks') },
+    { label: t('rlPeople'), key: 'Ctrl+5', run: () => openContacts() },
+    { label: t('dictionary'), run: () => openDictionary() },
+  ], r.right + 6, r.top, { owner: btn }), 0);
+}
 
 // The highlight of the chosen tab in a group moves to it (chosen with the user): one element under the
 // tabs, placed on the chosen one; none chosen in the group (a recording open, under the app's views), it fades

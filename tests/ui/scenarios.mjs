@@ -1166,13 +1166,13 @@ await step('first run wizard counts the calls step', async () => {
       const m = document.querySelector('#first-run-wizard .frw-step')?.textContent.match(/(\d+)\D+(\d+)/);
       return m ? [+m[1], +m[2], document.querySelectorAll('#first-run-wizard .frw-dot').length] : null;
     });
-    await until(() => /\D5\D*$/.test(document.querySelector('#first-run-wizard .frw-step')?.textContent || ''), 'the first step does not count five steps');
+    await until(() => /\D6\D*$/.test(document.querySelector('#first-run-wizard .frw-step')?.textContent || ''), 'the first step does not count six steps');
     const s1 = await stepOf();
     await page.click('#first-run-wizard button[data-pick="ai:none"]');
     await page.click('#first-run-wizard button[data-a="next"]');
     await page.click('#first-run-wizard button[data-a="next"]');
     const s3 = await stepOf();
-    expect(JSON.stringify([s1, s3]) === '[[1,5,5],[3,5,5]]', `the steps with the calls: ${JSON.stringify([s1, s3])}`);
+    expect(JSON.stringify([s1, s3]) === '[[1,6,6],[3,6,6]]', `the steps with the calls: ${JSON.stringify([s1, s3])}`);
     expect(await page.isVisible('#first-run-wizard input[data-auto="calls"]'), 'the third step is not the one of the calls');
   } finally {
     await wizardDone();
@@ -1217,6 +1217,11 @@ await step('first run wizard', async () => {
   await page.selectOption('#first-run-wizard select[data-hol-subdiv]', 'BY');
   expect(await page.inputValue('#first-run-wizard input[data-cal-src]') === 'https://example.com/basic.ics', 'the calendar address was lost when the country changed');
   await page.click('#first-run-wizard button[data-a="next"]');
+  // The interface: «Всё» chosen already; «Основное» shows at once behind the wizard
+  expect(await page.getAttribute('#first-run-wizard button[data-pick="ui:full"]', 'aria-checked') === 'true', 'the interface «Всё» is not chosen already');
+  await page.click('#first-run-wizard button[data-pick="ui:basic"]');
+  expect(await page.evaluate(() => document.documentElement.dataset.uiLevel) === 'basic', 'the interface did not change behind the wizard');
+  await page.click('#first-run-wizard button[data-a="next"]');
   expect(await page.isChecked('#first-run-wizard input[data-auto="startup"]'), 'the start with Windows did not follow the recording of meetings');
   expect((await page.textContent('#first-run-dialog')).includes(await page.evaluate(() => t('frwShortAll'))), 'the summary does not list the automation');
   // The precise mode on the last step: every speech model joins the models to download
@@ -1238,6 +1243,8 @@ await step('first run wizard', async () => {
   expect(first.start_with_windows === 'true' && first.close_to_tray === 'true', `the start with Windows not saved: ${JSON.stringify(first)}`);
   expect(first.holiday_country === 'DE' && first.holiday_subdiv === 'BY', `the country of the holidays not saved: ${JSON.stringify(first)}`);
   expect(JSON.parse(first.setup_done || '[]').includes('holidays'), `the steps after an update would ask again: ${JSON.stringify(first)}`);
+  expect(first.ui_level === 'basic', `the interface not saved: ${JSON.stringify(first)}`);
+  await page.evaluate(() => applyUiLevel(state.system.settings.ui_level));  // the settings were not stored here
   expect(!('calendar_ics' in first), 'the calendar went with the other settings: a refused address would lose them all');
   const cal = sent.find(x => 'calendar_ics' in x) || {};
   expect(cal.calendar_ics === 'https://example.com/basic.ics' && cal.meet_auto_all === 'true', `the calendar not saved: ${JSON.stringify(sent)}`);
@@ -1391,10 +1398,7 @@ await step('first run wizard, no analysis', async () => {
     await sleep(300);
     expect(!(await page.$('#first-run-wizard button[data-pick="ai:cloud"]')), 'the cloud choice is still offered');
     await page.click('#first-run-wizard button[data-pick="ai:none"]');
-    await page.click('#first-run-wizard button[data-a="next"]');
-    await page.click('#first-run-wizard button[data-a="next"]');
-    await page.click('#first-run-wizard button[data-a="next"]');
-    await page.click('#first-run-wizard button[data-a="next"]');
+    for (let i = 0; i < 5; i++) await page.click('#first-run-wizard button[data-a="next"]');
     await sleep(800);
   } finally {
     page.off('response', watch);
@@ -1404,6 +1408,7 @@ await step('first run wizard, no analysis', async () => {
   const v = await page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
   expect(v.speech_model_ru === 'gigaam-v3', `Russian model not saved: ${v.speech_model_ru}`);
   expect(!('llm_provider' in v), 'a cloud setting is stored');
+  expect(v.ui_level === 'full', `the interface chosen already is not «Всё»: ${v.ui_level}`);
   await page.evaluate(() => closeModal('settings'));
 });
 
@@ -5493,6 +5498,47 @@ await step('the language of the analysis follows the setting', async () => {
     await until(() => state.activeMeeting && state.activeMeeting.analysis_lang_next !== 'de', 'the setting was not put back', 6000).catch(() => {});
     await page.evaluate(() => closeModal('settings'));
   }
+});
+
+// The interface «Основное» (ui_level): the rail keeps «Сегодня», «Записи», «Ассистент» and gives the rest under «Ещё»,
+// «Студия» beside «Запись» goes; the switch, the settings, «Импорт» and «Запись» stay where they were; back to «Всё»
+await step('the interface «Основное» and back', async () => {
+  await page.evaluate(() => switchAppView('home'));
+  const boxes = () => page.evaluate(() => Object.fromEntries(['rail-level', 'sb-settings-btn', 'rail-home', 'rail-libtable', 'tb-rec'].map(id => {
+    const r = document.getElementById(id).getBoundingClientRect(); return [id, [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join()];
+  })));
+  const before = await boxes();
+  const saved = page.waitForResponse(r => r.url().endsWith('/api/settings') && r.request().method() === 'POST');
+  await page.click('#rail-level');
+  await saved;
+  try {
+    await until(() => document.documentElement.dataset.uiLevel === 'basic', 'the interface did not change');
+    const shown = await page.evaluate(() => ['rail-dashboard', 'rail-tasks', 'rail-people', 'rail-dict', 'tb-rec-studio', 'rail-more']
+      .map(id => !!document.getElementById(id).offsetParent));
+    if (shown.join() !== 'false,false,false,false,false,true') throw new Error(`what «Основное» shows: ${shown.join()}`);
+    if (await page.getAttribute('#rail-level', 'aria-checked') !== 'true') throw new Error('the switch does not say it is on');
+    const after = await boxes();
+    for (const id of ['rail-level', 'sb-settings-btn', 'rail-home', 'tb-rec']) {
+      if (before[id] !== after[id]) throw new Error(`${id} moved: ${before[id]} -> ${after[id]}`);
+    }
+    const got = await page.evaluate(() => fetch('/api/system').then(r => r.json()));
+    if ((got.settings || {}).ui_level !== 'basic') throw new Error('the choice was not saved');
+    await page.click('#rail-more');
+    await until(() => document.getElementById('text-menu'), 'no menu of «Ещё»');
+    await page.click('#text-menu button:first-child');
+    await until(() => state.appView === 'dashboard', 'the menu does not open «Обзор»');
+    await until(() => { const i = document.querySelector('#app-rail .rail-ind').getBoundingClientRect();  // after its move
+      const m = document.getElementById('rail-more').getBoundingClientRect(); return i.height > 0 && i.top >= m.top && i.bottom <= m.bottom; },
+    'the rail does not mark «Ещё» for a section of it');
+  } finally {
+    await page.evaluate(() => { closeTextMenu(); switchAppView('home'); });
+    if (await page.getAttribute('#rail-level', 'aria-checked') === 'true') {
+      const back = page.waitForResponse(r => r.url().endsWith('/api/settings') && r.request().method() === 'POST');
+      await page.click('#rail-level');
+      await back;
+    }
+  }
+  await until(() => document.documentElement.dataset.uiLevel === 'full' && !!document.getElementById('rail-tasks').offsetParent, 'not back to «Всё»');
 });
 
 await browser.close();

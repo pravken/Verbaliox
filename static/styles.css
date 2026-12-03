@@ -3776,6 +3776,15 @@ body.db-dragging-now, body.db-dragging-now * { cursor: grabbing !important; }
 .rail { position: relative; flex: none; width: 72px; display: flex; flex-direction: column; align-items: stretch; gap: 2px;
   padding: 8px 0; background: var(--bg-deep); border-right: 1px solid var(--line); user-select: none; }
 .rail-sp { flex: 1; }
+/* The interface «Основное» (ui_level basic, html[data-ui-level]): the tools of «Всё» only are not shown */
+html[data-ui-level="basic"] .ui-full-only, html:not([data-ui-level="basic"]) .ui-basic-only { display: none !important; }
+.rail-level-ic { position: relative; display: inline-grid; }
+.rail-level-ok { position: absolute; right: -6px; bottom: -3px; width: 11px; height: 11px; border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-deep); display: none; }
+.rail-level-ok::after { content: ""; position: absolute; left: 3.5px; top: 1.5px; width: 3px; height: 5.5px; border: solid #fff;
+  border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.rail-level[aria-checked="true"] { color: var(--accent-text); }
+.rail-level[aria-checked="true"] .rail-level-ok { display: block; }
 .rail-btn { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 9px 2px 7px;
   border: 0; background: none; color: #8E9198; font-size: 11px; line-height: 1.2; cursor: pointer;
   transition: color var(--dur-fast), background var(--dur-fast); }
