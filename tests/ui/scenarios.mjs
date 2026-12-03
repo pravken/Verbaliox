@@ -6060,6 +6060,28 @@ await step('processing chip and drawer', async () => {
   }
 });
 
+// «Обзор», a widget's bars by weeks: every bar starts at the same place whatever its label, and the scroll of more rows
+// than fit is the app's thin one in a lane of its own, never over the values (the system's white one covered them)
+await step('overview bars aligned, the scroll beside the values', async () => {
+  await page.evaluate(async () => { switchAppView('dashboard'); setDashPeriod('quarter'); setDashChart('time', 'bar'); });
+  try {
+    await until(() => document.querySelectorAll('.db-w-time .dbc-hb').length > 6, 'no bars by weeks');
+    const got = await page.evaluate(() => {
+      const c = document.querySelector('.db-w-time .db-c');
+      const starts = new Set([...c.querySelectorAll('.dbc-hb-t')].map(x => Math.round(x.getBoundingClientRect().left)));
+      const v = [...c.querySelectorAll('.dbc-hb-v')].map(x => x.getBoundingClientRect().right);
+      const cs = getComputedStyle(c);
+      return { starts: starts.size, right: Math.max(...v), inner: c.getBoundingClientRect().right - parseFloat(cs.paddingRight),
+        gutter: cs.scrollbarGutter, width: cs.scrollbarWidth };
+    });
+    expect(got.starts === 1, `the bars start at ${got.starts} places`);
+    expect(got.gutter.includes('stable') && got.width === 'auto', `the scroll of the widget: ${JSON.stringify(got)}`);
+    expect(got.right <= got.inner + 0.5, `a value reaches under the scroll: ${JSON.stringify(got)}`);
+  } finally {
+    await page.evaluate(() => { setDashChart('time', 'col'); setDashPeriod('week'); switchAppView('home'); });
+  }
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));

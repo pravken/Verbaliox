@@ -4061,7 +4061,11 @@ html[data-ui-level="basic"] .td-side { order: -1; }
 .dbc-axis span { flex: 1; text-align: center; font-size: var(--fs-label); color: var(--hc-dim, #8E8E93); white-space: nowrap; overflow: hidden; min-width: 0; }
 .dbc-axis .today, .dbc-days .today, .dbc-hb.today .dbc-hb-d { color: var(--accent-text); font-weight: 600; }
 .dbc-axis .hol { color: #FF9F8A; }
-.dbc-bars { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
+/* one grid for every row (subgrid): the labels take the width of the longest one, so every bar starts at the same
+   place («19 окт.» and «16 нояб.» began apart: found by the user) */
+.dbc-bars { display: grid; grid-template-columns: minmax(28px, max-content) minmax(0, 1fr) 52px; row-gap: 6px; padding-top: 4px; }
+.dbc-bars.dx { grid-template-columns: minmax(28px, max-content) minmax(0, 1fr) 52px 30px; }
+.dbc-bars > .dbc-hb { grid-column: 1 / -1; grid-template-columns: subgrid; }
 .dbc-hb { display: grid; grid-template-columns: minmax(28px, auto) minmax(0, 1fr) 52px; align-items: center; gap: 8px; font-size: var(--fs-caption); }
 .dbc-hb-d { color: var(--hc-dim, #8E8E93); white-space: nowrap; }
 .dbc-hb-v { text-align: right; color: #C7C7CC; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -4114,7 +4118,6 @@ html[data-ui-level="basic"] .td-side { order: -1; }
 .dbc-hb-t .dbc-prev, .dbc-lg-bar .dbc-prev { top: -3px; bottom: -3px; width: 2px; margin-left: -1px; }
 .dbc-col .dbc-prev { left: 50%; width: min(100%, 36px); height: 2px; margin-bottom: -1px; transform: translateX(-50%); }
 .dbc-dx { color: var(--hc-dim, #8E8E93); font-size: var(--fs-label); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.dbc-bars.dx .dbc-hb { grid-template-columns: minmax(28px, auto) minmax(0, 1fr) 52px 30px; }
 .dbc-lg.dx > div { grid-template-columns: 10px minmax(24px, auto) minmax(24px, 1fr) 44px 28px 32px; gap: 6px; }
 .dbc-axis.dbc-dxs { padding-top: 1px; }
 .dbc-axis.dbc-dxs .dbc-dx, .dbc-days.dbc-dxs .dbc-dx { text-align: center; }
@@ -6253,7 +6256,7 @@ button.hm-mt-mode:hover { background: rgb(var(--accent-rgb) / 0.22); }
 .txn-toc[hidden] { display: none; }
 .txn-head { padding: 0 0 8px 13px; font-size: var(--fs-label); font-weight: 600; color: var(--hc-dim, #98989D); }
 /* the list hangs on a rail; the current item is the lit part of it */
-.txn-list { min-height: 0; overflow-y: auto; border-left: 1px solid var(--line); scrollbar-width: thin; }
+.txn-list { min-height: 0; overflow-y: auto; border-left: 1px solid var(--line); }
 .txn-row { display: grid; grid-template-columns: 42px minmax(0, 1fr); column-gap: 8px; align-items: baseline; width: 100%;
   margin-left: -1px; padding: 6px 8px 6px 12px; border-left: 2px solid transparent; border-radius: 0 7px 7px 0;
   text-align: left; line-height: 1.35; color: var(--hc-dim, #98989D);
@@ -6329,7 +6332,9 @@ button.hm-mt-mode:hover { background: rgb(var(--accent-rgb) / 0.22); }
    that of its tallest look with the usual data, whatever look, period or data (asked by the user: the cards
    jumped, and those below with them). The chart grows into the room, the key and the notes under it sit at the
    bottom, a message alone in the middle; more rows than fit (a quarter by weeks as bars) scroll inside */
-.db-w.db-views > .db-c { display: flex; flex-direction: column; height: var(--db-c-h, 180px); overflow-y: auto; scrollbar-width: thin; }
+/* the app's own thin scrollbar (scrollbar-width turned the styled one into the system's white one with arrows) in a
+   lane of its own, so it never covers the values at the right edge (found by the user) */
+.db-w.db-views > .db-c { display: flex; flex-direction: column; height: var(--db-c-h, 180px); overflow-y: auto; scrollbar-gutter: stable; margin-right: -10px; padding-right: 4px; }
 .db-w-time.db-views { --db-c-h: 180px; }
 .db-w-load.db-views { --db-c-h: 232px; }
 .db-w-worked.db-views { --db-c-h: 276px; }
