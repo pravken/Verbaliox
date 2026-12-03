@@ -5549,6 +5549,21 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .qd-cancel-all { flex: none; }
 #sb-queue { display: none !important; }
 
+/* «Модели» (static/js/models_drawer.js): the drawer of «Обработка» with the steps of a download, its «Отменить» across
+   the card (the downloads have no pause), the queue and the models on the disk with their size and «Удалить» */
+.md-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.md-n:hover { text-decoration: none; }
+.md-n .qd-dim { margin-left: 4px; font-size: var(--fs-caption); }
+.qd-acts.md-acts { grid-template-columns: minmax(0, 1fr); }
+.md-size { width: 60px; flex: none; text-align: right; font-size: var(--fs-caption); color: var(--hc-dim, #8E9198); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.md-del { flex: none; width: 76px; height: 26px; border-radius: 6px; font-size: var(--fs-caption); font-weight: 500; color: var(--accent-text); text-align: right; padding: 0 6px; }
+.md-del:hover { background: rgba(229, 83, 75, 0.12); color: #F08A84; }
+.md-del:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.md-row .q-x { width: 76px; text-align: right; padding-right: 6px; }
+.md-foot { justify-content: flex-start; }
+.sx-head-act { display: flex; align-items: center; gap: 12px; }
+.sx-head-act > .ui-btn { margin-left: auto; flex: none; }
+
 /* The top-left corner without a notch (asked by the user): the first button of the rail exactly as high as the strip,
    from the top, without a line of its own (the strip keeps its colours of the states) */
 .rail { padding-top: 0; }

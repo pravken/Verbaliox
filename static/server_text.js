@@ -117,6 +117,7 @@ const SERVER_TEXT_EN = {
   "Дубляж прерван перезапуском": "The dub was interrupted by a restart",
   "Загрузка модели Whisper...": "Loading the Whisper model...",
   "Загрузка отменена": "Download cancelled",
+  "Модель скачивается для обработки записи: остановите эту задачу в «Обработке»": "The model is being downloaded to process a recording: stop that job in «Processing»",
   "Задача не найдена": "Task not found",
   "Задача прервана перезапуском":"The job was interrupted by a restart",
   "Запись ещё не расшифрована": "The recording is not transcribed yet",

@@ -6060,6 +6060,94 @@ await step('processing chip and drawer', async () => {
   }
 });
 
+// «Модели»: the downloads of the status bar open the drawer at the right edge under the strip: the model downloading
+// with its steps, size and «Отменить» across the card (no pause: the downloads have none), «Дальше» for a model asked
+// for meanwhile, «Установлены» with «Удалить»; «Обработка» has a row of the download that opens it; «Отменить» stops
+// the download and the model of «Дальше» starts
+await step('models drawer', async () => {
+  let active = true, cancels = 0;
+  const started = [];
+  await page.route('**/api/models/status', async route => {
+    const resp = await route.fetch();
+    const j = await resp.json();
+    for (const m of j.whisper_catalog || []) {
+      if (m.id === 'parakeet-v3') { m.installed = true; m.disk_mb = 640; }
+      if (m.id === 'large-v3') m.installed = false;
+    }
+    j.setup_state = active
+      ? { active: true, model_id: 'large-v3-turbo', progress: 62, downloaded_mb: 890, total_mb: 1450, status: 'Whisper Turbo: 890 МБ из 1450 МБ (62%)', logs: [] }
+      : { active: false, model_id: 'large-v3-turbo', progress: 0, cancelled: true, status: 'Загрузка отменена', error: '', logs: [] };
+    return route.fulfill({ response: resp, json: j });
+  });
+  await page.route('**/api/models/setup/cancel', route => { cancels++; active = false; return route.fulfill({ json: { ok: true } }); });
+  await page.route('**/api/models/setup', route => { started.push(route.request().postDataJSON()); return route.fulfill({ json: { active: true } }); });
+  try {
+    await page.evaluate(() => fetch('/api/models/status').then(r => r.json()).then(updateWhisperModelsUI).then(renderStatusbar));
+    await until(() => !document.getElementById('sb-dl').classList.contains('hidden'), 'the status bar shows no download');
+    await page.click('#sb-dl');
+    await until(() => md.open && !!document.querySelector('#md-pop .qd-now'), 'the downloads do not open «Модели»');
+    // at the right edge under the strip, as «Обработка» (after its slide in)
+    await until(w => { const p = document.getElementById('md-pop').getBoundingClientRect(), s = document.getElementById('app-strip').getBoundingClientRect();
+      return Math.abs(p.top - s.bottom) < 2 && Math.abs(p.right - w) < 2; }, 'the drawer is not under the strip at the right edge', 3000, page.viewportSize().width);
+    const now = await page.evaluate(() => {
+      const card = document.querySelector('#md-pop .qd-now');
+      const acts = card.querySelector('.qd-acts').getBoundingClientRect(), btn = card.querySelector('.qd-stop').getBoundingClientRect();
+      return { title: card.querySelector('.qd-title').textContent, steps: [...card.querySelectorAll('.qd-steps li')].map(li => `${li.className}:${li.textContent.replace('✓', '').trim()}`),
+        meta: card.querySelector('.qd-meta').textContent, btns: [...card.querySelectorAll('.qd-acts button')].map(b => b.textContent.trim()), full: Math.abs(acts.width - btn.width) < 1 };
+    });
+    expect(/Whisper Turbo/.test(now.title) && /распознавание речи/.test(now.title), `the model of «Сейчас»: ${now.title}`);
+    expect(now.steps.join(' ') === 'done:Место on:Загрузка :Проверка :Готово', `the steps: ${now.steps}`);
+    expect(/890 МБ из 1,4 ГБ · 62%/.test(now.meta), `the size and percent: ${now.meta}`);
+    expect(now.btns.join() === 'Отменить' && now.full, `«Отменить» alone across the card: ${JSON.stringify(now)}`);
+    const inst = await page.$$eval('#md-inst .qd-row', els => els.map(e => e.textContent));
+    expect(inst.some(x => /Parakeet TDT v3.*640 МБ.*Удалить/.test(x)), `the installed models: ${JSON.stringify(inst)}`);
+    // another Whisper model asked for meanwhile: «Дальше», not a silent refusal of the server
+    await page.evaluate(() => startWhisperModelDownload('large-v3', true));
+    await until(() => document.querySelectorAll('#md-next .qd-row').length === 1, 'the model asked for meanwhile is not in «Дальше»');
+    expect(/Whisper Pro.*начнётся после текущей загрузки/.test(await page.textContent('#md-next')), 'the row of «Дальше»');
+    expect(!started.length, 'the queued model was sent to the server at once');
+    // the same rows keep their marks in one column: the size and «Удалить» / ✕ at the same x
+    const cols = await page.evaluate(() => [...document.querySelectorAll('#md-pop .md-row')].map(r => {
+      const s = r.querySelector('.md-size').getBoundingClientRect(), b = r.querySelector('button').getBoundingClientRect();
+      return [Math.round(s.right), Math.round(b.right)];
+    }));
+    expect(cols.every(c => c[0] === cols[0][0] && c[1] === cols[0][1]), `the sizes and buttons are not in one column: ${JSON.stringify(cols)}`);
+    if (shots) await page.locator('#md-pop').screenshot({ path: `${shots}/models-drawer.png` });
+    await page.keyboard.press('Escape');
+    expect(!(await page.isVisible('#md-pop')), 'Escape did not close «Модели»');
+    // «Обработка» shows the download as a row that opens «Модели»
+    await page.evaluate(() => openQueueDrawer());
+    await until(() => !!document.querySelector('#qd-models .qd-row'), '«Обработка» has no row of the download');
+    expect(/Whisper Turbo.*62%/.test(await page.textContent('#qd-models')), 'the row of the download in «Обработка»');
+    await page.click('#qd-models .qd-row');
+    await until(() => md.open && !qd.open, 'the row did not open «Модели» in place of «Обработка»');
+    // «Отменить»: the download stops, the model of «Дальше» starts, as the main model stays
+    await page.click('#md-pop .qd-stop');
+    await until(() => !document.querySelector('#md-next'), 'the queued model did not leave «Дальше»', 6000);
+    await sleep(300);
+    expect(cancels === 1, `cancel asked ${cancels} times`);
+    expect(started.length === 1 && started[0].whisper_model === 'large-v3' && started[0].select === false, `the queued model did not start: ${JSON.stringify(started)}`);
+    // the server (here) has nothing running: the drawer says so
+    await until(() => !document.querySelector('#md-pop .qd-now') && !!document.querySelector('#md-pop .qd-empty'), 'the drawer still shows a download', 6000);
+    await page.evaluate(() => closeModelsDrawer());
+    // from the settings of the models too
+    await page.evaluate(() => openModal('settings', 'models'));
+    await sleep(400);
+    await page.click('#md-open-set');
+    await until(() => md.open, 'the settings do not open «Модели»');
+    await page.evaluate(() => { closeModelsDrawer(); closeModal('settings'); });
+  } finally {
+    await page.unroute('**/api/models/status');
+    await page.unroute('**/api/models/setup/cancel');
+    await page.unroute('**/api/models/setup');
+    await page.evaluate(() => {
+      clearInterval(window._whisperPollTimer); window._whisperPollTimer = null;
+      md.queue = []; closeModelsDrawer(); closeQueueDrawer();
+      return fetch('/api/models/status').then(r => r.json()).then(updateWhisperModelsUI).then(renderStatusbar);
+    }).catch(() => {});
+  }
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));

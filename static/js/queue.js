@@ -274,6 +274,18 @@ function qdDoneRow(m) {
     + `<span class="qd-open">${escapeHtml(t('qdOpen'))}</span></div>`;
 }
 
+// A model downloading (the drawer «Модели», models_drawer.js): one row with its percent, a click opens that drawer
+const QD_ICON_DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>';
+function qdModelsRow(list) {
+  const d = list[0];
+  const pct = Math.max(0, Math.min(100, Math.round(Number(d.pct) || 0)));
+  const more = list.length > 1 ? ` <span class="qd-dim">${escapeHtml(t('islandMore').replace('{n}', () => list.length - 1))}</span>` : '';
+  return `<div class="qd-sec">${escapeHtml(t('qdModels'))}</div>`
+    + `<div class="qd-list" id="qd-models"><div class="qd-row qd-link" data-click="openModelsDrawer" role="button" tabindex="0" title="${escapeHtml(t('qdModelsTip'))}">`
+    + `<span class="qd-ic">${QD_ICON_DOWN}</span><span class="qd-rn"><span class="qd-name">${escapeHtml(d.name)}${more}</span>`
+    + `<div class="qd-mini"><i style="width:${Math.max(2, pct)}%"></i></div></span><span class="qd-pct">${pct}%</span></div></div>`;
+}
+
 function renderQueueDrawer() {
   const pop = document.getElementById('q-pop');
   if (!pop || !qd.open) return;
@@ -291,11 +303,13 @@ function renderQueueDrawer() {
     html += `<div class="qd-sec" id="qd-imp-sec">${escapeHtml(t('qdImport'))} <span class="qd-dim">${escapeHtml(plural(qd.imports.length, t('impItemsForms')))}</span></div>`
       + `<div class="qd-list qd-imp">${qd.imports.map(qdImportRow).join('')}</div>`;
   }
+  const models = typeof modelDownloadsNow === 'function' ? modelDownloadsNow() : [];
+  if (models.length) html += qdModelsRow(models);
   if (next.length) {
     html += `<div class="qd-sec">${escapeHtml(t('qdNext'))} <span class="qd-dim">${next.length}</span></div>`
       + `<div class="qd-list qd-next">${next.map(qdNextRow).join('')}</div>`;
   }
-  if (!run && !next.length && !qd.imports.length) html += `<div class="qd-note qd-empty">${escapeHtml(t('jobsSubEmpty'))}</div>`;
+  if (!run && !next.length && !qd.imports.length && !models.length) html += `<div class="qd-note qd-empty">${escapeHtml(t('jobsSubEmpty'))}</div>`;
   if (done.length) {
     html += `<div class="qd-sec">${escapeHtml(t('qdDone'))} <span class="qd-dim">${done.length}</span></div>`
       + `<div class="qd-list qd-done">${done.map(qdDoneRow).join('')}</div>`;
@@ -318,9 +332,15 @@ function renderQueueDrawer() {
   }
 }
 
-// Under the strip, down to the status bar, at the right edge of the window
-function placeQueueDrawer() {
-  const pop = document.getElementById('q-pop');
+// Under the strip, down to the status bar, at the right edge of the window: «Обработка», «Модели» (models_drawer.js)
+// and «Уведомления» (notices.js), one of them at a time
+function placeQueueDrawer() { placeDrawer(document.getElementById('q-pop')); }
+function closeOtherDrawers(keep) {
+  if (keep !== 'q-pop') closeQueueDrawer();
+  if (keep !== 'md-pop' && typeof closeModelsDrawer === 'function') closeModelsDrawer();
+  if (keep !== 'nt-pop' && typeof closeNoticeDrawer === 'function') closeNoticeDrawer();
+}
+function placeDrawer(pop) {
   if (!pop) return;
   const strip = document.getElementById('app-strip');
   const bar = document.getElementById('app-statusbar');
@@ -336,6 +356,7 @@ function openQueueDrawer(toImport) {
   if (toImport) qd.scrollImport = true;
   if (qd.open) { renderQueueDrawer(); return; }
   if (typeof closeLoadPop === 'function') closeLoadPop();
+  closeOtherDrawers('q-pop');
   qd.open = true;
   qd.html = '';
   pop.classList.remove('hidden');

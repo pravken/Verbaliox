@@ -752,8 +752,10 @@ function renderStatusbar() {
   q.classList.add('sb-queue-busy');
 }
 
+// The downloads of the status bar open the drawer «Модели» (models_drawer.js)
 function openStatusbarDownloads(e) {
-  if (typeof toggleModelsPop === 'function') toggleModelsPop(e);
+  if (e) e.stopPropagation();
+  if (typeof toggleModelsDrawer === 'function') toggleModelsDrawer();
 }
 
 // The queue of the status bar opens the same drawer as the strip's «Обработка» (queue.js)
