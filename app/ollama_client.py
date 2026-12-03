@@ -172,6 +172,21 @@ _pull_state: Dict[str, Any] = {
     "logs": [],
 }
 _pull_lock = threading.Lock()
+# «Отменить» of the drawer «Модели» (POST /api/ollama/pull/cancel): the pull stops at its next line of progress
+_pull_cancel = threading.Event()
+PULL_CANCELLED_TEXT = "Загрузка отменена"
+
+
+class PullCancelled(Exception):
+    """The user cancelled the download: not an error."""
+
+
+def cancel_pull() -> Dict[str, Any]:
+    with _pull_lock:
+        if not _pull_state["active"]:
+            return {"ok": False, "pull_state": dict(_pull_state)}
+        _pull_cancel.set()
+    return {"ok": True, "pull_state": dict(_pull_state)}
 
 
 def _append_log(msg: str) -> None:
@@ -864,9 +879,11 @@ def start_model_pull(
     with _pull_lock:
         if _pull_state["active"]:
             return dict(_pull_state)
+        _pull_cancel.clear()
         _pull_state.update(
             {
                 "active": True,
+                "cancelled": False,
                 "model": model_name,
                 "status": f"Подготовка к загрузке {pretty_name}",
                 "progress": 1,
@@ -903,6 +920,8 @@ def start_model_pull(
                     "Обновите Ollama (https://ollama.com/download) и нажмите «Скачать» ещё раз."
                 )
             _pull_state["progress"] = 8
+            if _pull_cancel.is_set():
+                raise PullCancelled(PULL_CANCELLED_TEXT)
 
             last_logged_status = ""
             last_logged_pct = -5
@@ -915,6 +934,8 @@ def start_model_pull(
                 ) as resp:
                     resp.raise_for_status()
                     for line in resp.iter_lines():
+                        if _pull_cancel.is_set():
+                            raise PullCancelled(PULL_CANCELLED_TEXT)
                         if not line:
                             continue
                         data = json.loads(line)
@@ -969,6 +990,9 @@ def start_model_pull(
                     "progress": 100,
                 }
             )
+        except PullCancelled:
+            _append_log(PULL_CANCELLED_TEXT)
+            _pull_state.update({"active": False, "status": PULL_CANCELLED_TEXT, "error": "", "cancelled": True, "progress": 0})
         except Exception as e:
             _append_log(f"ОШИБКА: {e}")
             _pull_state.update(

@@ -1504,6 +1504,9 @@ function startWhisperPollingLoop(modelId) {
 
 // keepMain: downloaded as the Russian model (or for later), the main model stays as it is
 async function startWhisperModelDownload(modelId, keepMain = false) {
+  // another Whisper model downloading: this one waits in «Дальше» of the drawer «Модели» (models_drawer.js); the
+  // server would have answered with the download running and never started this one
+  if (typeof mdEnqueue === 'function' && mdEnqueue('whisper', modelId, { keepMain })) return;
   if (!keepMain) {
     document.getElementById('set-whisper-model').value = modelId;
     document.getElementById('upload-model').value = modelId;
@@ -2897,6 +2900,7 @@ function startOllamaPollingLoop(model) {
 
 async function pullOllamaModel(modelArg, makeActive = true) {
   const model = (modelArg || document.getElementById('set-ollama-model').value || 'gemma4:e2b').trim();
+  if (typeof mdEnqueue === 'function' && mdEnqueue('ollama', model, { makeActive })) return true;  // after the one running
   let allowInstall = false;
   if (state.system && state.system.ollama && !state.system.ollama.installed) {
     allowInstall = await askConfirm(t('uiOllamaIsNotInstalled'), false, t('cfInstall'));

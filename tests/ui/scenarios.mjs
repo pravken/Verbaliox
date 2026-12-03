@@ -6082,6 +6082,223 @@ await step('overview bars aligned, the scroll beside the values', async () => {
   }
 });
 
+// «Модели»: the downloads of the status bar open the drawer at the right edge under the strip: the model downloading
+// with its steps, size and «Отменить» across the card (no pause: the downloads have none), «Дальше» for a model asked
+// for meanwhile, «Установлены» with «Удалить»; «Обработка» has a row of the download that opens it; «Отменить» stops
+// the download and the model of «Дальше» starts
+await step('models drawer', async () => {
+  let active = true, cancels = 0;
+  const started = [];
+  await page.route('**/api/models/status', async route => {
+    const resp = await route.fetch();
+    const j = await resp.json();
+    for (const m of j.whisper_catalog || []) {
+      if (m.id === 'parakeet-v3') { m.installed = true; m.disk_mb = 640; }
+      if (m.id === 'large-v3') m.installed = false;
+    }
+    j.setup_state = active
+      ? { active: true, model_id: 'large-v3-turbo', progress: 62, downloaded_mb: 890, total_mb: 1450, status: 'Whisper Turbo: 890 МБ из 1450 МБ (62%)', logs: [] }
+      : { active: false, model_id: 'large-v3-turbo', progress: 0, cancelled: true, status: 'Загрузка отменена', error: '', logs: [] };
+    return route.fulfill({ response: resp, json: j });
+  });
+  await page.route('**/api/models/setup/cancel', route => { cancels++; active = false; return route.fulfill({ json: { ok: true } }); });
+  await page.route('**/api/models/setup', route => { started.push(route.request().postDataJSON()); return route.fulfill({ json: { active: true } }); });
+  try {
+    await page.evaluate(() => fetch('/api/models/status').then(r => r.json()).then(updateWhisperModelsUI).then(renderStatusbar));
+    await until(() => !document.getElementById('sb-dl').classList.contains('hidden'), 'the status bar shows no download');
+    await page.click('#sb-dl');
+    await until(() => md.open && !!document.querySelector('#md-pop .qd-now'), 'the downloads do not open «Модели»');
+    // at the right edge under the strip, as «Обработка» (after its slide in)
+    await until(w => { const p = document.getElementById('md-pop').getBoundingClientRect(), s = document.getElementById('app-strip').getBoundingClientRect();
+      return Math.abs(p.top - s.bottom) < 2 && Math.abs(p.right - w) < 2; }, 'the drawer is not under the strip at the right edge', 3000, page.viewportSize().width);
+    const now = await page.evaluate(() => {
+      const card = document.querySelector('#md-pop .qd-now');
+      const acts = card.querySelector('.qd-acts').getBoundingClientRect(), btn = card.querySelector('.qd-stop').getBoundingClientRect();
+      return { title: card.querySelector('.qd-title').textContent, steps: [...card.querySelectorAll('.qd-steps li')].map(li => `${li.className}:${li.textContent.replace('✓', '').trim()}`),
+        meta: card.querySelector('.qd-meta').textContent, btns: [...card.querySelectorAll('.qd-acts button')].map(b => b.textContent.trim()), full: Math.abs(acts.width - btn.width) < 1 };
+    });
+    expect(/Whisper Turbo/.test(now.title) && /распознавание речи/.test(now.title), `the model of «Сейчас»: ${now.title}`);
+    expect(now.steps.join(' ') === 'done:Место on:Загрузка :Проверка :Готово', `the steps: ${now.steps}`);
+    expect(/890 МБ из 1,4 ГБ · 62%/.test(now.meta), `the size and percent: ${now.meta}`);
+    expect(now.btns.join() === 'Отменить' && now.full, `«Отменить» alone across the card: ${JSON.stringify(now)}`);
+    const inst = await page.$$eval('#md-inst .qd-row', els => els.map(e => e.textContent));
+    expect(inst.some(x => /Parakeet TDT v3.*640 МБ.*Удалить/.test(x)), `the installed models: ${JSON.stringify(inst)}`);
+    // another Whisper model asked for meanwhile: «Дальше», not a silent refusal of the server
+    await page.evaluate(() => startWhisperModelDownload('large-v3', true));
+    await until(() => document.querySelectorAll('#md-next .qd-row').length === 1, 'the model asked for meanwhile is not in «Дальше»');
+    expect(/Whisper Pro.*начнётся после текущей загрузки/.test(await page.textContent('#md-next')), 'the row of «Дальше»');
+    expect(!started.length, 'the queued model was sent to the server at once');
+    // the same rows keep their marks in one column: the size and «Удалить» / ✕ at the same x
+    const cols = await page.evaluate(() => [...document.querySelectorAll('#md-pop .md-row')].map(r => {
+      const s = r.querySelector('.md-size').getBoundingClientRect(), b = r.querySelector('button').getBoundingClientRect();
+      return [Math.round(s.right), Math.round(b.right)];
+    }));
+    expect(cols.every(c => c[0] === cols[0][0] && c[1] === cols[0][1]), `the sizes and buttons are not in one column: ${JSON.stringify(cols)}`);
+    if (shots) await page.locator('#md-pop').screenshot({ path: `${shots}/models-drawer.png` });
+    await page.keyboard.press('Escape');
+    expect(!(await page.isVisible('#md-pop')), 'Escape did not close «Модели»');
+    // «Обработка» shows the download as a row that opens «Модели»
+    await page.evaluate(() => openQueueDrawer());
+    await until(() => !!document.querySelector('#qd-models .qd-row'), '«Обработка» has no row of the download');
+    expect(/Whisper Turbo.*62%/.test(await page.textContent('#qd-models')), 'the row of the download in «Обработка»');
+    await page.click('#qd-models .qd-row');
+    await until(() => md.open && !qd.open, 'the row did not open «Модели» in place of «Обработка»');
+    // «Отменить»: the download stops, the model of «Дальше» starts, as the main model stays
+    await page.click('#md-pop .qd-stop');
+    await until(() => !document.querySelector('#md-next'), 'the queued model did not leave «Дальше»', 6000);
+    await sleep(300);
+    expect(cancels === 1, `cancel asked ${cancels} times`);
+    expect(started.length === 1 && started[0].whisper_model === 'large-v3' && started[0].select === false, `the queued model did not start: ${JSON.stringify(started)}`);
+    // the server (here) has nothing running: the drawer says so
+    await until(() => !document.querySelector('#md-pop .qd-now') && !!document.querySelector('#md-pop .qd-empty'), 'the drawer still shows a download', 6000);
+    await page.evaluate(() => closeModelsDrawer());
+    // from the settings of the models too
+    await page.evaluate(() => openModal('settings', 'models'));
+    await sleep(400);
+    await page.click('#md-open-set');
+    await until(() => md.open, 'the settings do not open «Модели»');
+    await page.evaluate(() => { closeModelsDrawer(); closeModal('settings'); });
+  } finally {
+    await page.unroute('**/api/models/status');
+    await page.unroute('**/api/models/setup/cancel');
+    await page.unroute('**/api/models/setup');
+    await page.evaluate(() => {
+      clearInterval(window._whisperPollTimer); window._whisperPollTimer = null;
+      md.queue = []; closeModelsDrawer(); closeQueueDrawer();
+      return fetch('/api/models/status').then(r => r.json()).then(updateWhisperModelsUI).then(renderStatusbar);
+    }).catch(() => {});
+  }
+});
+
+// «Уведомления»: the bell stands between «Обработка» and «Импорт» in both levels and moves neither «Импорт» nor
+// «Запись»; a recording that fails or is transcribed is told with its count on the bell, «Повторить» retries the
+// failed one, «Отметить всё прочитанным» empties the count; the list and what was read are kept in this browser
+await step('notifications', async () => {
+  const was = await page.evaluate(() => document.documentElement.dataset.uiLevel || 'full');
+  let retried = 0;
+  await page.route('**/api/meetings/*/retry', route => { retried++; return route.fulfill({ json: { ok: true } }); });
+  try {
+    await page.evaluate(() => { try { localStorage.removeItem('verbaliox_notices'); } catch (e) {} ntLoad(); renderNoticeBell(); });
+    for (const lvl of ['basic', 'full']) {
+      await page.evaluate(l => applyUiLevel(l), lvl);
+      await sleep(200);
+      const m = await page.evaluate(() => {
+        const box = id => document.getElementById(id).getBoundingClientRect();
+        const withBell = [box('strip-import').left, box('tb-rec').left];
+        const bell = box('tb-bell'), imp = box('strip-import');
+        document.getElementById('tb-bell').style.display = 'none';
+        const without = [box('strip-import').left, box('tb-rec').left];
+        document.getElementById('tb-bell').style.display = '';
+        return { withBell, without, bell: [bell.width, bell.height, bell.right], imp: [imp.left, imp.height], badge: document.getElementById('tb-bell-n').classList.contains('hidden') };
+      });
+      expect(m.withBell.every((x, i) => Math.abs(x - m.without[i]) < 0.5), `${lvl}: the bell moves «Импорт» or «Запись»: ${JSON.stringify(m)}`);
+      expect(m.bell[0] === m.bell[1] && m.bell[2] < m.imp[0] && m.imp[0] - m.bell[2] < 16, `${lvl}: the bell is not just left of «Импорт»: ${JSON.stringify(m)}`);
+      expect(m.badge, `${lvl}: a count with nothing new`);
+    }
+    // a recording that fails and one transcribed, as the events of the server tell them
+    const ids = await page.evaluate(() => {
+      const [a, b] = state.meetings.filter(m => m.status === 'completed').slice(0, 2);
+      a.status = 'transcribing'; b.status = 'transcribing';
+      handleLiveEvent({ type: 'progress', id: a.id, status: 'failed', error_message: 'Не хватило памяти' });
+      handleLiveEvent({ type: 'progress', id: b.id, status: 'completed' });
+      handleLiveEvent({ type: 'progress', id: b.id, status: 'completed' });  // told once
+      return [a.id, b.id];
+    });
+    expect(await page.textContent('#tb-bell-n') === '2', `the count: ${await page.textContent('#tb-bell-n')}`);
+    expect(/новых: 2/.test(await page.getAttribute('#tb-bell', 'title')), 'the title of the bell');
+    await page.click('#tb-bell');
+    await until(() => nt.open && document.querySelectorAll('#nt-new .nt').length === 2, 'the drawer does not list the two');
+    const rows = await page.$$eval('#nt-new .nt', els => els.map(e => e.textContent));
+    expect(/Расшифровка готова: «.+».*Открыть/.test(rows[0]) && /Не удалось обработать «.+».*Повторить/.test(rows[1]), `the rows: ${JSON.stringify(rows)}`);
+    if (shots) await page.locator('#nt-pop').screenshot({ path: `${shots}/notifications.png` });
+    await page.click('#nt-new .nt:nth-child(2) .nt-act');
+    await until(() => !nt.open, '«Повторить» did not close the drawer');
+    await sleep(300);
+    expect(retried === 1, `retry asked ${retried} times`);
+    expect(await page.textContent('#tb-bell-n') === '1', 'the retried one is still new');
+    await page.click('#tb-bell');
+    await until(() => nt.open, 'the bell does not open the drawer again');
+    await page.click('#nt-pop .nt-read-all');
+    await until(() => document.getElementById('tb-bell-n').classList.contains('hidden'), '«Отметить всё прочитанным» left a count');
+    expect(await page.locator('#nt-old .nt').count() === 2 && await page.locator('#nt-new').count() === 0, 'the read ones are not under «Ранее»');
+    expect(/новых нет/.test(await page.getAttribute('#tb-bell', 'title')), 'the title of the bell when all is read');
+    await page.keyboard.press('Escape');
+    expect(!(await page.isVisible('#nt-pop')), 'Escape did not close the drawer');
+    // kept in this browser
+    const kept = await page.evaluate(() => { ntLoad(); return [nt.items.length, nt.items.every(x => x.read)]; });
+    expect(kept[0] === 2 && kept[1], `the list was not kept: ${kept}`);
+    await page.evaluate(ids => ids.forEach(id => { const m = state.meetings.find(x => x.id === id); if (m) m.status = 'completed'; }), ids);
+  } finally {
+    await page.unroute('**/api/meetings/*/retry');
+    await page.evaluate(l => { closeNoticeDrawer(); applyUiLevel(l); return loadMeetingsList(); }, was).catch(() => {});
+  }
+});
+
+// The card of a new version: first in «Уведомления» and at the top of Settings → Обновления, «Скачано → Подпись
+// проверена → Установится при выходе», «Перезапустить сейчас» installs, «Что нового» shows the notes; while it
+// downloads, its percent and no restart
+await step('update card', async () => {
+  const info = { current: '0.9.8', available: true, auto: true, enabled: true, signature_checked: true, git_checkout: false, can_install: true, checked_at: 1,
+    latest: { version: '9.9.9', zip_size: 50331648, notes: '## 9.9.9 — English\n\n- New.\n\n## 9.9.9\n\n- Новое.', url: '' },
+    download: { active: false, done: true, progress: 100, version: '9.9.9' } };
+  let installs = 0;
+  await page.route(/\/api\/update(\?.*)?$/, route => route.fulfill({ json: info }));  // the hourly check of the page too
+  await page.route('**/api/update/install', route => { installs++; return route.fulfill({ json: { ok: true } }); });
+  const ask = await page.evaluate(() => { window._ntAsk = window.askConfirm; window.askConfirm = async () => true; return true; });
+  try {
+    await page.evaluate(async () => { updateState.info = await (await fetch('/api/update')).json(); renderUpdateStatus(); });
+    expect(await page.textContent('#tb-bell-n') === '1', 'the new version is not counted on the bell');
+    await page.click('#tb-bell');
+    await until(() => nt.open && !!document.querySelector('#nt-pop .vcard'), 'no card in the drawer');
+    const card = await page.evaluate(() => {
+      const c = document.querySelector('#nt-pop .vcard');
+      return { first: c.previousElementSibling.classList.contains('qd-sec') && !c.previousElementSibling.previousElementSibling.classList.contains('qd-sec'),
+        title: c.querySelector('.vcard-h').textContent, steps: [...c.querySelectorAll('.qd-steps li')].map(li => `${li.className}:${li.textContent.replace('✓', '').trim()}`),
+        btns: [...c.querySelectorAll('.qd-acts button')].map(b => b.textContent.trim()) };
+    });
+    expect(card.first, 'the card is not first under «Новое»');
+    expect(/Версия 9\.9\.9 готова к установке.*48 МБ/.test(card.title), `the title: ${card.title}`);
+    expect(card.steps.join(' ') === 'done:Скачано done:Подпись проверена on:Установится при выходе', `the steps: ${card.steps}`);
+    expect(card.btns.join() === 'Перезапустить сейчас,Что нового', `the buttons: ${card.btns}`);
+    if (shots) await page.locator('#nt-pop').screenshot({ path: `${shots}/update-card.png` });
+    await page.click('#nt-pop .vcard .qd-acts button:nth-child(2)');
+    await until(() => !!document.getElementById('upd-dlg'), '«Что нового» did not open the notes');
+    expect((await page.textContent('#upd-dlg')).includes('Новое'), 'the notes of the version');
+    await page.evaluate(() => document.getElementById('upd-dlg')?.remove());
+    if (!(await page.isVisible('#nt-pop'))) await page.click('#tb-bell');
+    await page.click('#nt-pop .vcard .qd-acts button:nth-child(1)');
+    await until(() => installs === 1, '«Перезапустить сейчас» did not install', 3000).catch(() => {});
+    expect(installs === 1, `install asked ${installs} times`);
+    // at the top of Settings → Обновления
+    await page.evaluate(() => { closeNoticeDrawer(); openModal('settings', 'updates'); });
+    await sleep(400);
+    const set = await page.evaluate(() => {
+      const slot = document.getElementById('upd-card-set');
+      return { shown: !!slot.querySelector('.vcard') && slot.getClientRects().length > 0, first: slot.previousElementSibling.classList.contains('sx-section-head') };
+    });
+    expect(set.shown && set.first, `the card of the settings: ${JSON.stringify(set)}`);
+    // downloading: the percent on «Скачано», no restart yet
+    info.download = { active: true, done: false, progress: 40 };
+    await page.evaluate(async () => { updateState.info = await (await fetch('/api/update')).json(); renderUpdateStatus(); });
+    const dl = await page.evaluate(() => { const c = document.querySelector('#upd-card-set .vcard');
+      return [c.querySelector('.vcard-h b').textContent, c.querySelector('.qd-steps li.on')?.textContent || '', c.querySelector('.qd-acts button').disabled]; });
+    expect(/скачивается/.test(dl[0]) && /Скачано\s*40%/.test(dl[1]) && dl[2], `the card while downloading: ${dl}`);
+    if (shots) await page.screenshot({ path: `${shots}/update-card-settings.png` });
+    await page.evaluate(() => { ntReadAll(); });
+    expect(await page.evaluate(() => document.getElementById('tb-bell-n').classList.contains('hidden')), 'the version read is still counted');
+  } finally {
+    await page.unroute(/\/api\/update(\?.*)?$/);
+    await page.unroute('**/api/update/install');
+    if (ask) await page.evaluate(() => { window.askConfirm = window._ntAsk; });
+    await page.evaluate(async () => {
+      document.getElementById('upd-dlg')?.remove();
+      closeNoticeDrawer(); closeModal('settings');
+      try { updateState.info = await (await fetch('/api/update')).json(); } catch (e) { updateState.info = null; }
+      renderUpdateStatus();
+    }).catch(() => {});
+  }
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));

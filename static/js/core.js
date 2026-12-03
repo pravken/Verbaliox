@@ -1216,6 +1216,8 @@ const VX_LAYERS = [
   }, '#hm-day-pop'],
   ['lt-cols', vxTry(() => LT.colsOpen), vxCall('closeLibTableColumnsMenu'), '#lt-cols-pop'],
   ['q-pop', vxTry(() => qd.open), vxCall('closeQueueDrawer'), '#q-pop'],
+  ['md-pop', vxTry(() => md.open), vxCall('closeModelsDrawer'), '#md-pop'],
+  ['nt-pop', vxTry(() => nt.open), vxCall('closeNoticeDrawer'), '#nt-pop'],
   ['load-pop', vxTry(() => load.open), vxCall('closeLoadPop'), '#load-pop'],
   ['models-pop', vxTry(() => modelsPop.open), vxCall('closeModelsPop'), '#models-pop'],
   ['rp-pop', vxTry(() => !!rp.open), vxCall('rpClosePop'), '.rp-pop:not(.hidden)'],
