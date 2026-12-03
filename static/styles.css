@@ -4793,6 +4793,7 @@ html[data-ui-level="basic"] #speaker-pills-container { display: none; }
 .tx-sum-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tx-sum-b { max-height: 240px; overflow-y: auto; font-size: var(--fs-ui); }
 .spk-ask { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; min-width: 0; flex-wrap: wrap; font-size: var(--fs-caption); color: #8E8E93; }
+.spk-ask-q { white-space: nowrap; }
 .spk-ask-chip { height: 22px; padding: 0 9px; border-radius: 11px; border: 1px solid rgba(255, 255, 255, 0.14); background: transparent; color: #E5E5EA;
   font-size: var(--fs-caption); cursor: pointer; transition: background-color var(--dur) ease, border-color var(--dur) ease; }
 .spk-ask-chip:hover { background: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.24); }
