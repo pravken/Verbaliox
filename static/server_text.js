@@ -353,6 +353,8 @@ const SERVER_TEXT_EN = {
   "захват системного звука не начался": "the system sound capture did not start",
   "итоги и название пропущены (отмена)": "summary and title skipped (cancelled)",
   "анализ — после окончания встречи": "analysis after the meeting ends",
+  "анализ отменён": "analysis cancelled",
+  "Анализа этой записи нет в очереди": "The analysis of this recording is not in the queue",
   "Анализ — после окончания встречи": "Analysis after the meeting ends",
   "Нет расшифровки для анализа": "No transcript to analyse",
   "Анализ готов": "Analysis ready",

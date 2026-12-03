@@ -210,6 +210,67 @@ def pending() -> List[int]:
     return [mid for mid, _asked in pending_asked()]
 
 
+# --- the analyses the user cancelled ---
+# «Отменить» on the analysis of a recording in the queue (asked by the user: often only the transcript is needed): the
+# transcription goes on, the analysis is not done by itself any more — not after a restart (a transcription resumed
+# skips it), not at the end of a meeting, not by «Обработать всё» over all the recordings. The «Анализ» tab, the
+# action of this one recording, or the processing chosen again for it (database.set_meeting_processing) still do it.
+def _skipped_table(conn) -> None:
+    conn.execute("CREATE TABLE IF NOT EXISTS analysis_skipped (meeting_id INTEGER PRIMARY KEY, since TEXT NOT NULL)")
+
+
+def skip(meeting_id: int) -> None:
+    """The automatic analysis of this recording is cancelled by the user: marked, and its mark to do later goes."""
+    from app.database import _db_lock, get_connection
+
+    with _db_lock:
+        conn = get_connection()
+        _skipped_table(conn)
+        _table(conn)
+        conn.execute("INSERT OR REPLACE INTO analysis_skipped (meeting_id, since) VALUES (?, datetime('now'))",
+                     (int(meeting_id),))
+        conn.execute("DELETE FROM deferred_analysis WHERE meeting_id = ?", (int(meeting_id),))
+        conn.commit()
+        conn.close()
+    print(f"[meeting_guard] meeting {meeting_id}: the automatic analysis was cancelled by the user", flush=True)
+
+
+def unskip(meeting_id: int) -> None:
+    from app.database import _db_lock, get_connection
+
+    with _db_lock:
+        conn = get_connection()
+        _skipped_table(conn)
+        conn.execute("DELETE FROM analysis_skipped WHERE meeting_id = ?", (int(meeting_id),))
+        conn.commit()
+        conn.close()
+
+
+def skipped_ids() -> Set[int]:
+    """The recordings whose automatic analysis the user cancelled (a deleted one is forgotten)."""
+    from app.database import _db_lock, get_connection
+
+    with _db_lock:
+        conn = get_connection()
+        _skipped_table(conn)
+        conn.execute("DELETE FROM analysis_skipped WHERE meeting_id NOT IN (SELECT id FROM meetings)")
+        conn.commit()
+        rows = {int(r[0]) for r in conn.execute("SELECT meeting_id FROM analysis_skipped")}
+        conn.close()
+    return rows
+
+
+def skipped(meeting_id: int) -> bool:
+    from app.database import _db_lock, get_connection
+
+    with _db_lock:
+        conn = get_connection()
+        _skipped_table(conn)
+        row = conn.execute("SELECT 1 FROM analysis_skipped WHERE meeting_id = ?", (int(meeting_id),)).fetchone()
+        conn.close()
+    return row is not None
+
+
 # --- the analysis running now ---
 @contextmanager
 def guard(meeting_id: int) -> Iterator[None]:
@@ -409,7 +470,11 @@ def check(now: Optional[float] = None) -> str:
 
         window = None
         model: Optional[bool] = None
+        cancelled = skipped_ids()
         for meeting_id, asked in pending_asked():
+            if meeting_id in cancelled and not asked:  # cancelled by the user (skip): not done by itself
+                done(meeting_id)
+                continue
             with _lock:
                 if meeting_id in _sent:
                     continue

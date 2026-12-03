@@ -95,6 +95,17 @@ def api_queue_run_now(meeting_id: int) -> Dict[str, Any]:
     return {"ok": True}
 
 
+@router.post("/api/queue/{meeting_id}/analysis/cancel")
+def api_queue_cancel_analysis(meeting_id: int) -> Dict[str, Any]:
+    """«Отменить» on the analysis of a recording in the queue: only the analysis goes, the transcription before it
+    goes on (app/transcriber.cancel_analysis)."""
+    from app.transcriber import cancel_analysis
+
+    if not cancel_analysis(meeting_id):
+        raise HTTPException(status_code=409, detail="Анализа этой записи нет в очереди")
+    return {"ok": True}
+
+
 @router.post("/api/queue/pause")
 def api_queue_pause(payload: QueuePausePayload) -> Dict[str, Any]:
     """«Пауза» / «Продолжить» of the whole queue: the job running finishes, the next ones wait."""

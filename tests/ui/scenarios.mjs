@@ -5152,6 +5152,55 @@ await step('dashboard head: the period switch and arrows stay put', async () => 
   }
 });
 
+// The automatic analysis after a transcription is a row of its own in the queue (asked by the user: often only the
+// transcript is needed, and the analysis could not be cancelled during the transcription): the queue window lists
+// «Распознавание» and «Анализ» of one recording, the analysis waits «после расшифровки», and its ✕ cancels only it
+await step('queue window analysis row', async () => {
+  let queue = [{ id: 9931, key: '9931:transcribe', state: 'running', kind: 'transcribe', follows: false, title: 'Обзор квартала', progress: 40, position: 0, stage_text: 'Распознавание речи...' },
+    { id: 9931, key: '9931:analysis', state: 'waiting', kind: 'analysis', follows: true, title: 'Обзор квартала', progress: 40, position: 0 }];
+  const cancelled = [], whole = [];
+  const json = (r, body) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/queue', r => json(r, queue));
+  await page.route('**/api/queue/paused', r => json(r, { paused: false, meeting: false, hold: {}, window: {} }));
+  await page.route('**/api/queue/*/analysis/cancel', r => {
+    cancelled.push(r.request().url());
+    queue = queue.filter(q => q.kind !== 'analysis');
+    return json(r, { ok: true });
+  });
+  await page.route('**/api/meetings/9931/cancel', r => { whole.push(r.request().url()); return json(r, {}); });
+  try {
+    await page.evaluate(() => { strip.kind = 'free'; return loadQueue(); });
+    await page.click('#strip-island');
+    await until(() => document.querySelectorAll('#jobs-pop .vx-prow').length === 2, 'the queue window does not list two rows');
+    const rows = await page.$$eval('#jobs-pop .vx-prow', els => els.map(e => ({
+      kind: e.querySelector('.vx-prow-t b').textContent.trim(), title: e.querySelector('.vx-prow-t small').textContent.trim(),
+      val: e.querySelector('.vx-val').textContent.trim(), tip: e.querySelector('.vx-x').title })));
+    expect(rows[0].kind === 'Распознавание' && rows[1].kind === 'Анализ', `the rows: ${JSON.stringify(rows)}`);
+    expect(rows[0].title === rows[1].title, `one recording: ${JSON.stringify(rows)}`);
+    expect(rows[0].val === '40%' && rows[1].val === 'после расшифровки', `the states: ${JSON.stringify(rows)}`);
+    expect(rows[1].tip === 'Отменить только анализ: расшифровка продолжится', `the analysis' ✕: ${rows[1].tip}`);
+    // each row has its ✕ at the same place
+    const xs = await page.$$eval('#jobs-pop .vx-prow .vx-x', els => els.map(e => Math.round(e.getBoundingClientRect().right)));
+    expect(xs.length === 2 && xs[0] === xs[1], `the ✕ are not aligned: ${xs}`);
+    expect(await page.locator('#jobs-pop .vx-prow-go button').count() === 0, '«Начать сейчас» on a row nothing holds');
+    if (process.env.SHOTS) await page.locator('#jobs-pop').screenshot({ path: `${process.env.SHOTS}/queue-analysis-row.png` });
+    await page.click('#jobs-pop .vx-prow[data-kind="analysis"] .vx-x');
+    await until(() => document.querySelectorAll('#jobs-pop .vx-prow').length === 1, 'the analysis row did not go');
+    expect(cancelled.length === 1 && /\/api\/queue\/9931\/analysis\/cancel$/.test(cancelled[0]), `the analysis cancel: ${cancelled}`);
+    expect(whole.length === 0, 'the cancel of the analysis cancelled the transcription');
+    const left = await page.$$eval('#jobs-pop .vx-prow .vx-prow-t b', els => els.map(e => e.textContent.trim()));
+    expect(left.length === 1 && left[0] === 'Распознавание', `the transcription stays: ${left}`);
+    await until(() => document.getElementById('toast')?.textContent.includes('Анализ отменён'), 'the cancel said nothing');
+    await page.evaluate(() => closeJobsPop());
+  } finally {
+    await page.unroute('**/api/queue');
+    await page.unroute('**/api/queue/paused');
+    await page.unroute('**/api/queue/*/analysis/cancel');
+    await page.unroute('**/api/meetings/9931/cancel');
+    await page.evaluate(() => loadQueue().catch(() => {}));
+  }
+});
+
 // The player docked under the other sections (reported by the user: a recording played on after another section was
 // opened, and nothing showed what was playing or where; then asked for the player itself, not a small copy). The same
 // #player-footer element moves into #player-dock with its sizes kept, the section above gets shorter, play / pause

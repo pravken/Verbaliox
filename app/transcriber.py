@@ -402,6 +402,8 @@ _cancel_requested: Set[int] = set()
 _queue: List[Dict[str, Any]] = []
 _running_id: Optional[int] = None
 _queue_seq = itertools.count()
+# Transcriptions whose automatic analysis the user cancelled in the queue (cancel_analysis): the job goes on without it
+_analysis_cancelled: Set[int] = set()
 
 
 class JobCancelled(Exception):
@@ -451,12 +453,14 @@ def cancel_waiting(meeting_id: int) -> bool:
     only when the job running before it ended (tens of minutes), and the recording could not be deleted
     or started again meanwhile. False when it is not waiting (running, or another kind of job)."""
     with _jobs_lock:
-        entry = next((q for q in _queue if q["id"] == meeting_id), None)
+        # the job's own entry, not the analysis that follows a transcription (cancel_analysis): both go with it
+        entry = next((q for q in _queue if q["id"] == meeting_id and not q.get("follows")), None)
         if not entry or _running_id == meeting_id or entry.get("started_at"):
             return False
         _queue[:] = [q for q in _queue if q["id"] != meeting_id]
         _active_jobs.discard(meeting_id)
         _cancel_requested.discard(meeting_id)
+        _analysis_cancelled.discard(meeting_id)
         # «Начать сейчас» given while it waited goes with it: queued again, it waits for the meeting and the captions
         _forced.discard(meeting_id)
         _forced_captions.discard(meeting_id)
@@ -492,7 +496,7 @@ def _skip_dropped(meeting_id: int, token: Optional[int] = None) -> bool:
             _dropped.discard(token)
             return True
         for q in _queue:
-            if q["id"] == meeting_id and (token is None or q.get("n") == token):
+            if q["id"] == meeting_id and not q.get("follows") and (token is None or q.get("n") == token):
                 q["started_at"] = q.get("started_at") or time.time()
         return False
 
@@ -528,7 +532,7 @@ def _queue_start(meeting_id: int) -> None:
         _running_id = meeting_id
         _running_thread = threading.get_ident()
         for q in _queue:
-            if q["id"] == meeting_id:
+            if q["id"] == meeting_id and not q.get("follows"):  # the analysis after it begins later (_begin_analysis)
                 q["started_at"] = time.time()
     _publish_queue_changed()
 
@@ -563,7 +567,9 @@ def queue_snapshot() -> List[Dict[str, Any]]:
         return []
     meetings = meeting_briefs(list({q["id"] for q in items}))
     # the order they will run in: the running one, then by priority, then as given
-    items.sort(key=lambda q: (0 if q["id"] == running else 1, q.get("prio", 2), q.get("n", 0)))
+    # (the analysis after a transcription right under it: its transcription's place, then 1)
+    items.sort(key=lambda q: (0 if q["id"] == running else 1, q.get("prio", 2), q.get("after", q.get("n", 0)),
+                              1 if q.get("follows") else 0))
     out = []
     waiting_pos = 0
     with _jobs_lock:
@@ -579,8 +585,11 @@ def queue_snapshot() -> List[Dict[str, Any]]:
         m = meetings.get(q["id"])
         if not m:
             continue
-        is_running = q["id"] == running
-        if not is_running:
+        follows = bool(q.get("follows"))
+        # the analysis after a transcription runs once it began (_begin_analysis); waiting, it has no place of its
+        # own: it goes right after its transcription
+        is_running = q["id"] == running and (not follows or bool(q.get("started_at")))
+        if not is_running and not follows:
             waiting_pos += 1
         # what holds a waiting transcription besides a meeting: "captions" (waits_for_captions); forced: the user
         # let it go during the meeting («Начать сейчас»)
@@ -591,6 +600,9 @@ def queue_snapshot() -> List[Dict[str, Any]]:
         out.append(
             {
                 **q,
+                # the entry among the recording's: its transcription and the analysis after it are two rows
+                "key": f"{q['id']}:{q['kind']}",
+                "follows": follows,
                 "hold": "captions" if captions else "",
                 "window": held,
                 "forced": q["id"] in forced,
@@ -649,6 +661,12 @@ def _cancel_wanted(meeting_id: int) -> bool:
         return meeting_id in _cancel_requested
 
 
+def _analysis_stop(meeting_id: int) -> bool:
+    """The analysis running stops: the whole job is cancelled, or only the analysis after the transcription."""
+    with _jobs_lock:
+        return meeting_id in _cancel_requested or meeting_id in _analysis_cancelled
+
+
 def _check_cancel(meeting_id: int) -> None:
     with _jobs_lock:
         if meeting_id in _cancel_requested:
@@ -675,21 +693,118 @@ def clean_meeting_transcript(meeting_id: int) -> Dict[str, Any]:
     return {"meeting": updated, "removed_count": removed_box[0]}
 
 
+# The automatic analysis after a transcription is a row of its own in the queue (asked by the user: often only the
+# transcript is needed, and the analysis could not be cancelled while the transcription ran). It still runs in the
+# transcription's job, right after it — after the merge of the precise mode, with the models handed over at once, held
+# by a meeting as before (app/meeting_guard) — but its entry ("follows": the transcription's token in "after") has its
+# own «Отменить» (cancel_analysis): before or during the transcription, or while the analysis runs, only the analysis
+# goes; the transcript is kept and the recording ends «completed». The cancel is kept (meeting_guard.skip), so a
+# transcription resumed after a restart does not analyse either.
+def _analysis_planned(meeting_id: int) -> bool:
+    """The transcription of this recording is to be followed by its analysis: the processing chosen for it, else the
+    settings (the work mode's «Итоги»), say so, and the user did not cancel it."""
+    from app import meeting_guard
+    from app.database import _db_lock, _loads_dict, effective_processing, get_connection
+
+    try:
+        with _db_lock:
+            conn = get_connection()
+            row = conn.execute("SELECT processing_json FROM meetings WHERE id = ?", (int(meeting_id),)).fetchone()
+            conn.close()
+        if not row or not effective_processing(_loads_dict(row[0])).get("summary"):
+            return False
+        return not meeting_guard.skipped(meeting_id)
+    except Exception:
+        traceback.print_exc()
+        return False
+
+
+def _add_follow(meeting_id: int, after: int) -> Dict[str, Any]:
+    """Call with _jobs_lock held: the entry of the analysis after the transcription whose token is `after`."""
+    _queue_add(meeting_id, "analysis")
+    entry = _queue[-1]
+    entry.update({"follows": True, "after": after, "prio": KIND_PRIORITY["transcribe"]})
+    return entry
+
+
+def _begin_analysis(meeting_id: int) -> bool:
+    """The transcription is done and its analysis begins: its entry runs, the transcription's leaves the queue. False
+    when the user cancelled it (cancel_analysis). An analysis the settings turned on after the transcription was queued
+    gets its entry now."""
+    with _jobs_lock:
+        if meeting_id in _analysis_cancelled:
+            return False
+        own = next((q for q in _queue if q["id"] == meeting_id and not q.get("follows")), None)
+        entry = next((q for q in _queue if q["id"] == meeting_id and q.get("follows")), None)
+        if own is None and entry is None:
+            return True  # not a job of the queue (nothing to show)
+        if entry is None:
+            entry = _add_follow(meeting_id, own["n"])
+        if own is not None:
+            _queue.remove(own)
+        entry["started_at"] = time.time()
+    _publish_queue_changed()
+    return True
+
+
+def analysis_cancelled(meeting_id: int) -> bool:
+    """The user cancelled the analysis after this recording's transcription (the job runs on without it)."""
+    with _jobs_lock:
+        return meeting_id in _analysis_cancelled
+
+
+def _end_analysis(meeting_id: int) -> None:
+    """The analysis after the transcription is over (done, or deferred to the end of a meeting): its entry goes."""
+    with _jobs_lock:
+        _queue[:] = [q for q in _queue if not (q["id"] == meeting_id and q.get("follows"))]
+    _publish_queue_changed()
+
+
+def cancel_analysis(meeting_id: int) -> bool:
+    """«Отменить» on the analysis of a recording in the queue: only the analysis goes. After a transcription (waiting,
+    or running): the transcription goes on and the recording ends without the analysis; an analysis job of its own (one
+    a meeting deferred, «Обработать всё»): taken out of the queue or broken off. Either way it is not done by itself
+    again (meeting_guard.skip). False when no analysis of this recording is in the queue."""
+    from app import cancel_scope, meeting_guard
+
+    with _jobs_lock:
+        follow = next((q for q in _queue if q["id"] == meeting_id and q.get("follows")), None)
+        own = next((q for q in _queue if q["id"] == meeting_id and q["kind"] == "analysis" and not q.get("follows")), None)
+        if follow is not None:
+            _queue.remove(follow)
+            _analysis_cancelled.add(meeting_id)
+            # running: the request to the analysis model is broken off at once; the job resets it for the steps after
+            if follow.get("started_at") and _running_id == meeting_id and _running_thread is not None:
+                cancel_scope.abort(_running_thread)
+    if follow is None and own is None:
+        return False
+    meeting_guard.skip(meeting_id)
+    if follow is not None:
+        print(f"[queue] meeting {meeting_id}: the analysis after the transcription was cancelled by the user", flush=True)
+        _publish_queue_changed()
+        return True
+    return cancel_waiting(meeting_id) or request_cancel(meeting_id)
+
+
 def enqueue_meeting_job(meeting_id: int, manual: bool = False, progress: Optional[Dict[str, Any]] = None) -> bool:
     """Queues a job unless the same recording is already queued or being processed. manual: the user asked for
     it (the import window, «Повторить»): «Фоновая обработка» does not hold it. progress: the recording's status
     once the job is its own and before it can start (update_meeting_progress) — set before, it overwrote the
     status of a job queued meanwhile by another way."""
+    analysis = _analysis_planned(meeting_id)
     with _jobs_lock:
         if meeting_id in _active_jobs:
             return False
         _active_jobs.add(meeting_id)
         _cancel_requested.discard(meeting_id)
+        _analysis_cancelled.discard(meeting_id)
         if manual:
             _manual.add(int(meeting_id))
         else:
             _manual.discard(int(meeting_id))
         token = _queue_add(meeting_id, "transcribe")
+        if analysis:
+            _add_follow(meeting_id, token)
     if progress:
         update_meeting_progress(meeting_id, **progress)
     _submit_job(token, _run_job, meeting_id)
@@ -711,6 +826,7 @@ def _run_job(meeting_id: int, token: Optional[int] = None) -> None:
         with _jobs_lock:
             _active_jobs.discard(meeting_id)
             _cancel_requested.discard(meeting_id)
+            _analysis_cancelled.discard(meeting_id)  # queued again, meeting_guard.skip keeps it cancelled
             if not again:  # queued again it keeps «Начать сейчас» given during the meeting, and the processor
                 _forced.discard(meeting_id)
                 _gpu_failed.discard(meeting_id)
@@ -1776,7 +1892,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
                         part_notes=part_notes,
                     )
                 except Exception as chain_err:
-                    if _cancel_wanted(meeting_id):
+                    if _analysis_stop(meeting_id):
                         raise
                     # a step failed (a timeout, the context): the protocol in one go instead, so the
                     # recording still gets its overview (found by an audit)
@@ -1834,7 +1950,7 @@ def _auto_analysis(meeting_id: int, settings: Dict[str, str], merged_segments: L
             _extra_summary(meeting_id, settings, merged_segments, speakers_meta, detected_lang, part_notes, roster, summaries)
         except Exception as sum_err:
             # a cancel, or a meeting that began (app/meeting_guard.py), broke the request off: not an error
-            if not _cancel_wanted(meeting_id) and not meeting_guard.interrupted(meeting_id):
+            if not _analysis_stop(meeting_id) and not meeting_guard.interrupted(meeting_id):
                 summaries["error"] = str(sum_err)
                 merge_summaries(meeting_id, {"error": str(sum_err)})
 
@@ -1869,7 +1985,7 @@ def _extra_summary(meeting_id: int, settings: Dict[str, str], segments: List[Dic
         summaries[key] = md
         merge_summaries(meeting_id, {key: md})
     except Exception as e:
-        if _cancel_wanted(meeting_id):
+        if _analysis_stop(meeting_id):
             raise
         print(f"[summary] meeting {meeting_id}, {key}: {e}", flush=True)
 
@@ -2265,6 +2381,44 @@ def _run_ensemble(meeting_id: int, main_model: str, extra: List[str], wav_path: 
     set_merged_models(meeting_id, res["models"])
     res["chat"] = chat is not None
     return res
+
+
+def _analysis_step(meeting_id: int, settings: Dict[str, str], auto_summary: bool, segments: List[Dict[str, Any]],
+                   speakers: Dict[str, Any], lang: str) -> Tuple[bool, bool]:
+    """The automatic analysis at the end of a transcription, as the row «Анализ» of the queue (_begin_analysis).
+    Returns (deferred: it waits for the end of a meeting, cancelled: the user cancelled it in the queue — now, or
+    before a restart: the transcript is finished without it, and without the other steps that ask the analysis
+    model, the title and the suggestions)."""
+    from app import cancel_scope, meeting_guard
+
+    deferred = False
+    no_analysis = auto_summary and analysis_cancelled(meeting_id)
+    analysed = False
+    if auto_summary and not no_analysis and segments:
+        if meeting_guard.skipped(meeting_id):
+            no_analysis = True
+        elif meeting_guard.busy():  # read now: the mode may have been turned on during the transcription
+            # a meeting is going on (recording, or the calendar): the analysis model would slow it down,
+            # the recording is analysed when it ends (asked by the user)
+            meeting_guard.defer(meeting_id)
+            deferred = True
+        elif not _begin_analysis(meeting_id):  # cancelled just now
+            no_analysis = True
+        else:
+            analysed = True
+            with meeting_guard.guard(meeting_id):
+                _auto_analysis(meeting_id, settings, segments, speakers, lang)
+            if analysis_cancelled(meeting_id) and not _cancel_wanted(meeting_id):
+                no_analysis = True
+                cancel_scope.reset(threading.get_ident())  # broken off: the steps after it are not cut off by it
+            elif meeting_guard.interrupted(meeting_id) and not _cancel_wanted(meeting_id):
+                meeting_guard.defer(meeting_id)  # a meeting began during it: done again after
+                deferred = True
+                cancel_scope.reset(threading.get_ident())  # the steps after it are not cut off by it
+            meeting_guard.clear_interrupted(meeting_id)
+    if not analysed or no_analysis or deferred:
+        _end_analysis(meeting_id)  # its row goes: not done now (a job of its own after the meeting, if deferred)
+    return deferred, no_analysis
 
 
 def _process_meeting_job(meeting_id: int) -> None:
@@ -2663,31 +2817,14 @@ def _process_meeting_job(meeting_id: int) -> None:
 
         # 4. Automatic AI Summary via local Ollama (if enabled and Ollama has a model)
         auto_summary = processing.get("summary", settings.get("auto_summary", "true").lower() == "true") and not skipped
-        deferred = False
-        if auto_summary and merged_segments:
-            from app import meeting_guard
-
-            if meeting_guard.busy():  # read now: the mode may have been turned on during the transcription
-                # a meeting is going on (recording, or the calendar): the analysis model would slow it down,
-                # the recording is analysed when it ends (asked by the user)
-                meeting_guard.defer(meeting_id)
-                deferred = True
-            else:
-                with meeting_guard.guard(meeting_id):
-                    _auto_analysis(meeting_id, settings, merged_segments, speakers_meta, detected_lang)
-                if meeting_guard.interrupted(meeting_id) and not _cancel_wanted(meeting_id):
-                    meeting_guard.defer(meeting_id)  # a meeting began during it: done again after
-                    deferred = True
-                    from app import cancel_scope
-
-                    cancel_scope.reset(threading.get_ident())  # the steps below are not cut off by it
-                meeting_guard.clear_interrupted(meeting_id)
+        deferred, no_analysis = _analysis_step(meeting_id, settings, bool(auto_summary), merged_segments, speakers_meta,
+                                               detected_lang)
 
         clear_vram()
 
         # 5. A title from the content instead of a file name, and the note in Obsidian
         skipped = skipped or _cancel_wanted(meeting_id)
-        if not deferred and not skipped:
+        if not deferred and not skipped and not no_analysis:
             from app import meeting_guard
 
             if meeting_guard.busy():
@@ -2697,9 +2834,12 @@ def _process_meeting_job(meeting_id: int) -> None:
                 if deferred:
                     meeting_guard.defer(meeting_id)
         notes = ["итоги и название пропущены (отмена)"] if skipped else \
-            _after_transcription(meeting_id, merged_segments, speakers_meta, detected_lang, settings, with_llm=not deferred)
+            _after_transcription(meeting_id, merged_segments, speakers_meta, detected_lang, settings,
+                                 with_llm=not deferred and not no_analysis)
         if deferred:
             notes = ["анализ — после окончания встречи", *notes]
+        elif no_analysis and not skipped:
+            notes = ["анализ отменён", *notes]
         if ensemble_note:
             notes = [ensemble_note, *notes]
         if speakers_note:

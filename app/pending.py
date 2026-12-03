@@ -48,6 +48,15 @@ def _needs_analysis(m: Dict[str, Any]) -> bool:
     return m.get("status") == "completed" and bool(m.get("has_transcript")) and not m.get("has_summary")
 
 
+def _analysis_cancelled() -> set:
+    try:
+        from app import meeting_guard
+
+        return meeting_guard.skipped_ids()
+    except Exception:
+        return set()
+
+
 def plan(ids: Optional[Iterable[int]] = None) -> Dict[str, Any]:
     """What «Обработать всё» would do now: {transcribe: [ids], analyse: [ids], analysis_ready}. ids: only
     these recordings (the action of one recording's status in the table)."""
@@ -67,7 +76,10 @@ def plan(ids: Optional[Iterable[int]] = None) -> Dict[str, Any]:
         return (only is None or mid in only) and not _busy(mid)
 
     transcribe = [int(r["id"]) for r in rows if take(int(r["id"])) and _needs_transcript(dict(r))]
-    analyse = sorted(int(m["id"]) for m in list_meetings() if take(int(m["id"])) and _needs_analysis(m))
+    # an analysis the user cancelled in the queue (app/meeting_guard.skip): only when this recording is asked for
+    cancelled = _analysis_cancelled() if only is None else set()
+    analyse = sorted(int(m["id"]) for m in list_meetings()
+                     if take(int(m["id"])) and _needs_analysis(m) and int(m["id"]) not in cancelled)
     try:
         ready = bool(llm.available())
     except Exception:

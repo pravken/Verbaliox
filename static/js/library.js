@@ -225,7 +225,7 @@ function queueKindLabel(q) {
   if (q.kind === 'translate') return `${t('queueKindTranslate')} → ${lang}`;
   if (q.kind === 'burn_subs') return `${t('queueKindBurnSubs')} (${lang})`;
   if (q.kind === 'cut') return t('queueKindCut');
-  if (q.kind === 'analysis') return t('queueKindAnalysis');
+  if (q.kind === 'analysis') return t(q.follows ? 'queueKindAnalysisNext' : 'queueKindAnalysis');  // after its transcription
   if (q.kind === 'complete') return t('queueKindComplete');
   return t('queueKindTranscribe');
 }
@@ -256,9 +256,11 @@ function renderQueuePanel() {
     const detail = q.cancelling
       ? t('queueCancelling')
       : running ? serverText(m.stage_text || q.stage_text || '')
+      : q.follows ? t('queueAfterTranscribe')
       : paused ? t('queuePausedItem')
       : holdItemText(q, 'queueMeetingItem') || t('queueWaiting').replace('{n}', () => q.position);
     const timing = running && !q.cancelling ? formatTiming(jobTiming(q, pct)) : '';
+    const cancel = queueCancelCall(q);
     return `
       <div data-click="openMeeting" data-click-args='[${q.id}, true]' tabindex="0" role="button" title="${escapeHtml(detail)}"
         class="group px-2 py-1.5 rounded-md cursor-pointer hover:bg-white/5 ${running ? 'bg-apple-blue/10' : ''}">
@@ -267,7 +269,7 @@ function renderQueuePanel() {
             ${running && !q.cancelling ? '<span class="live-dot"></span>' : ''}
             <span class="text-[12px] font-medium text-white truncate">${escapeHtml(q.title)}</span>
           </span>
-          <button data-click="stopThen" data-click-args='[{"$": "event"}, "cancelProcessing", ${Number(q.id) || 0}]' title="${escapeHtml(t('tipQueueCancel'))}"
+          <button ${pageCall('click', 'stopThen', [{ $: 'event' }, cancel.fn, Number(q.id) || 0])} title="${escapeHtml(cancel.tip)}"
             class="shrink-0 text-apple-tertiary hover:text-apple-red opacity-80 group-hover:opacity-100 transition ${q.cancelling ? 'hidden' : ''}">${SVG_ICONS.closeX}</button>
         </div>
         <div class="flex items-center justify-between gap-2 text-[11px] mt-0.5">
