@@ -73,7 +73,9 @@ function ltPrefs() {
     sort: LT_COLS[p.sort] ? p.sort : 'date',
     dir: p.dir === 'asc' ? 'asc' : 'desc',
     // the days added were once the day groups of «Добавлено» sorted: kept for those who sorted so
-    group: p.group === 'day' && p.sort === 'added' && !p.addedGroup ? 'added' : LT_GROUPS.includes(p.group) ? p.group : 'day',
+    // no groups by default, one table as a file manager's (asked by the user: the date is in its column already);
+    // those who had the days get no groups once, the menu brings them back
+    group: !p.flatDefault ? 'none' : LT_GROUPS.includes(p.group) ? p.group : 'none',
     feature: typeof p.feature === 'string' ? p.feature : '',
     folderFilter: typeof p.folderFilter === 'string' ? p.folderFilter : '',
     view: LT_VIEWS.includes(p.view) ? p.view : 'table',
@@ -83,6 +85,7 @@ function ltPrefs() {
     collapsed: p.collapsed && typeof p.collapsed === 'object' && !Array.isArray(p.collapsed) ? p.collapsed : {},
     addedShown: true,
     addedGroup: true,
+    flatDefault: true,
   };
 }
 
