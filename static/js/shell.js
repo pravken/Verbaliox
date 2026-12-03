@@ -330,10 +330,12 @@ let _tasksCountAt = 0;
 async function refreshTasksCount(force) {
   if (!force && Date.now() - _tasksCountAt < 10000) return;
   _tasksCountAt = Date.now();
-  const items = await fetch('/api/commitments').then(r => (r.ok ? r.json() : null)).catch(() => null);
-  if (!Array.isArray(items)) return;
-  // the user's own open tasks (the dashboard tracks only those); everyone's while «Это я» is not set
-  const me = String(((state.system || {}).settings || {}).my_name || '').split(',').map(n => n.trim().toLocaleLowerCase()).filter(Boolean);
+  const data = await fetch('/api/tasks').then(r => (r.ok ? r.json() : null)).catch(() => null);
+  if (!data || !Array.isArray(data.tasks)) return;
+  // the user's own open tasks, by the same rule as «Мои» of «Задачи» (the server's «me»: the user's names and the
+  // variants merged into them); everyone's while «Это я» is not set
+  const items = data.tasks.filter(x => x.status === 'open');
+  const me = (data.me || []).map(n => String(n).trim().toLocaleLowerCase()).filter(Boolean);
   const mine = me.length ? items.filter(x => me.includes(String(x.who || '').trim().toLocaleLowerCase())) : items;
   badge('nav-tasks-n', mine.length);
   // what needs the user today stands out (asked by the user: the count was barely seen): overdue or due
