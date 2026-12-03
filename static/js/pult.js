@@ -392,6 +392,26 @@ async function jobsRunNow(id) {
   if (typeof loadQueue === 'function') loadQueue().catch(() => {});
 }
 
+// «Отменить» of a queue item: an analysis cancels only itself (the transcription before it goes on), the other jobs
+// the recording's processing
+function queueCancelCall(q) {
+  if (q.kind !== 'analysis') return { fn: 'cancelProcessing', tip: t('tipQueueCancel') };
+  return { fn: 'cancelQueueAnalysis', tip: t(q.follows ? 'tipQueueCancelAnalysis' : 'tipQueueCancel') };
+}
+
+async function cancelQueueAnalysis(id) {
+  const res = await fetch(`/api/queue/${Number(id) || 0}/analysis/cancel`, { method: 'POST' }).catch(() => null);
+  if (!res || !res.ok) { showError(res ? errorText(await readJson(res), res) : t('errorGeneric')); return; }
+  // the row goes at once; the transcription of the recording stays in the queue
+  state.queue = (state.queue || []).filter(q => !(q.id === id && q.kind === 'analysis'));
+  if (!state.queue.length) islandCancelled();
+  renderJobsIsland();
+  renderJobsPop();
+  if (typeof renderQueuePanel === 'function') renderQueuePanel();
+  showToast(t('queueAnalysisCancelled'));
+  if (typeof loadQueue === 'function') loadQueue().catch(() => {});
+}
+
 // «Очередь» as an island in the top strip (asked by the user: the rail's button said «Очередь пуста» most of the
 // time): nothing while nothing runs; a capsule before «＋ Импорт» with a progress ring and the job, «+N в очереди»;
 // «Готово» for a moment when the last job ends. The strip itself already tells about its recording: then the capsule
@@ -491,15 +511,17 @@ function renderJobsPop() {
     const pct = running ? (m.progress ?? q.progress ?? 0) : 0;
     const val = q.cancelling ? t('queueCancelling')
       : running ? `${pct}%`
+      : q.follows ? t('queueAfterTranscribe')
       : state.queuePaused ? t('queuePausedItem')
       : holdItemText(q, 'jobsWaitMeeting') || t('queueWaiting').replace('{n}', () => q.position);
     // held by the meeting: «Начать сейчас» under it, after the user's «Да»
     const held = !q.cancelling && !state.queuePaused && !(typeof economyOn === 'function' && economyOn()) && !!holdItemText(q, 'jobsWaitMeeting');
     const tip = t('jobsOpenTip').replace('{title}', () => q.title || '');
-    return `<div class="vx-prow vx-link" ${pageCall('click', 'jobsOpen', [q.id])} role="button" tabindex="0" title="${escapeHtml(tip)}">`
+    const cancel = queueCancelCall(q);
+    return `<div class="vx-prow vx-link" ${pageCall('click', 'jobsOpen', [q.id])} role="button" tabindex="0" title="${escapeHtml(tip)}" data-kind="${escapeHtml(q.kind || '')}">`
       + `<span class="vx-prow-t"><b>${escapeHtml(queueKindLabel(q))}</b><small>${escapeHtml(q.title || '')}</small></span>`
       + `<span class="vx-val ${running ? 'vx-run' : 'vx-wait'}">${escapeHtml(val)}</span>`
-      + `<button ${pageCall('click', 'stopThen', [{ $: 'event' }, 'cancelProcessing', Number(q.id) || 0])} class="vx-x${q.cancelling ? ' invisible' : ''}" title="${escapeHtml(t('tipQueueCancel'))}" aria-label="${escapeHtml(t('tipQueueCancel'))}">✕</button>`
+      + `<button ${pageCall('click', 'stopThen', [{ $: 'event' }, cancel.fn, Number(q.id) || 0])} class="vx-x${q.cancelling ? ' invisible' : ''}" title="${escapeHtml(cancel.tip)}" aria-label="${escapeHtml(cancel.tip)}">✕</button>`
       + (running ? `<span class="vx-pbar"><b style="width:${Math.max(3, pct)}%"></b></span>` : '')
       + (held ? `<span class="vx-prow-go"><button ${pageCall('click', 'stopThen', [{ $: 'event' }, 'jobsRunNow', Number(q.id) || 0])} class="st-btn st-btn-sm" title="${escapeHtml(t(q.kind === 'transcribe' && state.queueMeeting && !q.forced ? 'jobsRunNowTip' : q.window && !q.forced ? 'jobsRunNowWindowTip' : 'jobsRunNowCaptionsTip'))}">${escapeHtml(t('jobsRunNow'))}</button></span>` : '')
       + '</div>';

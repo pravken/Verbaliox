@@ -2422,6 +2422,12 @@ def set_meeting_processing(meeting_id: int, processing: Dict[str, Any]) -> None:
         conn.execute("UPDATE meetings SET processing_json = ? WHERE id = ?", (json.dumps(clean), meeting_id))
         conn.commit()
         conn.close()
+    try:  # chosen again by the user: an analysis cancelled earlier in the queue follows what is chosen now
+        from app import meeting_guard
+
+        meeting_guard.unskip(meeting_id)
+    except Exception:
+        traceback.print_exc()
 
 
 _COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
