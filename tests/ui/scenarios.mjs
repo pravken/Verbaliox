@@ -5024,6 +5024,8 @@ await step('tasks: my own first', async () => {
     await loadTasks();
   });
   await page.setViewportSize({ width: 1300, height: 860 });
+});
+
 // The chosen segment of a segmented switch glides to the button picked (asked by the user): one pill under the
 // buttons (core.js, segGlide), on the chosen button once it stops, carried by a transition of left and width; a
 // redraw by innerHTML and a switch hidden and shown again leave it on the chosen one; no glide with less motion
