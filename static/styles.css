@@ -3958,12 +3958,11 @@ html[data-ui-level="basic"] .ui-full-only, html:not([data-ui-level="basic"]) .ui
 .td-card-body { min-width: 0; }
 @media (max-width: 1000px) { .td-body { grid-template-columns: minmax(0, 1fr); } }
 /* «Сегодня» in «Основное»: one column — the mode in one line, the captions of a recording, «Мои задачи», the day's meetings */
-html[data-ui-level="basic"] .td-wrap { max-width: 940px; margin: 0 auto; width: 100%; }
 html[data-ui-level="basic"] .td-body { grid-template-columns: minmax(0, 1fr); }
 html[data-ui-level="basic"] .td-side { order: -1; }
 /* «Основное»: the cards one under another at the whole width, at any width of the window (found by the user: under
    1250 px «Мои задачи» took one cell of the grid of the narrow window, half of the width) */
-html[data-ui-level="basic"] .td-body .td-cards { display: flex; }
+html[data-ui-level="basic"] .td-body .td-cards { display: flex; align-items: stretch; }
 .td-basic { display: flex; flex-direction: column; gap: 8px; }
 .td-bl { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 44px; padding: 8px 14px; border-radius: 12px;
   background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line); font-size: var(--fs-ui); color: #E5E5EA; }

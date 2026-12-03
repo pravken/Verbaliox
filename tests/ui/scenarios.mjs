@@ -5819,6 +5819,16 @@ await step('the interface «Основное»: «Сегодня»', async () =>
       'the cards of «Основное» are not «Мои задачи» alone');
     expect(!(await page.isVisible('#td-spans')) && !(await page.isVisible('#td-mode')), 'the calendar or the cards of the modes are shown');
     expect(await page.isVisible('#td-day'), 'the meetings of the day are not shown');
+    // the head of «Сегодня» starts where the head of «Записи» does (found by the user: «Основное» centred «Сегодня»
+    // in a narrow column, the content jumped between the sections)
+    const headX = () => page.evaluate(() => Math.round([...document.querySelectorAll('.vx-stile')].find(e => e.getClientRects().length).getBoundingClientRect().left));
+    const todayX = await headX();
+    await page.evaluate(() => switchAppView('libtable'));
+    await until(() => document.querySelectorAll('#lt-body .lt-row').length > 0, 'no rows in «Записи»');
+    const recX = await headX();
+    expect(Math.abs(todayX - recX) <= 1, `the heads of «Сегодня» and «Записи» are not on one line: ${todayX} / ${recX}`);
+    await page.evaluate(() => switchAppView('home'));
+    await until(() => !!document.querySelector('#td-cards .td-card-mine'), '«Сегодня» did not come back');
     // «Мои задачи» is as wide as «Встречи сегодня» in a narrow window too (found by the user: under 1250 px it took
     // one cell of a grid, half of the width)
     const vp = page.viewportSize();
