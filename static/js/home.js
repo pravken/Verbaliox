@@ -1131,6 +1131,11 @@ function renderCalendarView() {
       <span><i class="cal-dot cal-lg-rec"></i>${escapeHtml(t('calLgRec'))}</span></div>
   </div>`;
   wrap.querySelector('.cal-dialog').style.maxHeight = `${Math.round(viewH() - 32)}px`;
+  // the dates after ‹ Сегодня › keep the width of the widest week or month, so the buttons before them stay put
+  vxSteadyLabel(wrap.querySelector('.cal-label'), 'cal-label', [
+    ...vxSteadyDays('week').map(d => calLabel({ mode: 'week', anchor: d })),
+    ...vxSteadyDays('month').map(d => calLabel({ mode: 'month', anchor: d })),
+  ]);
 }
 
 // The days of a calendar state (the window's, or that of «Сегодня»), a week or a month, with what they hold

@@ -206,8 +206,10 @@ function dbSetAt(day) {
 
 // The name of the period shown: «17–23 ноября», «Октябрь 2026», «III квартал 2026», «2025»
 function dbSpanName() {
-  const p = dbPrefs().period, [a] = dbSpan(), lang = state.uiLang === 'en' ? 'en-US' : 'ru-RU';
-  const first = new Date(`${a}T12:00:00`);
+  return dbSpanNameOf(dbPrefs().period, new Date(`${dbSpan()[0]}T12:00:00`));
+}
+function dbSpanNameOf(p, first) {
+  const lang = state.uiLang === 'en' ? 'en-US' : 'ru-RU';
   const y = first.getFullYear();
   if (p === 'year') return String(y);
   if (p === 'quarter') {
@@ -241,10 +243,18 @@ function dbRenderNav() {
   if (!el) return;
   const now = !DB.at;
   const arrow = d => `<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
-  el.innerHTML = (now ? '' : `<button class="tk-btn" data-click="dbToCurrent" title="${escapeHtml(t('dbNavNowTip'))}">${escapeHtml(t('dbNavNow'))}</button>`)
-    + `<button class="tk-btn tk-btn-sq" data-click="dbShiftPeriod" data-click-args="[-1]" title="${escapeHtml(t('dbNavPrev'))}" aria-label="${escapeHtml(t('dbNavPrev'))}">${arrow('M15 6l-6 6 6 6')}</button>`
+  // «Текущий период» stands left of the period's switch: the group is aligned right, so its coming and going moves
+  // nothing else (asked by the user: the switch and the arrows never move)
+  const back = document.getElementById('db-now');
+  if (back) back.innerHTML = now ? '' : `<button class="tk-btn" data-click="dbToCurrent" title="${escapeHtml(t('dbNavNowTip'))}">${escapeHtml(t('dbNavNow'))}</button>`;
+  el.innerHTML = `<button class="tk-btn tk-btn-sq" data-click="dbShiftPeriod" data-click-args="[-1]" title="${escapeHtml(t('dbNavPrev'))}" aria-label="${escapeHtml(t('dbNavPrev'))}">${arrow('M15 6l-6 6 6 6')}</button>`
     + `<span class="db-nav-name" aria-live="polite">${escapeHtml(dbSpanName())}</span>`
     + `<button class="tk-btn tk-btn-sq" data-click="dbShiftPeriod" data-click-args="[1]" ${now ? 'disabled' : ''} title="${escapeHtml(t('dbNavNext'))}" aria-label="${escapeHtml(t('dbNavNext'))}">${arrow('M9 6l6 6-6 6')}</button>`;
+  // the name keeps the width of the widest name of a week, a month, a quarter or a year
+  vxSteadyLabel(el.querySelector('.db-nav-name'), 'db-nav', [
+    ...vxSteadyDays('week').map(d => dbSpanNameOf('week', d)),
+    ...vxSteadyDays('month').flatMap(d => [dbSpanNameOf('month', d), dbSpanNameOf('quarter', d), dbSpanNameOf('year', d)]),
+  ]);
 }
 
 function dbShiftPeriod(step) {

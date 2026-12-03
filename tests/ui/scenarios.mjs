@@ -2710,7 +2710,7 @@ await step('dashboard: a past year, the comparison', async () => {
   await page.click('#db-periods button >> nth=3');
   await until(() => DB.data && DB.data.period === 'year', 'the year did not come');
   expect(await name() === String(year), `the current year is not named: ${await name()}`);
-  expect(await page.locator('#db-nav button[data-click="dbToCurrent"]').count() === 0, '«Текущий период» on the current period');
+  expect(await page.locator('#db-now button[data-click="dbToCurrent"]').count() === 0, '«Текущий период» on the current period');
   expect(await page.isDisabled('#db-nav button[data-click="dbShiftPeriod"] >> nth=1'), '› is open on the current period');
   expect(await page.evaluate(() => DB.data.buckets.length === 12 && DB.data.buckets[0].kind === 'month'), 'the year is not by month');
   await page.click('#db-nav button[data-click="dbShiftPeriod"] >> nth=0');
@@ -2718,7 +2718,7 @@ await step('dashboard: a past year, the comparison', async () => {
   expect(await name() === String(year - 1), `the year before is not named: ${await name()}`);
   expect(await page.evaluate(() => DB.data.start) === `${year - 1}-01-01`, 'not the year before');
   expect(!(await page.isDisabled('#db-nav button[data-click="dbShiftPeriod"] >> nth=1')), '› is shut on a past period');
-  expect(await page.textContent('#db-nav button[data-click="dbToCurrent"]') === 'Текущий период', 'the way back is not «Текущий период»');
+  expect(await page.textContent('#db-now button[data-click="dbToCurrent"]') === 'Текущий период', 'the way back is not «Текущий период»');
   // the seed has nothing in the year before: «Время без встреч» is «—» with no comparison under it
   const focus = () => page.evaluate(() => {
     const i = dbPrefs().kpis.indexOf('focus'), el = document.querySelectorAll('#db-grid .db-kts .db-kt')[i];
@@ -2741,10 +2741,10 @@ await step('dashboard: a past year, the comparison', async () => {
   await sleep(500);
   page.off('request', count);
   expect(asked === 0, `the same week asked again: ${asked}`);
-  await page.click('#db-nav button[data-click="dbToCurrent"]');
+  await page.click('#db-now button[data-click="dbToCurrent"]');
   await until(() => DB.data && !DB.data.past && DB.data.period === 'year', '«Текущий период» did not return');
   expect(await name() === String(year), '«Текущий период» did not name the current year');
-  expect(await page.locator('#db-nav button[data-click="dbToCurrent"]').count() === 0, '«Текущий период» stayed');
+  expect(await page.locator('#db-now button[data-click="dbToCurrent"]').count() === 0, '«Текущий период» stayed');
   expect(await page.locator('#db-grid .db-w-load .db-week-name').count() === 0, 'the current week is named as a past one');
   // the week: «год назад» says so under the figures, «С предыдущим» back to the week before
   await page.click('#db-periods button >> nth=0');
@@ -2765,7 +2765,7 @@ await step('dashboard: a past year, the comparison', async () => {
   expect(await page.evaluate(() => DB.past.monday === DB.data.start && document.querySelector('#db-grid .db-w-load .db-week-name').textContent === dbSpanName()),
     '«Нагрузка недели» is not of the week shown');
   if (shots) await page.screenshot({ path: `${shots}/db-load-past-week.png` });
-  await page.click('#db-nav button[data-click="dbToCurrent"]');
+  await page.click('#db-now button[data-click="dbToCurrent"]');
   await until(() => DB.data && !DB.data.past, 'the current week did not return');
 });
 
@@ -4786,6 +4786,38 @@ await step('segmented switches: the chosen one glides', async () => {
       'the pill has a transition with less motion');
     expect(!(await page.evaluate(() => window._segRun.length)), 'the pill glided with less motion');
   } finally { await page.emulateMedia({ reducedMotion: null }); }
+});
+
+// The period's switch and its arrows in the head of «Обзор» stay put whatever period and whichever one is shown
+// (asked by the user: the group is aligned right, and the name «30 ноября – 6 декабря» or «Декабрь 2026» moved it)
+await step('dashboard head: the period switch and arrows stay put', async () => {
+  const rects = () => page.evaluate(() => ['#db-periods', '#db-nav button[data-click="dbShiftPeriod"]'].flatMap(s => [...document.querySelectorAll(s)])
+    .map(el => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }));
+  const was = await page.evaluate(() => state.uiLang);
+  try {
+    for (const lang of ['ru', 'en']) {
+      await page.evaluate((lang) => { setUILanguage(lang); switchAppView('dashboard'); DB.at = ''; setDashPeriod('week'); }, lang);
+      await until(() => DB.data && DB.data.period === 'week' && !DB.data.past, 'the week did not come');
+      const first = JSON.stringify(await rects()), seen = [];
+      for (const [k, p] of ['week', 'month', 'quarter', 'year'].entries()) {
+        await page.click(`#db-periods button >> nth=${k}`);
+        await until((p) => DB.data && DB.data.period === p, `the ${p} did not come`, 5000, p);
+        seen.push(`${p}: ${await page.textContent('#db-nav .db-nav-name')}`);
+        expect(JSON.stringify(await rects()) === first, `${lang}: the switch or the arrows moved with ${seen.at(-1)}`);
+        for (let i = 0; i < 2; i++) {
+          await page.click('#db-nav button[data-click="dbShiftPeriod"] >> nth=0');
+          await until((i) => DB.data && DB.data.past, 'the period before did not come', 5000, i);
+          await sleep(100);
+          seen.push(`${p} ‹: ${await page.textContent('#db-nav .db-nav-name')}`);
+          expect(JSON.stringify(await rects()) === first, `${lang}: the switch or the arrows moved with ${seen.at(-1)}`);
+        }
+        await page.click('#db-now button[data-click="dbToCurrent"]');
+        await until(() => DB.data && !DB.data.past, 'the current period did not come back');
+      }
+    }
+  } finally {
+    await page.evaluate((was) => { setUILanguage(was); DB.at = ''; setDashPeriod('week'); }, was);
+  }
 });
 
 // The player docked under the other sections (reported by the user: a recording played on after another section was

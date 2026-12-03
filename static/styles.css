@@ -5996,3 +5996,8 @@ button.hm-mt-mode:hover { background: rgb(var(--accent-rgb) / 0.22); }
 .seg-glide-host:has(> .seg-glide) > :is(.tk-on, .on, .apple-segment-active, .is-on, .is-picked, .cal-seg-on, [aria-checked="true"]) {
   background: transparent !important; box-shadow: none !important; }
 @media (prefers-reduced-motion: reduce) { .seg-glide { transition: none; } }
+
+/* The name of a period between its arrows keeps the width of its widest value (vxSteadyLabel in core.js), so the
+   switch and the arrows never move (asked by the user); «Текущий период» of «Обзор» comes left of the switch */
+#db-now:empty { display: none; }
+.tk-month, .cal-label { font-variant-numeric: tabular-nums; white-space: nowrap; }

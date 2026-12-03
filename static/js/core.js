@@ -1375,6 +1375,55 @@ window.addEventListener('keydown', (e) => {
   if (back && (!f || f === document.body || !f.isConnected || vxLayerEl(top)?.contains(f))) back.focus();
 }, true);
 
+// --- A label among controls that changes with its value (the name of a period between ‹ and ›) keeps the width of
+// its widest value in the language of the interface, so the switch and the arrows beside it never move (asked by
+// the user: the head of «Обзор» shifted sideways from «Декабрь 2026» to «30 ноября – 6 декабря»). texts: every
+// value the label can take; measured once per key and language in the label's own font, again once fonts load ---
+const _steadyW = new Map();
+const _steadyEls = new Set();
+let _steadyRO = null;
+function vxSteadyLabel(el, key, texts) {
+  if (!el || !el.parentElement) return;
+  el._steady = [key, texts];
+  _steadyEls.add(el);
+  const k = `${key}|${state.uiLang}|${document.fonts ? document.fonts.status : ''}`;
+  let w = _steadyW.get(k);
+  if (!w) {
+    const m = document.createElement(el.tagName);
+    m.className = el.className;
+    m.setAttribute('aria-hidden', 'true');
+    m.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;display:block;width:max-content;min-width:0;max-width:none;white-space:nowrap';
+    for (const s of new Set(texts)) { const d = document.createElement('div'); d.textContent = s; m.appendChild(d); }
+    el.parentElement.appendChild(m);
+    w = m.offsetWidth;
+    m.remove();
+    if (!w) {  // out of sight: measured once it shows
+      if (window.ResizeObserver) {
+        _steadyRO = _steadyRO || new ResizeObserver(es => { for (const e of es) if (e.target.offsetWidth) { _steadyRO.unobserve(e.target); if (e.target._steady) vxSteadyLabel(e.target, ...e.target._steady); } });
+        _steadyRO.observe(el);
+      }
+      return;
+    }
+    _steadyW.set(k, w);
+  }
+  el.style.minWidth = `${Math.ceil(w)}px`;
+}
+if (document.fonts && document.fonts.addEventListener) {
+  document.fonts.addEventListener('loadingdone', () => {
+    for (const el of [..._steadyEls]) { if (el.isConnected) vxSteadyLabel(el, ...el._steady); else _steadyEls.delete(el); }
+  });
+}
+// The Mondays and the first days of the months of the year before, this one and the next: the weeks and the months
+// a label can name (the year is written for another year, so both kinds are among them)
+function vxSteadyDays(kind) {
+  const y = new Date().getFullYear(), out = [];
+  if (kind === 'month') { for (let i = 0; i < 36; i++) out.push(new Date(y - 1, i, 1, 12)); return out; }
+  const d = new Date(y - 1, 0, 1, 12);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  for (; d.getFullYear() <= y + 1; d.setDate(d.getDate() + 7)) out.push(new Date(d));
+  return out;
+}
+
 // --- The chosen segment glides (asked by the user): in every segmented switch one pill under the buttons carries
 // the look of the chosen one and slides to the button picked (left and width, 200 ms). The look stays the
 // family's own (styles.css: .seg-glide); the chosen button turns transparent only while its pill is there.
