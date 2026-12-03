@@ -6,6 +6,88 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 Описание каждой версии берётся отсюда в страницу релиза (раздел с её номером): сначала английский, затем
 русский. Бета-версии (`vX.Y.Z-beta.N`) показывают раздел своей будущей версии.
 
+## 0.9.9 — English
+
+### Interfaces «Essentials» and «Everything»
+
+- **Two interfaces**: «Essentials» for recording and reading meetings, «Everything» with every tool. The switch is at the
+  bottom of the left rail and on a page of the first-run wizard; the other sections are in the «More» menu.
+- **In «Essentials»**: «Today» with the mode in one line, the captions and their translation in one click; «Records» with the
+  name, the date, the length and the state; the recording screen with the captions; an open recording with its summary
+  above the text and «Transcribe again…» over it.
+- **The status bar of «Essentials»** tells which models are loaded and what is at work: «At work: transcription», «Ready · 2
+  models in memory» or «Models load when processing starts»; a click lists them.
+
+### Processing and models
+
+- **The «Processing» chip** in the top bar and its panel: the queue, the stages of each recording, the automatic
+  analysis as a row of its own with its own cancel.
+- **The «Models» panel**: downloads with their steps, a queue of downloads, the installed models, cancel.
+- **Notifications**: a bell in the top bar with the panel of what happened; a card when a new version is ready to install.
+- **«Details» of a recording** show how it was processed, stage by stage.
+- **Import**: one drop zone, the work modes and the processing chain in sight; an import by path answers at once and
+  says what it is doing.
+
+### Live captions
+
+- Music and noise heard as words («la-la-la», lines in another language, «Thank you.») are no longer shown.
+- A part of speech heard in a wrong language over music is heard again in the language of the meeting instead of being lost.
+- Each line not shown goes to the log with its reason.
+
+### Today, records, tasks
+
+- **Today**: a card per work mode with what it does; the head says the time spent in meetings today.
+- **Records**: one table with the groups as rows, the date in its column, select all from the column names.
+- **Tasks**: one rule for whose a task is and who asked for it; the tab shows the user's own tasks.
+- **Transcript**: contents in the margin, a return to the phrase heard, a visible «Follow» switch.
+- **Assistant**: the stages of an answer while it is prepared, the time a question was asked and answered.
+- **Overview**: widgets keep their height; the bars start on one line; the scrollbar no longer covers the values.
+
+### Security
+
+- DOMPurify, which cleans the analysis text before it is shown, is updated to 3.4.18 (a fix of a sanitizer bypass, GHSA-qm7q-q8h9-jg8q).
+
+## 0.9.9
+
+### Интерфейс «Основное» и «Всё»
+
+- **Два интерфейса**: «Основное» — для записи и чтения встреч, «Всё» — со всеми возможностями. Переключатель внизу
+  левой панели и на странице мастера первого запуска; остальные разделы «Основного» — в меню «Ещё».
+- **В «Основном»**: «Сегодня» с режимом в одну строку, субтитрами и переводом в один щелчок; «Записи» с названием,
+  датой, длительностью и состоянием; экран записи с субтитрами; открытая запись с итогами над текстом и кнопкой
+  «Распознать заново…».
+- **Строка состояния «Основного»** показывает, какие модели загружены и что сейчас в работе: «В работе: расшифровка»,
+  «Готово к работе · в памяти 2 модели» или «Модели загрузятся при начале обработки»; щелчок открывает их список.
+
+### Обработка и модели
+
+- **Кнопка «Обработка»** в верхней полосе и её панель: очередь, этапы каждой записи, автоматический анализ отдельной
+  строкой со своей отменой.
+- **Панель «Модели»**: загрузка по шагам, очередь загрузок, установленные модели, отмена.
+- **Уведомления**: колокольчик в верхней полосе с панелью событий; карточка «Версия готова к установке».
+- **«Сведения» записи** показывают, как она обрабатывалась, по этапам.
+- **Импорт**: одна область для файлов, режимы работы и цепочка обработки на виду; импорт по пути отвечает сразу и
+  сообщает, что делает.
+
+### Субтитры во время записи
+
+- Музыка и шум, распознанные как слова («ла-ла-ла», строки на другом языке, «Thank you.»), больше не показываются.
+- Фрагмент речи, на фоне музыки распознанный как другой язык, распознаётся заново на языке встречи и не теряется.
+- Каждая скрытая строка записывается в журнал с причиной.
+
+### Сегодня, записи, задачи
+
+- **Сегодня**: карточка каждого режима работы с описанием; в шапке — время на встречах за сегодня.
+- **Записи**: одна таблица с группами в виде строк, дата в своей колонке, выбор всех записей из строки названий колонок.
+- **Задачи**: единое правило, чья задача и кто её поставил; вкладка показывает задачи пользователя.
+- **Расшифровка**: содержание на полях, возврат к звучащей фразе, видимый переключатель «Следовать».
+- **Ассистент**: этапы подготовки ответа, время вопроса и ответа.
+- **Обзор**: виджеты сохраняют высоту; полосы диаграмм начинаются на одной линии; полоса прокрутки не закрывает значения.
+
+### Безопасность
+
+- DOMPurify, очищающий текст анализа перед показом, обновлён до 3.4.18 (исправлен обход очистки, GHSA-qm7q-q8h9-jg8q).
+
 ## 0.9.8 — English
 
 ### Work modes

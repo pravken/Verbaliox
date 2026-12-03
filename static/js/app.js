@@ -6,6 +6,7 @@ const updateState = { info: null, notified: false, polling: false };
 
 function renderUpdateStatus() {
   renderUpdatePill();  // the mark in the status bar, whatever page is open
+  if (typeof renderUpdateCards === 'function') renderUpdateCards();  // the card of a new version (notices.js)
   const info = updateState.info;
   const text = document.getElementById('update-status-text');
   const btn = document.getElementById('update-install-btn');
@@ -194,7 +195,7 @@ async function saveOrphanRecordings() {
 document.addEventListener('DOMContentLoaded', () => {
   setTimeout(saveOrphanRecordings, 2000);
   setTimeout(saveOrphanRecordings, 35000);  // past the 30 s of silence the server waits for
-  state.autoScroll = true;
+  setAutoScroll(txNavFollowSaved());  // the switch beside «Чат | Текст» (txnav.js), kept between sessions
   loadSummaryTemplates();
   setUILanguage(state.uiLang);
   updateVolumeUI();
@@ -250,6 +251,7 @@ document.addEventListener('DOMContentLoaded', () => {
         activeSegEl.scrollIntoView({ behavior: scrollMotion(), block: 'center' });
       }
     }
+    txNavTick();  // the contents in the margin and «К звучащей фразе» (txnav.js)
   });
 
   loadSystemInfo();
@@ -444,6 +446,7 @@ function renderChaptersBar() {
   document.getElementById('chapters-all').textContent = t('chaptersAll').replace('{n}', () => _chapters.length);
   rpRenderChapters();  // the same chapters as bands of the player's wave
   updateActiveChapter(document.getElementById('media-player')?.currentTime || 0);
+  txNavRender();  // and as «Содержание» in the margin of the text (txnav.js)
 }
 
 function updateActiveChapter(cur) {
@@ -567,6 +570,7 @@ function renderSummaryPanel() {
   const box = document.getElementById('summary-content');
   const m = state.activeMeeting;
   if (!m || !box) return;
+  renderTxSum();  // the summary above the text in «Основное» follows the analysis
   let tab = state.activeSummaryTab;
   const known = analysisSections().some(g => g.items.some(x => x.key === tab));
   if (!known) tab = state.activeSummaryTab = 'protocol';  // a template that is gone, "since last time" off a series
@@ -2042,7 +2046,12 @@ function renderMeetingInfo(info) {
     (m.id === info.id ? `<button class="ui-btn ui-btn-subtle h-7 text-[12px]" data-click="recMoveFromInfo" data-click-args='[{"$": "el"}]'>${escapeHtml(t('infoMoveFolder'))}</button>` : '')
     + (info.obsidian && info.obsidian.exists ? btn('revealPath', [info.obsidian.path], `Obsidian: ${t('showInFolder')}`) : ''));
 
-  let html = `<div class="info-grid">${file}${transcript}${analysis}${storage}</div>`;
+  // the overview first: «Итоги · Протокол встречи» under the stage, not the first section by its key
+  const first = ['protocol', 'tldr'];
+  const keys = (info.summaries || []).filter(k => k !== 'error').sort((a, b) => ((first.indexOf(a) + 1) || 9) - ((first.indexOf(b) + 1) || 9));
+  state.infoHist = { id: info.id, hist: info.history || null,
+    names: keys.map(k => tMaybe(`summaryName_${k}`) || ((state.summaryTemplates || []).find(x => `tpl:${x.id}` === k || x.id === k) || {}).name || k) };
+  let html = `${infoHistHtml()}<div class="info-grid">${file}${transcript}${analysis}${storage}</div>`;
   if ((info.pending_exports || []).length) {
     html += `<div class="rounded-xl border border-apple-amber/40 bg-apple-amber/10 px-4 py-3 mt-3 text-xs text-apple-amber flex items-center justify-between gap-3">
       <span>${escapeHtml(t('infoPendingExports').replace('{n}', () => info.pending_exports.length))}</span>
@@ -2050,6 +2059,114 @@ function renderMeetingInfo(info) {
     </div>`;
   }
   box.innerHTML = html;
+}
+
+// «Как обработана запись» (both interfaces): the chain «Звук → Текст → Голоса → Итоги» the server builds from what the
+// recording keeps (app/processing_history.py), each stage with its state; a click on one shows what was done in it and
+// «Переделать этот этап» with the action the program has for it: the recognition (the sound is prepared by it), the split
+// by voices, the analysis. The stage picked is kept while the same recording is shown
+const INFO_STAGES = ['sound', 'text', 'voices', 'summary'];
+
+function infoHistHtml() {
+  const h = state.infoHist && state.infoHist.hist;
+  if (!h || !Array.isArray(h.stages)) return '';
+  if (state.infoStageFor !== state.infoHist.id) { state.infoStageFor = state.infoHist.id; state.infoStage = 0; }
+  const at = (h.stages.find(s => s.key === 'text') || {}).at;
+  const steps = h.stages.map((s, i) => {
+    const sel = i === state.infoStage;
+    const dot = s.state === 'done' ? '✓' : s.state === 'failed' ? '!' : s.state === 'running' ? '<i></i>' : '';
+    return `<li class="ih-step ih-${escapeHtml(s.state)}"><button type="button" role="tab" id="ih-tab-${i}" aria-selected="${sel}" aria-controls="ih-detail" tabindex="${sel ? 0 : -1}"
+        data-stage="${escapeHtml(s.key)}" data-click="infoStage" data-click-args='[${i}]' data-keydown="infoStageKey" data-keydown-args='[{"$": "event"}]'>
+        <span class="ih-dot" aria-hidden="true">${dot}</span><span class="ih-name">${escapeHtml(t(`ihStage_${s.key}`))}</span>
+        <small class="ih-sub">${escapeHtml(infoStageSub(s))}</small></button></li>`;
+  }).join('');
+  return `<section class="ih scard" aria-label="${escapeHtml(t('ihTitle'))}">
+      <h3 class="sc-h ih-h"><span class="sc-name">${escapeHtml(t('ihTitle'))}</span>${at ? `<span class="ih-when">${escapeHtml(formatDateTime(at))}</span>` : ''}</h3>
+      <ol class="ih-steps" role="tablist" aria-label="${escapeHtml(t('ihTitle'))}">${steps}</ol>
+      <div id="ih-detail" class="ih-d" role="tabpanel" aria-labelledby="ih-tab-${state.infoStage}">${infoStageDetail(h.stages[state.infoStage])}</div>
+    </section>`;
+}
+
+// The words under a stage: what it gave (done), else its state
+function infoStageSub(s) {
+  const f = s.facts || {};
+  if (s.state !== 'done') return t(`ihState_${s.state}`);
+  if (s.key === 'sound') return t(f.denoise ? 'ihSoundClean' : 'ihSoundAsIs');
+  if (s.key === 'text') return (f.versions || []).length > 1 ? plural(f.versions.length, t('ihVersionForms')) : formatModelName(f.model);
+  if (s.key === 'voices') return plural(f.speakers || 0, t('ihSpeakerForms'));
+  return (state.infoHist.names || [])[0] || t('ihState_done');
+}
+
+function infoStageDetail(s) {
+  if (!s) return '';
+  const f = s.facts || {};
+  const stages = (state.infoHist.hist || {}).stages || [];
+  const onOff = v => t(v ? 'ihOn' : 'ihOff');
+  const row = (k, v) => (v == null || v === '' ? '' : `<dt>${escapeHtml(t(k))}</dt><dd>${escapeHtml(String(v))}</dd>`);
+  let rows = '';
+  if (s.key === 'sound') {
+    rows = row('ihDenoise', onOff(f.denoise)) + row('ihLoudnorm', onOff(f.loudnorm)) + row('ihVad', onOff(f.vad))
+      + row('infoSourceLabel', t(`infoSource_${f.source || 'import'}`));
+  } else if (s.key === 'text') {
+    const lang = !f.language ? '' : f.language === 'auto' ? t('studioSpeechAuto') : f.language === 'mixed' ? t('ihLangMixed') : langName(f.language);
+    rows = row('infoModel', f.model ? formatModelName(f.model) : '')
+      + row('ihVersions', (f.versions || []).map(formatModelName).join(', '))
+      + row('ihMerged', (f.merged || []).map(formatModelName).join(', '))
+      + row('infoLanguage', lang)
+      + (s.state === 'done' ? row('ihVolume', t('ihVolumeValue').replace('{seg}', () => f.segments).replace('{words}', () => f.words)) : '')
+      + (f.verified ? row('ihVerified', t('ihVerifiedYes')) : '');
+  } else if (s.key === 'voices') {
+    rows = (s.state === 'off' ? row('ihSplit', t('ihSplitOff')) : '')
+      + (f.speakers ? row('ihSpeakers', String(f.speakers)) : '')
+      + row('ihNamed', (f.named || []).join(', '))
+      + row('ihUnnamed', (f.unnamed || []).length ? `${f.unnamed.join(', ')} — ${t('ihNameInText')}` : '');
+  } else {
+    rows = row('ihSections', (state.infoHist.names || []).join(', '))
+      + row('ihSumLang', f.lang ? langName(f.lang) : '')
+      + (f.error && s.state === 'failed' ? row('infoState', t('ihSumFailed')) : '');
+  }
+  if (!rows) rows = row('infoState', t(`ihState_${s.state}`));
+  const busy = s.state === 'running' || !!(state.infoHist.hist || {}).running;
+  const redo = s.state === 'done' || s.state === 'failed';
+  // the voices are split on the text and the analysis is made from it: without a text only the recognition goes
+  const needText = (s.key === 'voices' || s.key === 'summary') && (stages.find(x => x.key === 'text') || {}).state !== 'done';
+  const why = busy ? t('ihBusy') : needText ? t('ihNeedText') : t(s.key === 'summary' ? 'ihAfterSummary' : 'ihAfterStage');
+  return `<h4 class="ih-dh"><span>${escapeHtml(t(`ihStage_${s.key}`))}</span><span class="ih-st ih-st-${escapeHtml(s.state)}">${escapeHtml(t(`ihState_${s.state}`))}</span>`
+    + `${s.at ? `<span class="ih-when">${escapeHtml(formatDateTime(s.at))}</span>` : ''}</h4>`
+    + `<dl class="ih-dl">${rows}</dl>`
+    + `<div class="ih-a"><button type="button" id="ih-redo" class="ui-btn ui-btn-subtle h-7 text-[12px]" data-click="infoRedoStage" data-click-args='["${escapeHtml(s.key)}"]'${busy || needText ? ' disabled' : ''}>`
+    + `${escapeHtml(t(redo ? 'ihRedo' : 'ihDo'))}</button><span class="ih-note">${escapeHtml(why)}</span></div>`;
+}
+
+function infoStage(i) {
+  const h = state.infoHist && state.infoHist.hist;
+  if (!h || !h.stages[i]) return;
+  state.infoStage = i;
+  const box = document.querySelector('#info-content .ih');
+  if (!box) return;
+  box.querySelectorAll('[role="tab"]').forEach((b, k) => { b.setAttribute('aria-selected', String(k === i)); b.tabIndex = k === i ? 0 : -1; });
+  const d = document.getElementById('ih-detail');
+  d.innerHTML = infoStageDetail(h.stages[i]);
+  d.setAttribute('aria-labelledby', `ih-tab-${i}`);
+}
+
+// ← → move along the stages (a tablist), Home and End to its ends
+function infoStageKey(e) {
+  const k = { ArrowRight: 1, ArrowLeft: -1, Home: 'first', End: 'last' }[e.key];
+  if (k == null) return;
+  e.preventDefault();
+  const n = INFO_STAGES.length;
+  const i = k === 'first' ? 0 : k === 'last' ? n - 1 : (state.infoStage + k + n) % n;
+  infoStage(i);
+  document.getElementById(`ih-tab-${i}`)?.focus();
+}
+
+// «Переделать этот этап»: the sound and the text by the dialog of the recognition (the sound is prepared by it), the
+// voices by «Разделить по голосам заново», the summary by the analysis made again
+function infoRedoStage(key) {
+  if (key === 'voices') openResplitDialog();
+  else if (key === 'summary') recRegenFromInfo();
+  else recReconfigure();
 }
 
 async function cancelPendingExports(id) {

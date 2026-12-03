@@ -5,7 +5,7 @@
 // askScopePayload) stay in use; the functions below replace the old view of library.js.
 
 // saved: each conversation as the server has it (its id → its JSON), so the window closing sends only what changed
-const ASSIST = { chats: [], loaded: false, chatId: null, query: '', saveTimer: null, aborts: new Map(), saved: new Map(), ready: false };
+const ASSIST = { chats: [], loaded: false, chatId: null, query: '', saveTimer: null, aborts: new Map(), saved: new Map(), ready: false, howOpen: new Set() };
 
 // --- Conversations: loaded once, saved a moment after each change ---
 async function assistantLoad() {
@@ -557,6 +557,8 @@ async function assistantSend(text, scopeArg) {
   if (!chat) { chat = newChatObject(); ASSIST.chats.unshift(chat); ASSIST.chatId = chat.id; }
   const scope = { ...(scopeArg || state.askScope) };
   const item = { id: newAskItemId(), question, scope, scopeLabel: assistantScopeLabel(scope), status: 'pending', data: null, error: '', at: new Date().toISOString() };
+  // the server reports the stages of this answer over /api/events with this id (assistantStageEvent); not saved
+  item.askId = `ask-${item.id}`;
   chat.items.push(item);
   if (!chat.title) chat.title = question.slice(0, 80);
   chat.updated = item.at;
@@ -570,12 +572,13 @@ async function assistantSend(text, scopeArg) {
   try {
     const res = await fetch('/api/library/ask', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
-      body: JSON.stringify({ question, lang: state.uiLang === 'en' ? 'en' : 'ru', model: chat.model || null, history: assistantHistory(chat, item), ...assistantScopePayload(scope) }),
+      body: JSON.stringify({ question, lang: state.uiLang === 'en' ? 'en' : 'ru', model: chat.model || null, history: assistantHistory(chat, item), ask_id: item.askId, ...assistantScopePayload(scope) }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(errorText(data, res));
     item.data = data;
     item.status = 'done';
+    item.doneAt = new Date().toISOString();
   } catch (e) {
     if (item.status === 'stopped') return;
     item.error = e.message || String(e);
@@ -745,13 +748,17 @@ function renderAssistantEmpty() {
 }
 
 function renderAssistantItem(item, isLast) {
+  // when it was asked and answered (asked by the user: the messages had no date or time); an answer kept from before
+  // has only the time asked
   const q = `<div class="as-q">
       <div class="as-q-bubble">${escapeHtml(item.question)}</div>
-      <div class="as-q-meta">${escapeHtml(item.scopeLabel || '')} · <button data-click="assistantEditQuestion" data-click-args='[${Number(item.id) || 0}]' class="as-link">${escapeHtml(t('rdSasEdit'))}</button></div>
+      <div class="as-q-meta">${item.at ? `<time class="as-when" datetime="${escapeHtml(item.at)}">${escapeHtml(asWhen(item.at))}</time> · ` : ''}${escapeHtml(item.scopeLabel || '')} · <button data-click="assistantEditQuestion" data-click-args='[${Number(item.id) || 0}]' class="as-link">${escapeHtml(t('rdSasEdit'))}</button></div>
     </div>`;
   let body;
   if (item.status === 'pending') {
-    body = `<div class="as-a"><div class="as-wait"><span class="as-wait-dot"></span>${escapeHtml(t('rdSasSearching'))}</div></div>`;
+    // an answer of the assistant shows its stages as the server reports them; a digest or a brief (library.js) waits
+    body = item.askId ? `<div class="as-a">${assistantStepsHtml(item)}</div>`
+      : `<div class="as-a"><div class="as-wait"><span class="as-wait-dot"></span>${escapeHtml(t('rdSasSearching'))}</div></div>`;
   } else if (item.status === 'stopped' || item.status === 'error') {
     // an error in one line (its first sentence; the whole text in the tooltip), with «Повторить» and the settings
     const err = String(item.error || '');
@@ -773,12 +780,13 @@ function renderAssistantItem(item, isLast) {
         <div class="markdown-body text-[13.5px]" data-as-answer="${Number(item.id) || 0}"></div>
         ${data.mode === 'general' ? `<div class="as-srclist"><div class="as-srclist-h">${escapeHtml(t('rdSasGeneralNote'))}</div></div>` : ''}
         ${sources ? `<div class="as-srclist"><div class="as-srclist-h">${escapeHtml(t('rdSasSourcesCount').replace('{r}', () => recs).replace('{n}', () => shown.length))}</div>${sources}</div>` : ''}
+        ${assistantHowHtml(item, shown)}
         <div class="as-actions">
           <button data-click="assistantCopy" data-click-args='[${Number(item.id) || 0}, {"$": "el"}]' class="as-act">${escapeHtml(t('rdSasCopy'))}</button>
           <button data-click="assistantSaveMenu" data-click-args='[{"$": "event"}, ${Number(item.id) || 0}]' class="as-act">${escapeHtml(t('rdSasSave'))}</button>
           <button data-click="assistantRetry" data-click-args='[${Number(item.id) || 0}]' class="as-act">${escapeHtml(t('rdSasRegenerate'))}</button>
           <span class="flex-1"></span>
-          <span class="as-model">${model}</span>
+          <span class="as-model">${model}${item.doneAt ? ` · <time class="as-when" datetime="${escapeHtml(item.doneAt)}">${escapeHtml(asWhen(item.doneAt))}</time>` : ''}</span>
         </div>
       </div>`;
     }
@@ -786,6 +794,91 @@ function renderAssistantItem(item, isLast) {
   const follow = isLast && item.status === 'done' && item.data?.found && (item.data.sources || []).length
     ? `<div class="as-follow"><span>${escapeHtml(t('rdSasAskNext'))}</span>${ASSIST_FOLLOW.map((k, i) => `<button data-click="assistantFollow" data-click-args='[${i}]' class="as-chip-q">${escapeHtml(t(k))}</button>`).join('')}</div>` : '';
   return q + body + follow;
+}
+
+// --- How an answer is made: its stages while it is prepared, and under the answer ---
+// The server publishes them (app/library_qa.AskSteps, the event «ask_stage»): each event has the stages planned and
+// the ones begun, the one under way without «ms»; the answer has them all with their times
+const AS_STAGE = {
+  search: { on: 'asStepSearch', done: 'asStepSearchDone' },
+  read: { on: 'asStepRead', done: 'asStepReadDone' },
+  write: { on: 'asStepWrite', done: 'asStepWriteDone' },
+};
+
+function assistantStageEvent(ev) {
+  for (const c of ASSIST.chats) {
+    const item = c.items.find(i => i.askId && i.askId === ev.ask_id);
+    if (!item) continue;
+    if (item.status !== 'pending') return;
+    item.progress = { plan: Array.isArray(ev.plan) ? ev.plan : null, steps: Array.isArray(ev.steps) ? ev.steps : [] };
+    const el = document.querySelector(`#ask-thread [data-as-steps="${Number(item.id) || 0}"]`);
+    if (el) el.outerHTML = assistantStepsHtml(item);
+    return;
+  }
+}
+
+// «0,4 с», «7 с»
+function asSeconds(ms) {
+  const s = Math.max(0, Number(ms) || 0) / 1000;
+  const v = s < 10 ? Math.max(0.1, Math.round(s * 10) / 10) : Math.round(s);
+  return `${v.toLocaleString(state.uiLang === 'en' ? 'en-GB' : 'ru-RU')} ${t('unitSec')}`;
+}
+
+// What a stage has done: «найдено 5 записей», «5 из 8», «8 фрагментов»
+function asStepNote(step, finished) {
+  if (!step) return '';
+  if (step.stage === 'search' && finished && step.records != null) return t('asStepFound').replace('{n}', () => plural(step.records, t('asRecForms')));
+  if (step.stage === 'read' && step.total != null) {
+    return finished ? plural(step.total, t('asFragForms')) : t('asStepOf').replace('{done}', () => step.done || 0).replace('{total}', () => step.total);
+  }
+  if (step.stage === 'write' && finished && step.cited != null) return t('asStepCited').replace('{n}', () => plural(step.cited, t('asPlaceForms')));
+  return '';
+}
+
+// The chain of stages while the answer is prepared: done ones ticked, the one under way pulsing, the rest waiting
+function assistantStepsHtml(item) {
+  const plan = (item.progress?.plan || Object.keys(AS_STAGE)).filter(s => AS_STAGE[s]);
+  const steps = item.progress?.steps || [];
+  const lis = plan.map((stage, i) => {
+    const step = steps.find(x => x.stage === stage);
+    // before the first event the search is under way: the question has just been sent
+    const st = step ? ('ms' in step ? 'done' : 'on') : (!steps.length && i === 0 ? 'on' : '');
+    const note = st === 'done' ? asStepNote(step, true) : st === 'on' ? (asStepNote(step, false) || '…') : '';
+    return `<li class="${st}"${st === 'on' ? ' aria-current="step"' : ''}><span class="as-step-dot">${st === 'done' ? '✓' : st === 'on' ? '<i></i>' : ''}</span>
+      <span class="as-step-t">${escapeHtml(t(AS_STAGE[stage].on))}</span><small>${escapeHtml(note)}</small></li>`;
+  }).join('');
+  return `<ol class="as-steps" style="--as-steps:${plan.length}" data-as-steps="${Number(item.id) || 0}" aria-label="${escapeHtml(t('asStepsLabel'))}">${lis}</ol>`;
+}
+
+// Under an answer from the recordings: «Как получен ответ: 3 этапа · 7 с», opening to the stages, their times and
+// the places of the recordings the answer cites
+function assistantHowHtml(item, shown) {
+  const data = item.data || {};
+  const steps = (data.steps || []).filter(s => AS_STAGE[s.stage]);
+  if (!steps.some(s => s.stage === 'search')) return '';
+  const id = Number(item.id) || 0;
+  const open = ASSIST.howOpen.has(id);
+  const total = data.ms != null ? data.ms : steps.reduce((a, s) => a + (Number(s.ms) || 0), 0);
+  const places = shown.length ? `<div class="as-how-places">${shown.slice().sort((a, b) => a.n - b.n).map(s => `<button data-click="openLibrarySource" data-click-args='[${id}, ${Number(s.n) || 0}]'
+      class="as-ref as-how-ref" title="${escapeHtml(asRefTip(s, item))}">▶ <span class="as-how-ref-t">${escapeHtml(s.title)}</span> · ${escapeHtml(asRefLabel(s, item))}</button>`).join('')}</div>` : '';
+  const rows = steps.map((s, i) => `<li><span class="as-how-n">${i + 1}</span><span class="as-how-t">${escapeHtml(t(AS_STAGE[s.stage].done))}</span>
+      <span class="as-how-note">${escapeHtml(asStepNote(s, true))}</span><span class="as-how-ms">${escapeHtml(asSeconds(s.ms))}</span>
+      ${s.stage === 'write' ? places : ''}</li>`).join('');
+  return `<div class="as-how">
+      <button data-click="assistantHowToggle" data-click-args='[${id}]' class="as-how-btn" aria-expanded="${open}">${escapeHtml(t('asHow')
+        .replace('{n}', () => plural(steps.length, t('asStageForms'))).replace('{t}', () => asSeconds(total)))}<span class="as-how-chev" aria-hidden="true"></span></button>
+      <ol class="as-how-list"${open ? '' : ' hidden'}>${rows}</ol>
+    </div>`;
+}
+
+function assistantHowToggle(itemId) {
+  const id = Number(itemId) || 0;
+  if (ASSIST.howOpen.has(id)) ASSIST.howOpen.delete(id);
+  else ASSIST.howOpen.add(id);
+  const btn = document.querySelector(`#ask-thread .as-how-btn[data-click-args='[${id}]']`);
+  if (!btn) return;
+  btn.setAttribute('aria-expanded', String(ASSIST.howOpen.has(id)));
+  btn.nextElementSibling.hidden = !ASSIST.howOpen.has(id);
 }
 
 // A source that is a whole recording (a brief, a digest, an overview: start 0 meant nothing, reported by the user:
@@ -816,6 +909,17 @@ function assistantSourcesHtml(item, shown) {
         class="as-ref" title="${escapeHtml(asWhole(s, item) ? asRefTip(s, item) : `«${s.text}»`)}">▶ ${escapeHtml(asWhole(s, item) ? t('asOpenRecShort') : formatTime(s.start))}</button>`).join('');
     return `<div class="as-srcrow"><span class="as-srcrow-t">${escapeHtml(first.title)}${first.date ? `<span class="as-srcrow-d">, ${escapeHtml(first.date)}</span>` : ''}</span><span class="as-srcrow-m">${moments}</span></div>`;
   }).join('');
+}
+
+// «14:32» today, «2 дек., 14:32» this year, else with the year
+function asWhen(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date(), loc = state.uiLang === 'en' ? 'en-GB' : 'ru-RU';
+  const time = d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return time;
+  const day = d.toLocaleDateString(loc, d.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+  return `${day}, ${time}`;
 }
 
 function renderAskThread() {

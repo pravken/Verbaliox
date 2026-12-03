@@ -546,7 +546,7 @@ class LiveCaptionFailureTest(unittest.TestCase):
         class Broken:
             calls = 0
 
-            def transcribe(self, audio, lang):
+            def transcribe(self, audio, lang, known=None):
                 Broken.calls += 1
                 raise RuntimeError("Субтитры остановлены: нет модели")
 
@@ -560,6 +560,61 @@ class LiveCaptionFailureTest(unittest.TestCase):
         self.assertLessEqual(s.audio.size, 2 * live.LIVE_WINDOW_SEC * live.SR)
         self.assertIn("нет модели", s.error)
         self.assertAlmostEqual(s.offset + s.audio.size / live.SR, 600.0, places=3)  # times stay right
+
+    def test_music_heard_as_words_is_not_a_caption(self):
+        """Over a melody the caption model wrote «Ла-ла-ла…» and «Thank you.» (found by the user): only the speech is
+        a line (the Whisper worker drops what it doubted by its probabilities; the window drops loops and known lines)."""
+        import contextlib
+        import io
+        from unittest import mock
+
+        from app import live
+        from app.database import init_db
+
+        init_db()
+
+        class Heard:
+            def transcribe(self, audio, lang, known=None):
+                return [live._Seg(0.0, 1.5, "Что-что-что слышно?"),
+                        live._Seg(1.6, 4.0, "Ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-"),
+                        live._Seg(4.1, 4.6, "Продолжение следует..."),
+                        live._Seg(4.7, 5.5, "Обсудим бюджет.")], "ru", 0.99
+
+        s = live.LiveSession("ru", None)
+        s.onnx_model = None
+        out = io.StringIO()
+        with mock.patch.object(live, "_caption_worker", lambda: Heard()), contextlib.redirect_stdout(out):
+            s.add_pcm16((np.zeros(9 * live.SR, dtype="<i2")).tobytes())
+            s.step()
+        texts = [x["text"] for x in s.lines]
+        self.assertEqual(texts, ["Что-что-что слышно?", "Обсудим бюджет."])
+        # what is not shown is in the log with its reason: a missing line is told from one not heard
+        self.assertIn("[live] not shown (loop)", out.getvalue())
+        self.assertIn("[live] not shown (credits)", out.getvalue())
+
+    def test_the_language_heard_for_sure_goes_with_the_next_windows(self):
+        """With «auto» a window over music can be heard in another language (Korean over a Russian speaker,
+        found by the user): the worker gets the language heard for sure before, to hear an unsure window again."""
+        from unittest import mock
+
+        from app import live
+        from app.database import init_db
+
+        init_db()
+        calls = []
+
+        class Heard:
+            def transcribe(self, audio, lang, known=None):
+                calls.append((lang, known))
+                return [live._Seg(0.0, 1.5, "Обсудим бюджет.")], "ru", 0.97
+
+        s = live.LiveSession("auto", None)
+        s.onnx_model = None
+        with mock.patch.object(live, "_caption_worker", lambda: Heard()):
+            for _ in range(2):
+                s.add_pcm16((np.zeros(9 * live.SR, dtype="<i2")).tobytes())
+                s.step()
+        self.assertEqual(calls, [(None, None), (None, "ru")])
 
     def test_worker_start_backs_off(self):
         from unittest import mock

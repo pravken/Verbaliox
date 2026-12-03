@@ -186,6 +186,7 @@ async function fillSystemInfo() {
     } else applyUiScale(ownScale);
     renderUiScaleButtons();
     applyTheme((data.settings || {}).ui_accent, 'slate', 'soft');
+    applyUiLevel((data.settings || {}).ui_level);
     renderAccentChoices();
 
     const hw = data.hardware;
@@ -1077,7 +1078,7 @@ function openLlmPicker() {
 // recommended set detects it (Russian by GigaAM, the rest by the other model); «Настроить вручную» opens
 // Settings → Recognition to choose the models
 // the icon of each step of the first-run window, in its head
-const FRW_IC = { ai: 'spark', sound: 'mic', calls: 'people', cal: 'cal', sum: 'dec' };
+const FRW_IC = { ai: 'spark', sound: 'mic', calls: 'people', cal: 'cal', ui: 'set', sum: 'dec' };
 const ENSEMBLE_ALL = ['gigaam-v3', 'large-v3-turbo', 'large-v3', 'parakeet-v3'];
 function openFirstRunWizard(data) {
   document.getElementById('first-run-wizard')?.remove();
@@ -1090,13 +1091,14 @@ function openFirstRunWizard(data) {
   const catalog = ((data.models || {}).whisper_catalog) || state.whisperCatalog || [];
   const llmCatalog = ((data.ollama || {}).catalog) || [];
   const picks = firstRunPicks(data, state.uiLang);
-  const st = { page: 'ai', preset: picks.rec, ai: picks.gpu ? 'local' : 'none', ensemble: false,
+  const st = { page: 'ai', ui: 'full', preset: picks.rec, ai: picks.gpu ? 'local' : 'none', ensemble: false,
     calls: false, apps: new Set(['zoom', 'teams', 'telegram']), cal: false, calSource: '', allMeet: false,
     startup: false, startupTouched: false, filter: true, teams: false, source: 'both', mic: '', country: null, subdiv: '' };
   // the country of the public holidays: the one of this computer's region, offered on the calendar step
   holidayCountries().then(() => { if (st.country === null) st.country = holidayHomeCountry(); if (document.body.contains(wrap) && st.page === 'cal') draw(); });
   // the pages in order; «calls» only where the program can watch for calls (Windows)
-  const pages = () => ['ai', 'sound', env.calls && 'calls', 'cal', 'sum'].filter(Boolean);
+  // the interface asked last but one: «Всё» chosen already (the default; «Основное» is one click later in the rail too)
+  const pages = () => ['ai', 'sound', env.calls && 'calls', 'cal', 'ui', 'sum'].filter(Boolean);
   // The microphones, asked when the sound step opens (the names come with the permission to listen)
   let mics = null;
   const loadMics = async () => {
@@ -1229,6 +1231,15 @@ function openFirstRunWizard(data) {
           <input type="checkbox" role="switch" class="vs-switch" data-auto="allMeet" ${st.allMeet ? 'checked' : ''} /></label></div>` : '';
       body = `<div class="frw-autos">${sw('cal', st.cal, t('frwCal'), t(env.outlook ? 'frwCalDOutlook' : 'frwCalD'), cal)}</div>
         <div class="frw-autos frw-after">${holidayPickHtml(st.country || '', st.subdiv)}</div>`;
+    } else if (st.page === 'ui') {
+      title = t('frwUiQ');
+      sub = t('frwUiSub');
+      const ICON_ALL = '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="4.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>';
+      const ICON_MAIN = '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9h17M8 9v10.5"/></svg>';
+      body = `<div class="frw-opts" role="radiogroup">
+          ${option('ui:full', st.ui === 'full', ICON_ALL, t('frwUiFull'), t('frwUiFullD'), false)}
+          ${option('ui:basic', st.ui === 'basic', ICON_MAIN, t('frwUiBasic'), t('frwUiBasicD'), false)}
+        </div>`;
     } else if (st.page === 'ai') {
       title = t('frwAiQ');
       sub = t('frwAiSub');
@@ -1307,7 +1318,7 @@ function openFirstRunWizard(data) {
     if (!b) return;
     if (b.dataset.pick) {
       const [kind, value] = b.dataset.pick.split(':');
-      st.ai = value;
+      if (kind === 'ui') { st.ui = value; applyUiLevel(value); } else st.ai = value;  // the interface shows at once, behind the wizard
       draw();
       return;
     }
@@ -1322,7 +1333,7 @@ function openFirstRunWizard(data) {
       stopMeter(); wrap.remove();
       // a new install: what earlier versions did not have is no news (the settings among them stay to ask)
       const news = SETUP_STEPS.filter(x => x.kind === 'news').map(x => x.id);
-      fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: { setup_done: JSON.stringify(news) } }) }).catch(() => null);
+      fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: { setup_done: JSON.stringify(news), ui_level: st.ui } }) }).catch(() => null);
       openModal('settings', 'recognition');
       return;
     }
@@ -1349,6 +1360,7 @@ function openFirstRunWizard(data) {
         ...(st.mic && st.source !== 'system' ? { record_mic_device: st.mic } : {}),
         ...(env.filter && !st.filter ? { rec_voice_filter: 'false' } : {}),
         ...(st.country ? { holiday_country: st.country, holiday_subdiv: st.subdiv } : {}),
+        ui_level: st.ui,
         // the steps of the setup after an update are this wizard's already: not asked again
         setup_done: JSON.stringify(SETUP_STEPS.map(x => x.id)),
       };
@@ -1492,6 +1504,9 @@ function startWhisperPollingLoop(modelId) {
 
 // keepMain: downloaded as the Russian model (or for later), the main model stays as it is
 async function startWhisperModelDownload(modelId, keepMain = false) {
+  // another Whisper model downloading: this one waits in «Дальше» of the drawer «Модели» (models_drawer.js); the
+  // server would have answered with the download running and never started this one
+  if (typeof mdEnqueue === 'function' && mdEnqueue('whisper', modelId, { keepMain })) return;
   if (!keepMain) {
     document.getElementById('set-whisper-model').value = modelId;
     document.getElementById('upload-model').value = modelId;
@@ -2885,6 +2900,7 @@ function startOllamaPollingLoop(model) {
 
 async function pullOllamaModel(modelArg, makeActive = true) {
   const model = (modelArg || document.getElementById('set-ollama-model').value || 'gemma4:e2b').trim();
+  if (typeof mdEnqueue === 'function' && mdEnqueue('ollama', model, { makeActive })) return true;  // after the one running
   let allowInstall = false;
   if (state.system && state.system.ollama && !state.system.ollama.installed) {
     allowInstall = await askConfirm(t('uiOllamaIsNotInstalled'), false, t('cfInstall'));

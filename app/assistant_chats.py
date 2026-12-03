@@ -24,7 +24,7 @@ _lock = threading.Lock()
 _merge_lock = threading.Lock()  # one read-change-write of the list at a time
 
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_ITEM_KEYS = {"id", "question", "scope", "scopeLabel", "status", "data", "error", "at"}
+_ITEM_KEYS = {"id", "question", "scope", "scopeLabel", "status", "data", "error", "at", "doneAt"}  # doneAt: when answered
 _CHAT_KEYS = {"id", "title", "created", "updated", "model", "items"}
 
 

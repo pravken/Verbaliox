@@ -78,23 +78,118 @@ await step('first run banner', async () => {
   await page.evaluate(() => closeModal('settings'));
 });
 
-// Import: the model, the language and the speakers in sight, the processing behind «Изменить» (8.3) in a mode of
-// its own (files, folder, link); «Все параметры» opens with it
+// Import (asked by the user: simpler in «Основное», the processing in sight in «Всё»): one drop zone with its three
+// ways to add, the work modes of «Сегодня» as the ways to process; «Основное» shows the language only, «Всё» the chain
+// Звук → Текст → Голоса → Итоги with each stage's switches. The window keeps its size and its two buttons their place
+// whatever the level and the list; a mode fills the stages, a switch changed by hand makes them «Мои настройки»; what
+// does not apply to the model stays in sight, greyed, with the reason; impSubmit sends what is in sight
 await step('import window', async () => {
-  await page.evaluate(() => openImportDialog({ mode: 'files' }));
-  await sleep(400);
-  expect(await page.isVisible('#upload-model') && await page.isVisible('#upload-language') && await page.isVisible('#upload-speakers'), 'model, language or speakers not shown');
-  expect(!(await page.isVisible('#imp-sound')), 'the rare options are open');
-  await page.click('#imp-more-btn');
-  await sleep(200);
-  expect(await page.isVisible('#imp-sound'), '«Изменить» did not open the options');
-  await page.evaluate(() => closeModal('import'));
-  await sleep(250);
+  const level0 = await page.evaluate(() => document.documentElement.dataset.uiLevel || 'full');
+  const vis = (sel) => page.evaluate(s => { const el = document.querySelector(s); return !!el && el.getClientRects().length > 0; }, sel);
+  const boxes = () => page.evaluate(() => Object.fromEntries(['#modal-import .imp-card', '#imp-cancel', '#imp-go'].map(s => {
+    const b = document.querySelector(s).getBoundingClientRect(); return [s, [b.x, b.y, b.width, b.height].map(Math.round).join()];
+  })));
+  try {
+    await page.evaluate(() => applyUiLevel('basic'));
+    await page.evaluate(() => openImportDialog({ mode: 'files' }));
+    await sleep(400);
+    expect(await vis('#imp-drop') && await vis('#imp-add-files') && await vis('#imp-add-folder') && await vis('#imp-add-link'), '«Основное»: the drop zone and its three buttons are not shown');
+    expect(!(await vis('#imp-link-row')) && !(await vis('#imp-path-row')), '«Основное»: the link and path fields are open from the start');
+    const cards = await page.$$eval('#imp-presets .wm-card', els => els.map(e => [e.dataset.preset, !!e.querySelector('.wm-card-ic svg'), e.querySelector('.wm-card-n').textContent]));
+    expect(cards.map(c => c[0]).join() === 'rec,sum,sub,mine' && cards.every(c => c[1]), `the work modes: ${JSON.stringify(cards)}`);
+    expect(cards.map(c => c[2]).join() === 'Только запись,Запись и итоги,Субтитры и перевод,Мои настройки', `the work modes' names: ${cards.map(c => c[2])}`);
+    expect(await page.$$eval('#imp-presets [aria-checked="true"]', els => els.length) === 1, 'not one work mode is chosen');
+    expect(await vis('#upload-language') && !(await vis('#upload-model')) && !(await vis('#imp-chain')), '«Основное»: the language alone is not what is shown');
+    expect(!(await vis('#imp-modes')) && !(await vis('#imp-more-btn')), 'the old tabs or «Изменить» are still there');
+    const empty = await boxes();
+    // files added: the window keeps its size, the buttons their place
+    await page.evaluate(() => {
+      window.__impProbe = impProbeDuration;  // the lengths the browser would read from the files' headers
+      window.impProbeDuration = (f) => Promise.resolve({ 'Планёрка.mp4': 3725, 'Заметка.m4a': 250 }[f.name] ?? null);
+      impAddFiles([new File(['x'], 'Планёрка.mp4', { type: 'video/mp4' }), new File(['y'], 'Заметка.m4a', { type: 'audio/mp4' })]);
+    });
+    await sleep(200);
+    expect(await page.$$eval('#imp-list .imp-row', els => els.length) === 2 && !(await vis('#imp-empty')), 'the files are not listed');
+    expect(/01:02:05|1:02:05/.test(await page.textContent('#imp-list')), `no length in the list: ${await page.textContent('#imp-list')}`);
+    const basic = await boxes();
+    expect(JSON.stringify(basic) === JSON.stringify(empty), `the window moved when files were added: ${JSON.stringify([empty, basic])}`);
+    // «Вставить ссылку»: the link field opens with the cursor in it
+    await page.click('#imp-add-link');
+    await sleep(200);
+    expect(await vis('#imp-link-row') && await page.evaluate(() => document.activeElement?.id) === 'url-import-input', '«Вставить ссылку» did not open the link field');
+    expect(/YouTube/.test(await page.textContent('#imp-link-note')), 'no hint of what a link can be');
+    // «Всё»: the same window, the chain in sight
+    await page.evaluate(() => applyUiLevel('full'));
+    await sleep(200);
+    const full = await boxes();
+    expect(JSON.stringify(full) === JSON.stringify(basic), `the window changed with the level: ${JSON.stringify([basic, full])}`);
+    expect(await vis('#imp-chain') && await vis('#upload-model') && await vis('#upload-speakers') && await vis('#imp-sound'), '«Всё»: the chain is not in sight');
+    const stages = await page.$$eval('#imp-chain .imp-stg', els => els.map(e => e.querySelector('.imp-stg-n').textContent));
+    expect(stages.join() === 'Звук,Текст,Голоса,Итоги', `the stages: ${stages}`);
+    expect(await page.evaluate(() => !!document.getElementById('upload-language').closest('.imp-stg[data-stage="text"]')), 'the language is not in the stage «Текст»');
+    expect(await page.$$eval('#imp-sound .imp-sw', els => els.map(e => e.dataset.key).join()) === 'denoise,loudnorm,leveling,vad', 'the switches of «Звук»');
+    // a mode fills the stages
+    await page.click('#imp-presets [data-preset="sub"]');
+    await sleep(150);
+    let st = await page.evaluate(() => ({ d: document.getElementById('imp-sw-diarization').checked, s: document.getElementById('imp-sw-summary').checked,
+      t: document.getElementById('imp-sw-transcribe').checked, on: document.querySelector('#imp-presets [aria-checked="true"]').dataset.preset }));
+    expect(!st.d && !st.s && st.t && st.on === 'sub', `«Субтитры и перевод» did not fill the stages: ${JSON.stringify(st)}`);
+    await page.click('#imp-presets [data-preset="rec"]');
+    await sleep(150);
+    expect(/^Добавить/.test(await page.textContent('#imp-go')) && !(await page.isChecked('#imp-sw-transcribe')), '«Только запись» does not only add');
+    expect(await page.isDisabled('#imp-sw-summary') && await page.isDisabled('#upload-model'), '«Только запись»: the recognition stays to be chosen');
+    await page.click('#imp-presets [data-preset="sum"]');
+    await sleep(150);
+    // a switch by hand: «Мои настройки»
+    await page.click('#imp-sw-summary');
+    await sleep(150);
+    st = await page.evaluate(() => ({ on: document.querySelector('#imp-presets [aria-checked="true"]').dataset.preset, d: document.querySelector('#imp-presets [data-preset="mine"] .wm-card-d').textContent }));
+    expect(st.on === 'mine' && /вручную/.test(st.d), `a switch by hand did not make «Мои настройки»: ${JSON.stringify(st)}`);
+    // what does not apply to the model: greyed with the reason (leveling not for Whisper, the silence skip only for it)
+    await page.evaluate(() => { window.__impModel = document.getElementById('upload-model').value; window.__impAdded = []; });
+    const na = async (model) => page.evaluate((m) => {
+      const sel = document.getElementById('upload-model');
+      if (![...sel.options].some(o => o.value === m)) { sel.add(new Option(m, m)); window.__impAdded.push(m); }
+      sel.value = m;
+      impOnModel();
+      return [...document.querySelectorAll('#imp-sound .imp-sw')].filter(e => e.classList.contains('is-na'))
+        .map(e => [e.dataset.key, e.querySelector('input').disabled, !!e.querySelector('.imp-sw-why')?.textContent]);
+    }, model);
+    const w = await na('large-v3'), g = await na('gigaam-v3-e2e-rnnt');
+    expect(JSON.stringify(w) === '[["leveling",true,true]]', `Whisper: ${JSON.stringify(w)}`);
+    expect(JSON.stringify(g) === '[["vad",true,true]]', `GigaAM: ${JSON.stringify(g)}`);
+    // the start sends what the stages say (a path, answered here)
+    const sent = [];
+    await page.route('**/api/meetings/local-path', r => { sent.push(JSON.parse(r.request().postData() || '{}')); r.fulfill({ status: 200, contentType: 'application/json', body: '{"created": []}' }); });
+    await page.route('**/api/import/folder-files', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"is_dir": false}' }));
+    await page.evaluate(() => {
+      state.imp.items = [];
+      impAddPaths(['D:\\Записи\\встреча.mp4']);
+      impPreset('sub');
+      impToggle('leveling', true);
+      impSubmit();
+    });
+    await until(() => document.getElementById('modal-import').classList.contains('hidden'), 'the window did not close after the start');
+    await page.unroute('**/api/meetings/local-path');
+    await page.unroute('**/api/import/folder-files');
+    const pr = sent[0] && sent[0].processing;
+    expect(pr && pr.transcribe === true && pr.diarization === false && pr.summary === false && pr.leveling === true && pr.vad === false
+      && sent[0].model_name === 'gigaam-v3-e2e-rnnt', `what was sent: ${JSON.stringify(sent)}`);
+  } finally {
+    await page.evaluate((l) => {
+      if (typeof impIsOpen === 'function' && impIsOpen()) closeModal('import');
+      if (window.__impProbe) window.impProbeDuration = window.__impProbe;
+      const sel = document.getElementById('upload-model');
+      for (const m of window.__impAdded || []) sel.querySelector(`option[value="${m}"]`)?.remove();
+      if (window.__impModel != null) sel.value = window.__impModel;
+      applyUiLevel(l);
+    }, level0);
+  }
 });
 
 // Reading: a recording opens with its text; the recognition is one button that says it opens («версии и
 // действия ▾», asked by the user: two rows always in sight for what is done once); it opens the row, with
-// the precise mode among its choices. «Без запинок» and «Автопрокрутка» are in the view menu
+// the precise mode among its choices. «Без запинок» and «Следовать за речью» are in the view menu
 await step('read a recording', async () => {
   await page.evaluate(() => openMeeting(1));
   await until(() => document.querySelectorAll('#transcript-container .segment-row').length > 0, 'no transcript lines', 8000);
@@ -123,7 +218,7 @@ await step('read a recording', async () => {
   expect(!(await page.isVisible('#chapters-bar')), 'the chapters are shown twice');
   await page.click('#tx-view-btn');
   const items = await page.$$eval('#tx-view-menu button', els => els.map(e => e.textContent.trim()));
-  expect(items.some(x => /Без запинок/.test(x)) && items.some(x => /Автопрокрутка/.test(x)), 'the display toggles are not in the view menu');
+  expect(items.some(x => /Без запинок/.test(x)) && items.some(x => /Следовать за речью/.test(x)), 'the display toggles are not in the view menu');
   const before = await page.evaluate(() => !!state.noFillers);
   await page.click('#tx-view-menu button:has-text("Без запинок")');
   expect(await page.evaluate(() => !!state.noFillers) !== before, '«Без запинок» did not switch');
@@ -312,6 +407,94 @@ await step('recording details', async () => {
   const acts = await page.$$eval('#info-content .kv-acts button', els => els.map(e => e.dataset.click));
   for (const fn of ['recReconfigure', 'openResplitDialog', 'recRegenFromInfo', 'recMoveFromInfo']) expect(acts.includes(fn), `no ${fn} in «Сведения»`);
   await page.evaluate(() => openRecordTab('transcript'));
+});
+
+// The margins of the text (asked by the user: wide empty margins beside the column): «Содержание» on the left lists
+// the chapters, the current one marked, a click moves the player; «К звучащей фразе» comes while it plays and the text
+// was scrolled away, and brings the phrase back with following on. The switch «Следовать» beside «Чат | Текст» and the
+// item of «Оригинал ▾» say the same. A narrow window hides the contents; the button sits in the corner; nothing
+// covers the player or the bars above the text
+await step('margins of the text: contents and back to the phrase', async () => {
+  const rect = (sel) => page.evaluate(s => { const b = document.querySelector(s).getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; }, sel);
+  const playAway = () => page.evaluate(async () => {
+    const p = document.getElementById('media-player');
+    p.muted = true;
+    p.currentTime = 50;
+    await p.play().catch(() => {});
+    document.getElementById('transcript-inner').style.paddingBottom = '1400px';  // ten demo lines: room to scroll away
+    document.getElementById('transcript-container').scrollTop = 0;
+  });
+  const stop = () => page.evaluate(() => {
+    document.getElementById('media-player').pause();
+    document.getElementById('transcript-inner').style.paddingBottom = '';
+    setAutoScroll(true);
+  });
+  try {
+    await page.setViewportSize({ width: 1680, height: 900 });
+    await page.evaluate(async () => { switchAppView('library'); await openMeeting(1); openRecordTab('transcript'); setTxLayout('chat'); });
+    await until(() => !document.getElementById('tx-toc').hidden && document.querySelectorAll('#tx-toc .txn-row').length === 3,
+      'the contents is not shown beside the text');
+    const titles = await page.$$eval('#tx-toc .txn-title', els => els.map(e => e.textContent));
+    expect(titles.join() === 'Начало,Сроки,Итоги', `the contents lists: ${titles}`);
+    const [toc, inner, box] = [await rect('#tx-toc'), await rect('#transcript-inner'), await rect('#transcript-container')];
+    expect(toc.r <= inner.l - 8 && toc.t >= box.t && toc.b <= box.b, `the contents overlaps the text or leaves its area: ${JSON.stringify({ toc, inner, box })}`);
+    // a click moves the player to the chapter and marks it; the text column stays where it was
+    await page.evaluate(() => document.getElementById('media-player').pause());
+    await page.click('#txn-1');
+    await until(() => Math.abs(document.getElementById('media-player').currentTime - 18) < 0.6, 'a chapter did not move the player');
+    await until(() => document.getElementById('txn-1').classList.contains('txn-on'), 'the chapter clicked is not marked');
+    expect((await rect('#transcript-inner')).l === inner.l, 'the text column moved');
+
+    // the switch and the menu item say the same
+    expect(await page.isVisible('#autoscroll-btn'), 'no visible switch to follow the speech');
+    const menuSays = async () => { await page.click('#tx-view-btn'); const x = await page.$eval('#tx-view-menu', el => [...el.querySelectorAll('button')].find(b => /Следовать за речью/.test(b.textContent))?.textContent.includes('✓')); await page.keyboard.press('Escape'); await page.evaluate(() => hideTxViewMenu()); return x; };
+    expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'true' && await menuSays() === true, 'following is not on at first');
+    await page.click('#autoscroll-btn');
+    expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'false', 'the switch did not turn off');
+    expect(await menuSays() === false, 'the menu still ticks following');
+    await page.click('#tx-view-btn');
+    await page.click('#tx-view-menu button:has-text("Следовать за речью")');
+    expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'true', 'the menu item did not turn the switch on');
+
+    // following off, playing, the text scrolled to the top: the button points down to the phrase heard
+    await page.evaluate(() => setAutoScroll(false));
+    await playAway();
+    await until(() => document.getElementById('tx-fab').classList.contains('txn-fab-on') && txNav.dir === 'down', 'no «К звучащей фразе» after scrolling away');
+    const [fab, inner2, footer] = [await rect('#tx-fab'), await rect('#transcript-inner'), await rect('#player-footer')];
+    expect(fab.l >= inner2.r && fab.b <= footer.t, `the button is not in the right margin above the player: ${JSON.stringify({ fab, inner2, footer })}`);
+    await page.click('#tx-fab');
+    await until(() => { const el = document.querySelector('#transcript-inner .segment-active'); const c = document.getElementById('transcript-container').getBoundingClientRect();
+      if (!el) return false; const r = el.getBoundingClientRect(); return r.top >= c.top && r.bottom <= c.bottom; }, 'the phrase heard did not come back into view');
+    expect(await page.evaluate(() => state.autoScroll === true && document.getElementById('autoscroll-btn').getAttribute('aria-checked') === 'true'), 'the button did not turn following on');
+    await until(() => !document.getElementById('tx-fab').classList.contains('txn-fab-on'), 'the button stayed after the phrase came back');
+    await stop();
+
+    // no chapters: the speakers with their share; a click goes to that speaker's next phrase
+    const saved = await page.evaluate(() => { const c = state.activeMeeting.summaries.chapters; state.activeMeeting.summaries.chapters = ''; renderChaptersBar(); return c; });
+    try {
+      expect(await page.locator('#tx-toc .txn-spk').count() === 3, 'without chapters the speakers are not listed');
+      await page.evaluate(() => { document.getElementById('media-player').currentTime = 0; document.getElementById('transcript-container').scrollTop = 0; });
+      const who = await page.evaluate(() => txNav.items[0].id);
+      await page.click('#txn-0');
+      await until((id) => { const at = document.getElementById('media-player').currentTime;
+        return state.activeMeeting.segments.some(s => s.speaker === id && Math.abs(s.start - at) < 0.3 && s.start > 0.1); }, 'a speaker did not lead to their next phrase', 3000, who);
+    } finally {
+      await page.evaluate((c) => { state.activeMeeting.summaries.chapters = c; renderChaptersBar(); }, saved);
+    }
+
+    // a narrow window: no contents, the button in the corner of the text, over neither the player nor the bars
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await until(() => document.getElementById('tx-toc').hidden, 'the contents stays in a narrow window');
+    await page.evaluate(() => setAutoScroll(false));
+    await playAway();
+    await until(() => document.getElementById('tx-fab').classList.contains('txn-fab-on'), 'no «К звучащей фразе» in a narrow window');
+    const [fab2, box2, footer2, bar2] = [await rect('#tx-fab'), await rect('#transcript-container'), await rect('#player-footer'), await rect('#tx-subbar')];
+    expect(fab2.r <= box2.r && fab2.t >= box2.t && fab2.b <= footer2.t && fab2.t >= bar2.b, `the button in a narrow window: ${JSON.stringify({ fab2, box2, footer2, bar2 })}`);
+    expect(await page.evaluate(() => document.getElementById('tx-fab').classList.contains('txn-fab-corner')), 'the button is not in the corner');
+  } finally {
+    await stop().catch(() => {});
+    await page.setViewportSize({ width: 1300, height: 860 });
+  }
 });
 
 // The player minimized to one line and back; the choice is kept; the thin track still seeks
@@ -600,7 +783,8 @@ await step('undo a removal', async () => {
 // The tasks as a calendar of due dates: the grouping greys (its place kept), today framed, a task with its
 // whole text, «Без срока» with its empty slot; the week view has seven tall days
 await step('task calendar', async () => {
-  await page.evaluate(() => { switchAppView('tasks'); setTasksView('cal'); setTasksCalMode('month'); });
+  // the full list («Все задачи»): with no name chosen the tab opens on the summary by person
+  await page.evaluate(() => { TK.scope = 'all'; switchAppView('tasks'); setTasksView('cal'); setTasksCalMode('month'); });
   await sleep(500);
   const r = await page.evaluate(() => ({
     off: document.getElementById('tk-groups-box').classList.contains('tk-tbg-off'),
@@ -635,7 +819,7 @@ await step('task calendar', async () => {
   await page.evaluate(() => setTasksView('cards'));
   await sleep(300);
   expect(await page.evaluate(() => !document.querySelector('#tk-list .tk-colbar') && document.querySelectorAll('#tk-list .tk-tcard').length > 0), 'the cards view is not cards');
-  await page.evaluate(() => { setTasksView('list'); TK.rep = true; resetTasksCols(); });
+  await page.evaluate(() => { setTasksView('list'); TK.rep = true; TK.scope = null; resetTasksCols(); });
 });
 
 // «Словарь» is a section of the rail: a word added with its variants and group shows in its group with the
@@ -1077,13 +1261,13 @@ await step('first run wizard counts the calls step', async () => {
       const m = document.querySelector('#first-run-wizard .frw-step')?.textContent.match(/(\d+)\D+(\d+)/);
       return m ? [+m[1], +m[2], document.querySelectorAll('#first-run-wizard .frw-dot').length] : null;
     });
-    await until(() => /\D5\D*$/.test(document.querySelector('#first-run-wizard .frw-step')?.textContent || ''), 'the first step does not count five steps');
+    await until(() => /\D6\D*$/.test(document.querySelector('#first-run-wizard .frw-step')?.textContent || ''), 'the first step does not count six steps');
     const s1 = await stepOf();
     await page.click('#first-run-wizard button[data-pick="ai:none"]');
     await page.click('#first-run-wizard button[data-a="next"]');
     await page.click('#first-run-wizard button[data-a="next"]');
     const s3 = await stepOf();
-    expect(JSON.stringify([s1, s3]) === '[[1,5,5],[3,5,5]]', `the steps with the calls: ${JSON.stringify([s1, s3])}`);
+    expect(JSON.stringify([s1, s3]) === '[[1,6,6],[3,6,6]]', `the steps with the calls: ${JSON.stringify([s1, s3])}`);
     expect(await page.isVisible('#first-run-wizard input[data-auto="calls"]'), 'the third step is not the one of the calls');
   } finally {
     await wizardDone();
@@ -1128,6 +1312,11 @@ await step('first run wizard', async () => {
   await page.selectOption('#first-run-wizard select[data-hol-subdiv]', 'BY');
   expect(await page.inputValue('#first-run-wizard input[data-cal-src]') === 'https://example.com/basic.ics', 'the calendar address was lost when the country changed');
   await page.click('#first-run-wizard button[data-a="next"]');
+  // The interface: «Всё» chosen already; «Основное» shows at once behind the wizard
+  expect(await page.getAttribute('#first-run-wizard button[data-pick="ui:full"]', 'aria-checked') === 'true', 'the interface «Всё» is not chosen already');
+  await page.click('#first-run-wizard button[data-pick="ui:basic"]');
+  expect(await page.evaluate(() => document.documentElement.dataset.uiLevel) === 'basic', 'the interface did not change behind the wizard');
+  await page.click('#first-run-wizard button[data-a="next"]');
   expect(await page.isChecked('#first-run-wizard input[data-auto="startup"]'), 'the start with Windows did not follow the recording of meetings');
   expect((await page.textContent('#first-run-dialog')).includes(await page.evaluate(() => t('frwShortAll'))), 'the summary does not list the automation');
   // The precise mode on the last step: every speech model joins the models to download
@@ -1149,6 +1338,8 @@ await step('first run wizard', async () => {
   expect(first.start_with_windows === 'true' && first.close_to_tray === 'true', `the start with Windows not saved: ${JSON.stringify(first)}`);
   expect(first.holiday_country === 'DE' && first.holiday_subdiv === 'BY', `the country of the holidays not saved: ${JSON.stringify(first)}`);
   expect(JSON.parse(first.setup_done || '[]').includes('holidays'), `the steps after an update would ask again: ${JSON.stringify(first)}`);
+  expect(first.ui_level === 'basic', `the interface not saved: ${JSON.stringify(first)}`);
+  await page.evaluate(() => applyUiLevel(state.system.settings.ui_level));  // the settings were not stored here
   expect(!('calendar_ics' in first), 'the calendar went with the other settings: a refused address would lose them all');
   const cal = sent.find(x => 'calendar_ics' in x) || {};
   expect(cal.calendar_ics === 'https://example.com/basic.ics' && cal.meet_auto_all === 'true', `the calendar not saved: ${JSON.stringify(sent)}`);
@@ -1302,10 +1493,7 @@ await step('first run wizard, no analysis', async () => {
     await sleep(300);
     expect(!(await page.$('#first-run-wizard button[data-pick="ai:cloud"]')), 'the cloud choice is still offered');
     await page.click('#first-run-wizard button[data-pick="ai:none"]');
-    await page.click('#first-run-wizard button[data-a="next"]');
-    await page.click('#first-run-wizard button[data-a="next"]');
-    await page.click('#first-run-wizard button[data-a="next"]');
-    await page.click('#first-run-wizard button[data-a="next"]');
+    for (let i = 0; i < 5; i++) await page.click('#first-run-wizard button[data-a="next"]');
     await sleep(800);
   } finally {
     page.off('response', watch);
@@ -1315,6 +1503,7 @@ await step('first run wizard, no analysis', async () => {
   const v = await page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
   expect(v.speech_model_ru === 'gigaam-v3', `Russian model not saved: ${v.speech_model_ru}`);
   expect(!('llm_provider' in v), 'a cloud setting is stored');
+  expect(v.ui_level === 'full', `the interface chosen already is not «Всё»: ${v.ui_level}`);
   await page.evaluate(() => closeModal('settings'));
 });
 
@@ -1374,7 +1563,10 @@ await step('today open a day', async () => {
     let box = null;
     for (let i = 0; i < 30 && !box; i++) { box = await col.boundingBox().catch(() => null); if (!box) await sleep(100); }
     expect(!!box, 'the column of the day is gone');
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 12);
+    // an empty spot low in the column that is in sight: the docked player (or the window's edge) may cover its foot
+    const edge = await page.evaluate(() => { const d = document.getElementById('player-dock');
+      const r = d && d.offsetParent ? d.getBoundingClientRect() : null; return r && r.height ? r.top : innerHeight; });
+    await page.mouse.click(box.x + box.width / 2, Math.min(box.y + box.height, edge) - 12);
     await sleep(900);
   }
   expect(await page.isVisible('#td-day') && !(await page.isVisible('#td-cal')), 'the click on a day did not open «День»');
@@ -1440,16 +1632,28 @@ await step('calendar view', async () => {
   expect(!(await page.$('#cal-view')), 'Esc did not close the calendar');
 });
 
-// «Записи»: the table by day in cards, sorted by a header, a column added in «Колонки» (the view switch stays
+// «Записи»: one table with a row per day, sorted by a header, a column added in «Колонки» (the view switch stays
 // where it was), the other views, the box selects and the bar of the selection takes the filters' place at
 // their height, the search shows the places found in the texts, a click opens the recording
 await step('records section', async () => {
   await page.click('#rail-libtable');  // the rail's «Записи» (the old sidebar's button is gone)
   await sleep(500);
   expect(await page.isVisible('#libtable-view'), 'the section did not open');
-  const rows = await page.$$eval('#lt-body .lt-card [data-mid]', els => els.length);
+  // no groups by default: the date is in its column (asked by the user); the days come back from the menu
+  expect(await page.evaluate(() => ltPrefs().group === 'none' && !document.querySelector('#lt-body .lt-grp')), 'the list is grouped by default');
+  await page.evaluate(() => { ltSave({ group: 'day' }); renderLibTable(); });
+  await until(() => !!document.querySelector('#lt-body .lt-grp'), 'no day rows with «По дням записи»');
+  const rows = await page.$$eval('#lt-body .lt-tbl [data-mid]', els => els.length);
   expect(rows > 0, 'the table has no rows');
-  expect(await page.$eval('#lt-body .lt-card-h', h => !!h.querySelector('.lt-card-ic') && !!h.querySelector('.lt-card-n')), 'a day card has no icon or count');
+  expect(await page.locator('#lt-body .lt-tbl').count() === 1 && await page.locator('#lt-body .lt-card').count() === 0, 'the recordings are not one table');
+  // a day is a row of the table read as a section's label: its name and count, smaller than a recording's title and
+  // in another colour (asked by the user: the day's heading read as a file's name)
+  const grp = await page.$eval('#lt-body .lt-grp', h => {
+    const l = h.querySelector('.lt-grp-l'), name = document.querySelector('#lt-body .lt-row .lt-name');
+    const a = getComputedStyle(l), b = getComputedStyle(name);
+    return { n: !!h.querySelector('.lt-grp-n'), size: [parseFloat(a.fontSize), parseFloat(b.fontSize)], color: [a.color, b.color] };
+  });
+  expect(grp.n && grp.size[0] < grp.size[1] && grp.color[0] !== grp.color[1], `a day's row is not a label: ${JSON.stringify(grp)}`);
   expect(await page.$eval('#lt-body .lt-row', r => getComputedStyle(r).cursor) === 'pointer', 'a row has no hand cursor');
   await page.click('#lt-body .lt-hc[data-col="name"]');
   await sleep(200);
@@ -1530,7 +1734,8 @@ await step('records: recording date and date added', async () => {
   });
   expect(r.names[0].startsWith('Дата записи') && r.names[1] === 'Добавлено', `the names: ${r.names}`);
   expect(new Set(r.heights).size === 1 && new Set(r.tops).size === 1, `the names are not in one line: ${JSON.stringify(r)}`);
-  expect(r.date === '16:30' && r.tip.includes('из метаданных файла') && r.added === r.want, `the dates of the row: ${JSON.stringify(r)}`);
+  // the full date under a day's row too (asked by the user: «Дата записи» showed the time only)
+  expect(/^\d\d\.\d\d(\.\d\d)? 16:30$/.test(r.date) && r.tip.includes('из метаданных файла') && r.added === r.want, `the dates of the row: ${JSON.stringify(r)}`);
   await page.click('#lt-body .lt-hc[data-col="added"]');
   await sleep(200);
   const byAdded = await page.evaluate(() => ({ sort: ltPrefs().sort, ids: ltOrderIds(),
@@ -1806,10 +2011,9 @@ await step('import menu and drop veil', async () => {
   await page.evaluate(() => hideDropOverlay());
 });
 
-// The import window in the mode of the ▾ menu's item (asked by the user: every item opened the same window):
-// «＋ Импорт» itself opens everything; each mode says what it is in the head and shows only its own fields, the
-// recognition card stays; the segmented control switches the mode; a second click on ▾ closes its menu; the split
-// button stands as «● Запись ▾» (same height, radius and ▾)
+// The ▾ menu's items open the one window (no tabs any more): «＋ Импорт» and «Файлы» with the drop zone, «Ссылка» at
+// the link field, «Папка» with the folder picker (without it, here in a browser, the path field opens with the cursor in
+// it); a second click on ▾ closes its menu; the split button stands as «● Запись ▾» (same height, radius and ▾)
 await step('import window modes', async () => {
   await page.evaluate(() => switchAppView('libtable'));
   await sleep(300);
@@ -1818,48 +2022,44 @@ await step('import window modes', async () => {
   await page.click('#strip-import');
   await sleep(400);
   expect(await page.isVisible('#modal-import'), '«＋ Импорт» did not open the window');
-  expect(await head() === 'Импорт' && await vis('#imp-empty') && await vis('#imp-link-row') && await vis('#imp-path-row'), '«＋ Импорт» does not show everything');
-  expect(await vis('#imp-sound'), '«＋ Импорт» does not show the processing');
-  expect(await page.getAttribute('#imp-modes [data-imp-mode="all"]', 'aria-checked') === 'true', 'the segment «Все параметры» is not chosen');
+  expect(await head() === 'Импорт' && await vis('#imp-drop') && await vis('#imp-presets'), '«＋ Импорт» does not show the drop zone and the modes');
+  expect(!(await vis('#imp-modes')), 'the tabs of the window are still there');
   await page.evaluate(() => closeModal('import'));
   await sleep(250);
-  const modes = { files: ['Импорт файлов', '#imp-empty'], folder: ['Импорт папки', '#imp-folder-empty'], link: ['Импорт по ссылке', '#imp-link-row'] };
-  for (const [mode, [title, own]] of Object.entries(modes)) {
+  const own = { files: null, folder: ['#imp-path-row', 'local-path-input'], link: ['#imp-link-row', 'url-import-input'] };
+  for (const [mode, field] of Object.entries(own)) {
     await page.click('#strip-import-more');
     await sleep(200);
     await page.click(`#imp-menu [data-imp="${mode}"]`);
-    await sleep(400);
-    expect(await head() === title, `${mode}: the head says «${await head()}»`);
-    expect(await vis(own), `${mode}: its own field is not shown`);
-    for (const other of ['#imp-empty', '#imp-folder-empty', '#imp-link-row', '#imp-path-row']) {
-      const shown = await vis(other);
-      const want = other === own || (mode === 'folder' && other === '#imp-path-row');
-      expect(shown === want, `${mode}: ${other} is ${shown ? 'shown' : 'hidden'}`);
+    try {
+      await until(() => !document.getElementById('modal-import').classList.contains('hidden'), `${mode}: the window did not open`);
+      // «Папка»: the path field once the server has said there is no folder picker here
+      if (field) await until((id) => document.activeElement?.id === id, `${mode}: the cursor is not in its field`, 5000, field[1]);
+      else await sleep(300);
+      expect(await head() === 'Импорт' && await vis('#imp-drop'), `${mode}: not the one window («${await head()}»)`);
+      for (const row of ['#imp-link-row', '#imp-path-row']) {
+        const want = !!field && field[0] === row;
+        expect(await vis(row) === want, `${mode}: ${row} is ${want ? 'hidden' : 'shown'}`);
+      }
+    } finally {
+      await page.evaluate(() => closeModal('import'));
+      await sleep(250);
     }
-    expect(await vis('#upload-model') && await vis('#upload-language') && await vis('#upload-speakers'), `${mode}: the recognition card is not whole`);
-    expect(await page.getAttribute(`#imp-modes [data-imp-mode="${mode}"]`, 'aria-checked') === 'true', `${mode}: its segment is not chosen`);
-    if (mode === 'link') {
-      expect(await page.evaluate(() => document.activeElement?.id) === 'url-import-input', '«Ссылка»: the cursor is not in the link');
-      expect(/YouTube/.test(await page.textContent('#modal-import .imp-link-lead')), '«Ссылка»: no hint of what a link can be');
-    }
+  }
+  // «Папка…» in the window: the same path field without the Windows picker
+  await page.evaluate(() => openImportDialog({}));
+  await sleep(300);
+  try {
+    await page.click('#imp-add-folder');
+    await until(() => !document.getElementById('imp-path-row').classList.contains('hidden'), '«Папка…» did not open the path field');
+  } finally {
     await page.evaluate(() => closeModal('import'));
     await sleep(250);
   }
-  // the segmented control switches the mode inside the window
-  await page.evaluate(() => openImportDialog({ mode: 'files' }));
-  await sleep(300);
-  await page.click('#imp-modes [data-imp-mode="link"]');
-  await sleep(200);
-  expect(await head() === 'Импорт по ссылке' && await vis('#imp-link-row') && !(await vis('#imp-empty')), 'the segment did not switch to the link');
-  await page.click('#imp-modes [data-imp-mode="all"]');
-  await sleep(200);
-  expect(await head() === 'Импорт' && await vis('#imp-empty') && await vis('#imp-path-row'), 'the segment did not switch to everything');
-  await page.evaluate(() => closeModal('import'));
-  await sleep(250);
-  // Ctrl+O: the files mode
+  // Ctrl+O: the window
   await page.keyboard.press('Control+o');
   await sleep(400);
-  expect(await head() === 'Импорт файлов', 'Ctrl+O did not open the files mode');
+  expect(await page.isVisible('#modal-import') && await vis('#imp-drop'), 'Ctrl+O did not open the window');
   await page.evaluate(() => closeModal('import'));
   await sleep(250);
   // a second click on ▾ closes its menu
@@ -2710,7 +2910,7 @@ await step('dashboard: a past year, the comparison', async () => {
   await page.click('#db-periods button >> nth=3');
   await until(() => DB.data && DB.data.period === 'year', 'the year did not come');
   expect(await name() === String(year), `the current year is not named: ${await name()}`);
-  expect(await page.locator('#db-nav button[data-click="dbToCurrent"]').count() === 0, '«Текущий период» on the current period');
+  expect(await page.locator('#db-now button[data-click="dbToCurrent"]').count() === 0, '«Текущий период» on the current period');
   expect(await page.isDisabled('#db-nav button[data-click="dbShiftPeriod"] >> nth=1'), '› is open on the current period');
   expect(await page.evaluate(() => DB.data.buckets.length === 12 && DB.data.buckets[0].kind === 'month'), 'the year is not by month');
   await page.click('#db-nav button[data-click="dbShiftPeriod"] >> nth=0');
@@ -2718,7 +2918,7 @@ await step('dashboard: a past year, the comparison', async () => {
   expect(await name() === String(year - 1), `the year before is not named: ${await name()}`);
   expect(await page.evaluate(() => DB.data.start) === `${year - 1}-01-01`, 'not the year before');
   expect(!(await page.isDisabled('#db-nav button[data-click="dbShiftPeriod"] >> nth=1')), '› is shut on a past period');
-  expect(await page.textContent('#db-nav button[data-click="dbToCurrent"]') === 'Текущий период', 'the way back is not «Текущий период»');
+  expect(await page.textContent('#db-now button[data-click="dbToCurrent"]') === 'Текущий период', 'the way back is not «Текущий период»');
   // the seed has nothing in the year before: «Время без встреч» is «—» with no comparison under it
   const focus = () => page.evaluate(() => {
     const i = dbPrefs().kpis.indexOf('focus'), el = document.querySelectorAll('#db-grid .db-kts .db-kt')[i];
@@ -2741,10 +2941,10 @@ await step('dashboard: a past year, the comparison', async () => {
   await sleep(500);
   page.off('request', count);
   expect(asked === 0, `the same week asked again: ${asked}`);
-  await page.click('#db-nav button[data-click="dbToCurrent"]');
+  await page.click('#db-now button[data-click="dbToCurrent"]');
   await until(() => DB.data && !DB.data.past && DB.data.period === 'year', '«Текущий период» did not return');
   expect(await name() === String(year), '«Текущий период» did not name the current year');
-  expect(await page.locator('#db-nav button[data-click="dbToCurrent"]').count() === 0, '«Текущий период» stayed');
+  expect(await page.locator('#db-now button[data-click="dbToCurrent"]').count() === 0, '«Текущий период» stayed');
   expect(await page.locator('#db-grid .db-w-load .db-week-name').count() === 0, 'the current week is named as a past one');
   // the week: «год назад» says so under the figures, «С предыдущим» back to the week before
   await page.click('#db-periods button >> nth=0');
@@ -2765,7 +2965,7 @@ await step('dashboard: a past year, the comparison', async () => {
   expect(await page.evaluate(() => DB.past.monday === DB.data.start && document.querySelector('#db-grid .db-w-load .db-week-name').textContent === dbSpanName()),
     '«Нагрузка недели» is not of the week shown');
   if (shots) await page.screenshot({ path: `${shots}/db-load-past-week.png` });
-  await page.click('#db-nav button[data-click="dbToCurrent"]');
+  await page.click('#db-now button[data-click="dbToCurrent"]');
   await until(() => DB.data && !DB.data.past, 'the current week did not return');
 });
 
@@ -2860,6 +3060,89 @@ await step('a large library is drawn in parts', async () => {
   expect(r.keyed, 'the arrow key did not reach the next row, not drawn yet');
   expect(r.picked === r.ids, `Ctrl+A picked ${r.picked} of ${r.ids}`);
   expect(r.all === r.ids && !r.more, `scrolled to the end, ${r.all} of ${r.ids} rows drawn`);
+});
+
+// «Записи» as a file manager's list (asked by the user): a group's row folds its rows and keeps its count, the folded
+// groups are kept per grouping and their rows are out of the order of Shift and the arrows; the box over the rows'
+// boxes selects all shown, shows a dash for some and clears all; the bar offers «Выбрать все (N)»
+await step('records: group rows and select all', async () => {
+  await page.evaluate(() => { switchAppView('libtable'); state.multi.clear(); LT.chip = 'all'; ltSave({ sort: 'date', dir: 'desc', group: 'day', view: 'table', collapsed: {}, feature: '', folderFilter: '' }); renderLibTable(); });
+  await until(() => document.querySelectorAll('#lt-body .lt-grp').length >= 2, 'no group rows');
+  const look = () => page.evaluate(() => {
+    const g = document.querySelector('#lt-body .lt-grp');
+    const key = g.dataset.grp;
+    const mine = state.meetings.filter(m => String(m.recorded_at || m.created_at).slice(0, 10) === key).map(m => m.id);
+    return { key, open: g.getAttribute('aria-expanded'), n: g.querySelector('.lt-grp-n').textContent, mine,
+      drawn: mine.filter(id => document.querySelector(`#lt-body [data-mid="${id}"]`)).length,
+      vis: mine.filter(id => LT.vis.includes(id)).length, ids: mine.filter(id => LT.ids.includes(id)).length,
+      kept: (ltPrefs().collapsed.day || []).includes(key) };
+  });
+  const a = await look();
+  expect(a.open === 'true' && a.n === String(a.mine.length) && a.drawn === a.mine.length && a.vis === a.mine.length, `the group open: ${JSON.stringify(a)}`);
+  await page.click('#lt-body .lt-grp');
+  await until(() => document.querySelector('#lt-body .lt-grp')?.getAttribute('aria-expanded') === 'false', 'the group did not fold');
+  const b = await look();
+  expect(b.n === a.n && b.drawn === 0 && b.vis === 0 && b.ids === a.mine.length && b.kept, `the group folded: ${JSON.stringify(b)}`);
+  // the arrows skip the folded rows
+  const skip = await page.evaluate(ids => { LT.cur = null; ltMove(1); return !ids.includes(LT.cur); }, a.mine);
+  expect(skip, 'an arrow went to a folded row');
+  await page.click('#lt-body .lt-grp');
+  await until(() => document.querySelector('#lt-body .lt-grp')?.getAttribute('aria-expanded') === 'true', 'the group did not open');
+  const c = await look();
+  expect(c.n === a.n && c.drawn === a.mine.length && !c.kept, `the group opened again: ${JSON.stringify(c)}`);
+
+  // «Выбрать все»: the box in the bar of the column names stands over the rows' boxes
+  const allBox = () => page.$eval('#lt-body [data-cbx-all]', el => el.getAttribute('aria-checked'));
+  const xs = await page.evaluate(() => [document.querySelector('#lt-body [data-cbx-all]'), document.querySelector('#lt-body .lt-row .lt-cbx')]
+    .map(el => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }));
+  expect(Math.abs(xs[0][0] - xs[1][0]) <= 1 && xs[0][1] === xs[1][1], `the box over the boxes: ${JSON.stringify(xs)}`);
+  expect(await allBox() === 'false', 'the box is ticked with nothing selected');
+  await page.click('#lt-body [data-cbx-all]');
+  await until(() => state.multi.size === LT.ids.length && document.querySelector('#lt-body [data-cbx-all]').getAttribute('aria-checked') === 'true', '«Выбрать все» did not select every recording');
+  expect(await page.locator('#lt-bar .lt-sa-all').count() === 0, '«Выбрать все» is offered with all selected');
+  await page.click('#lt-body .lt-row .lt-cbx');
+  await until(() => document.querySelector('#lt-body [data-cbx-all]').getAttribute('aria-checked') === 'mixed', 'the box is not mixed with some selected');
+  expect(await page.$eval('#lt-body [data-cbx-all]', el => el.classList.contains('mixed')), 'the mixed box has no dash');
+  const offer = await page.evaluate(() => [document.querySelector('#lt-bar .lt-sa-all')?.textContent, t('ltSelectAllN').replace('{n}', LT.ids.length)]);
+  expect(offer[0] === offer[1], `the bar's «Выбрать все»: ${JSON.stringify(offer)}`);
+  await page.click('#lt-bar .lt-sa-all');
+  await until(() => state.multi.size === LT.ids.length && document.querySelector('#lt-body [data-cbx-all]').getAttribute('aria-checked') === 'true', 'the bar\'s «Выбрать все» did not select all');
+  await page.click('#lt-body [data-cbx-all]');
+  await until(() => !state.multi.size && document.querySelector('#lt-body [data-cbx-all]').getAttribute('aria-checked') === 'false'
+    && !document.getElementById('lt-bar').classList.contains('lt-selbar'), 'the box did not clear the selection');
+});
+
+// «Записи»: the dates are full dates under a day's row too; the durations of the list share one form (H:MM:SS for all
+// once one lasts an hour, MM:SS otherwise) and one right edge (asked by the user: 00:03, 01:00:57 and 18:51 side by side)
+await step('records: full dates and one form of the durations', async () => {
+  await page.evaluate(() => { switchAppView('libtable'); state.multi.clear(); LT.chip = 'all'; ltSave({ sort: 'date', dir: 'desc', group: 'day', view: 'table', collapsed: {}, feature: '', folderFilter: '' }); renderLibTable(); });
+  await until(() => document.querySelectorAll('#lt-body .lt-row').length > 0, 'no rows');
+  // the dates: the day and the time under a day's row, in both date columns
+  const dates = await page.$$eval('#lt-body .lt-row :is(.lt-c-date, .lt-c-added) span', els => els.map(e => e.textContent));
+  expect(dates.length && dates.every(d => /^\d\d\.\d\d(\.\d\d)? \d\d:\d\d$/.test(d)), `a date column without its date: ${JSON.stringify(dates)}`);
+
+  // the durations: MM:SS for all while none lasts an hour, H:MM:SS for all once one does, one right edge
+  const durs = () => page.evaluate(() => [...document.querySelectorAll('#lt-body .lt-row .lt-c-duration .lt-mono')]
+    .map(e => ({ text: e.textContent, right: Math.round(e.getBoundingClientRect().right * 10) / 10 })));
+  const short = await durs();
+  const longNow = await page.evaluate(() => LT.longDur);
+  expect(short.length && short.every(d => (longNow ? /^\d+:\d\d:\d\d$/ : /^\d\d:\d\d$/).test(d.text)), `the short durations: ${JSON.stringify(short)}`);
+  const real = await page.evaluate(() => {
+    const was = state.meetings.map(m => m.duration);
+    [3, 3657, 1131].forEach((d, i) => { if (state.meetings[i]) state.meetings[i].duration = d; });
+    renderLibTable();
+    return was;
+  });
+  try {
+    const long = await durs();
+    const texts = long.map(d => d.text);
+    expect(['0:00:03', '0:18:51', '1:00:57'].every(x => texts.includes(x)) && texts.every(x => /^\d+:\d\d:\d\d$/.test(x)), `the durations are not in one form: ${JSON.stringify(long)}`);
+    expect(new Set(long.map(d => d.right)).size === 1, `the durations do not end at one edge: ${JSON.stringify(long)}`);
+    const head = await page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('#lt-body .lt-hc[data-col="duration"] .lt-th')); return Math.round(r.getBoundingClientRect().right * 10) / 10; });
+    expect(Math.abs(head - long[0].right) <= 1, `the duration's name is not over its right edge: ${head} / ${long[0].right}`);
+  } finally {
+    await page.evaluate(was => { state.meetings.forEach((m, i) => { m.duration = was[i]; }); renderLibTable(); }, real);
+  }
 });
 
 // A progress event redraws only that recording's row of «Записи», not the sorted table of every recording
@@ -3132,12 +3415,15 @@ await step('today counts the time in meetings', async () => {
     // today's day view, whatever an earlier step left (another day, the week)
     TD.cal.anchor = null; dbSave({ span: 'day' });
     switchAppView('home'); renderHomeNow();
-    return [min];
+    // only today counts: a check run just after midnight has less of the 50 minutes in today
+    const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
+    // a recording counts for the day it began on: after midnight the two begun yesterday drop out
+    const since = (now - midnight) / 60e3;
+    return [min, since >= 50 ? 50 : since >= 40 ? 40 : 10];
   });
-  expect(Math.abs(r[0] - 50) <= 1, `the minutes in meetings: ${r[0]} (50 expected: 40 overlapping, 10 of the running one)`);
+  expect(Math.abs(r[0] - r[1]) <= 1, `the minutes in meetings: ${r[0]} (${Math.round(r[1])} expected: 40 overlapping, 10 of the running one, today's part)`);
   await until(() => [...document.querySelectorAll('.td-pill')].some(x => /на встречах/.test(x.textContent)), 'no «на встречах» in the head of «Сегодня»');
-  // with a meeting of the calendar today: one pill of the time in meetings, the hours planned in its tip (found in the
-  // audit: «0,8 ч во встречах» and «на встречах 46 мин» side by side)
+  // with a meeting of the calendar today: still the one pill of the time in meetings
   const pills = await page.evaluate(() => {
     const keep = [home.events, home.calConfigured], now = Date.now();
     home.events = [{ id: 'g32', title: 'Планёрка', s: new Date(now - 30 * 60e3), e: new Date(now + 15 * 60e3) }];
@@ -3148,8 +3434,9 @@ await step('today counts the time in meetings', async () => {
     box.innerHTML = html;
     return [...box.querySelectorAll('.td-pill')].map(x => [x.textContent, x.title]);
   });
-  const timed = pills.filter(([text]) => /встреч/.test(text) && /\d/.test(text) && !/^\d+ встреч/.test(text));
-  expect(timed.length === 1 && /^на встречах/.test(timed[0][0]) && /0,8 ч/.test(timed[0][1]), `the time in meetings in the head: ${JSON.stringify(pills)}`);
+  // today's head: the time actually spent in meetings, nothing else (asked by the user: no plan of the day, no hours
+  // worked — they are in «Рабочий день»)
+  expect(pills.length === 1 && /^на встречах/.test(pills[0][0]) && !pills[0][1], `the head of today: ${JSON.stringify(pills)}`);
 });
 
 // «Это другой человек» lists the names in alphabetical order (asked by the user): the speakers of the recording, then
@@ -3227,20 +3514,20 @@ await step('people lists in alphabetical order', async () => {
   expect(sp.list === abc && sp.match === abc && sp.chips === abc, `«Участники»: ${JSON.stringify(sp)}`);
 });
 
-// «Очередь» as the island of the top strip and the load of the status bar: each opens its window next to it, Escape
-// and a click outside close it
+// «Обработка» as the chip of the top strip and the load of the status bar: the chip opens its drawer at the right edge
+// under the strip, the load its window next to it; Escape and a click outside close them
 await step('queue and load windows', async () => {
   expect(await page.locator('#rail-jobs').count() === 0, 'the rail still has its «Очередь»');
-  await page.evaluate(() => { state.queue = [{ id: 9902, state: 'running', kind: 'transcribe', title: 'Тест', progress: 40, position: 0 }]; renderJobsIsland(); });
-  expect(await page.isVisible('#strip-island'), 'no island while a job runs');
-  await page.click('#strip-island');
+  await page.evaluate(() => { state.queue = [{ id: 9902, state: 'running', kind: 'transcribe', title: 'Тест', progress: 40, position: 0 }]; renderQueueChip(); });
+  expect(await page.isVisible('#q-btn'), 'no chip while a job runs');
+  await page.click('#q-btn');
   await sleep(300);
-  expect(await page.isVisible('#jobs-pop'), 'the queue window did not open');
-  const r = await page.evaluate(() => [document.getElementById('jobs-pop').getBoundingClientRect(), document.getElementById('strip-island').getBoundingClientRect()].map(x => [x.top, x.right, x.bottom]));
-  expect(r[0][0] >= r[1][2] && Math.abs(r[0][1] - r[1][1]) < 2, `the queue window is not under the island: ${JSON.stringify(r)}`);
+  expect(await page.isVisible('#q-pop'), 'the drawer did not open');
+  const r = await page.evaluate(() => [document.getElementById('q-pop').getBoundingClientRect(), document.getElementById('app-strip').getBoundingClientRect()].map(x => [x.top, x.right, x.bottom]));
+  expect(Math.abs(r[0][0] - r[1][2]) < 2 && Math.abs(r[0][1] - page.viewportSize().width) < 2, `the drawer is not under the strip at the right edge: ${JSON.stringify(r)}`);
   await page.keyboard.press('Escape');
-  expect(!(await page.isVisible('#jobs-pop')), 'Escape did not close the queue window');
-  await page.evaluate(() => { state.queue = []; renderJobsIsland(); clearTimeout(island.doneTimer); island.doneTimer = null; island.html = ''; document.getElementById('strip-island').classList.add('hidden'); });
+  expect(!(await page.isVisible('#q-pop')), 'Escape did not close the drawer');
+  await page.evaluate(() => { state.queue = []; clearTimeout(qd.doneTimer); qd.doneTimer = null; qd.chip = ''; renderQueueChip(); });
   await page.click('#sb-load');
   await sleep(500);
   expect(await page.isVisible('#load-pop'), 'the load window did not open');
@@ -3304,37 +3591,33 @@ await step('pending race', async () => {
   expect(st.pending == null && !st.cls && !st.inert && st.id === 1, `the screen stayed pending: ${JSON.stringify(st)}`);
 });
 
-// The queue's island: the ring alone when the strip tells about the only job (the queue's window is opened from
-// here alone); «Готово» only after an island in sight and not after a cancel; its window closes with it
-await step('queue island', async () => {
-  // the only job is the recording the strip tells about: the ring alone, still opening the queue
+// The chip «Обработка»: the ring, the step and the percent of the job running; «Готово» only after a chip in sight and
+// not after a cancel; the drawer stays open with the queue empty
+await step('queue chip', async () => {
   const r = await page.evaluate(() => {
     const m = state.meetings[0];
-    state.queue = [{ id: m.id, state: 'running', kind: 'transcribe', title: m.title, progress: 30, position: 1 }];
-    strip.kind = 'after'; strip.click = m.id;
-    renderJobsIsland();
-    const el = document.getElementById('strip-island');
-    return { hidden: el.classList.contains('hidden'), cls: el.className, text: el.textContent.trim(), w: el.getBoundingClientRect().width };
+    state.queue = [{ id: 9951, state: 'running', kind: 'transcribe', title: m.title, progress: 30, position: 1 }];  // not a recording of the list: its own percent
+    renderQueueChip();
+    const el = document.getElementById('q-btn');
+    return { hidden: el.classList.contains('hidden'), ring: !!el.querySelector('.q-ring'), text: el.querySelector('.q-long')?.textContent || '' };
   });
-  expect(!r.hidden && /st-island-ring/.test(r.cls) && !r.text, 'no compact island');
-  await page.evaluate(() => document.getElementById('strip-island').click());
+  expect(!r.hidden && r.ring && /\b30%/.test(r.text), `the chip of a job running: ${JSON.stringify(r)}`);
+  await page.evaluate(() => document.getElementById('q-btn').click());
   await sleep(300);
-  expect(await page.isVisible('#jobs-pop'), 'the compact island does not open the queue');
-  // the job ends: «Готово», and the window opened from the island closes with it
-  await page.evaluate(() => { state.queue = []; renderJobsIsland(); });
-  expect(/st-island-done/.test(await page.getAttribute('#strip-island', 'class')), 'no «Готово»');
-  // «Готово» stays 2.6 s (pult.js doneTimer), then the queue is read again: up to 5 s on a slow runner
-  const gone = () => {
-    const shown = (id) => { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden') && el.getClientRects().length > 0; };
-    return !shown('strip-island') && !shown('jobs-pop');
-  };
-  await until(gone, 'the island or its window stayed', 5000);
+  expect(await page.isVisible('#q-pop'), 'the chip does not open the drawer');
+  // the job ends: «Готово» for a moment, then the chip goes; the drawer stays, saying the queue is empty
+  await page.evaluate(() => { state.queue = []; renderQueueChip(); renderQueueDrawer(); });
+  expect(/q-done/.test(await page.getAttribute('#q-btn', 'class')), 'no «Готово»');
+  // «Готово» stays 2.6 s (queue.js doneTimer): up to 5 s on a slow runner
+  await until(() => document.getElementById('q-btn').classList.contains('hidden'), 'the chip stayed', 5000);
+  expect(await page.isVisible('#q-pop .qd-empty'), 'the drawer does not say the queue is empty');
+  await page.evaluate(() => closeQueueDrawer());
   // cancelled: no «Готово»
-  await page.evaluate(() => { const m = state.meetings[0]; state.queue = [{ id: m.id, state: 'running', kind: 'analysis', title: m.title, progress: 3, position: 1 }]; strip.kind = 'free'; renderJobsIsland(); islandCancelled(); renderJobsIsland(); state.queue = []; renderJobsIsland(); });
-  expect(!(await page.isVisible('#strip-island')), '«Готово» after a cancel');
+  await page.evaluate(() => { const m = state.meetings[0]; state.queue = [{ id: m.id, state: 'running', kind: 'analysis', title: m.title, progress: 3, position: 1 }]; renderQueueChip(); queueCancelled(); renderQueueChip(); state.queue = []; renderQueueChip(); });
+  expect(!(await page.isVisible('#q-btn')), '«Готово» after a cancel');
   // never visible: no «Готово»
-  await page.evaluate(() => { state.queue = []; renderJobsIsland(); });
-  expect(!(await page.isVisible('#strip-island')), '«Готово» with nothing before');
+  await page.evaluate(() => { state.queue = []; renderQueueChip(); });
+  expect(!(await page.isVisible('#q-btn')), '«Готово» with nothing before');
 });
 
 // «Не мешать на встречах»: the queue's window tells a meeting going on from the pause after it, the pause counts
@@ -3350,26 +3633,26 @@ await step('queue window meeting states', async () => {
   await page.route('**/api/queue/*/run-now', r => { ran.push(r.request().url()); return json(r, { ok: true }); });
   try {
     await page.evaluate(() => { strip.kind = 'free'; return loadQueue(); });
-    expect((await page.textContent('#strip-island')).includes('Ждут конца встречи'), 'the island does not say a meeting goes on');
-    await page.click('#strip-island');
+    expect((await page.textContent('#q-btn .q-long')).includes('Ждут конца встречи'), 'the chip does not say a meeting goes on');
+    await page.click('#q-btn');
     await sleep(300);
-    let sub = await page.textContent('#jobs-pop .vx-sub');
+    let sub = await page.textContent('#q-pop .qd-hold');
     expect(sub.startsWith('Идёт встреча'), `the window during a meeting: ${sub}`);
     // only the transcription waits for the meeting: «Начать сейчас» under it alone
-    expect(await page.locator('#jobs-pop .vx-prow-go button').count() === 1, 'no «Начать сейчас» on the transcription alone');
-    expect((await page.textContent('#jobs-pop .vx-prow-go button')).trim() === 'Начать сейчас', 'the button text');
+    expect(await page.locator('#q-pop .qd-go').count() === 1, 'no «Начать сейчас» on the transcription alone');
+    expect((await page.textContent('#q-pop .qd-go')).trim() === 'Начать сейчас', 'the button text');
     // the pause after the meeting: its time left, counting down
     hold = { kind: 'pause', reason: 'recording', until: Date.now() / 1000 + 100, left: 100 };
     await page.evaluate(() => loadQueue());
-    sub = await page.textContent('#jobs-pop .vx-sub');
+    sub = await page.textContent('#q-pop .qd-hold');
     expect(/^Пауза после встречи · 1:(40|39)/.test(sub), `the window during the pause: ${sub}`);
-    expect(/^Пауза после встречи 1:(40|39)/.test((await page.textContent('#strip-island')).trim()), 'the island does not count the pause');
-    expect(/начнётся через 1:(40|39)/.test(await page.textContent('#jobs-pop .vx-prow')), 'the item does not count the pause');
+    expect(/^Пауза после встречи 1:(40|39)/.test((await page.textContent('#q-btn .q-long')).trim()), 'the chip does not count the pause');
+    expect(/начнётся через 1:(40|39)/.test(await page.textContent('#q-pop .qd-next .qd-row')), 'the item does not count the pause');
     await sleep(2100);
-    sub = await page.textContent('#jobs-pop .vx-sub');
+    sub = await page.textContent('#q-pop .qd-hold');
     expect(/^Пауза после встречи · 1:3\d/.test(sub), `the pause does not count down: ${sub}`);
     // «Начать сейчас»: the question first; «Отмена» starts nothing, «Да, начать сейчас» starts it
-    await page.click('#jobs-pop .vx-prow-go button');
+    await page.click('#q-pop .qd-go');
     await sleep(300);
     expect((await page.textContent('[role="dialog"] .vx-dlg')).includes('Пауза после встречи'), 'no question before the start');
     await page.click('[role="dialog"] button[data-a="no"]');
@@ -3377,15 +3660,15 @@ await step('queue window meeting states', async () => {
     expect(ran.length === 0, 'started without «Да»');
     hold = { kind: 'meeting', reason: 'call' };
     await page.evaluate(() => loadQueue());
-    if (!(await page.isVisible('#jobs-pop'))) await page.click('#strip-island');  // a click in the question closes it, as «Отменить всё»
+    if (!(await page.isVisible('#q-pop'))) await page.click('#q-btn');  // a click in the question closes it, as «Отменить всё»
     await sleep(300);
-    await page.click('#jobs-pop .vx-prow-go button');
+    await page.click('#q-pop .qd-go');
     await sleep(300);
     expect((await page.textContent('[role="dialog"] .vx-dlg')).includes('Идёт встреча'), 'the question during a meeting');
     await page.click('[role="dialog"] button[data-a="yes"]');
     await sleep(400);
     expect(ran.length === 1 && /\/api\/queue\/9911\/run-now$/.test(ran[0]), `run-now: ${ran}`);
-    await page.evaluate(() => closeJobsPop());
+    await page.evaluate(() => closeQueueDrawer());
   } finally {
     await page.unroute('**/api/queue');
     await page.unroute('**/api/queue/paused');
@@ -3395,7 +3678,7 @@ await step('queue window meeting states', async () => {
 });
 
 // «Фоновая обработка» (app/queue_window.py): the automatic jobs wait until the computer is free or for the schedule;
-// the island, the queue window and its item say which, and «Начать сейчас» lets one go after the question
+// the chip, the drawer and its item say which, and «Начать сейчас» lets one go after the question
 await step('queue window background reason', async () => {
   let win = { kind: 'schedule', from: '19:00' };
   const ran = [];
@@ -3406,17 +3689,17 @@ await step('queue window background reason', async () => {
   await page.route('**/api/queue/*/run-now', r => { ran.push(r.request().url()); return json(r, { ok: true }); });
   try {
     await page.evaluate(() => { strip.kind = 'free'; return loadQueue(); });
-    expect((await page.textContent('#strip-island')).includes('Ждут расписания: с 19:00'), `the island: ${await page.textContent('#strip-island')}`);
-    await page.click('#strip-island');
+    expect((await page.textContent('#q-btn .q-long')).includes('Ждут расписания: с 19:00'), `the chip: ${await page.textContent('#q-btn .q-long')}`);
+    await page.click('#q-btn');
     await sleep(300);
-    const sub = await page.textContent('#jobs-pop .vx-sub');
+    const sub = await page.textContent('#q-pop .qd-hold');
     expect(sub.startsWith('Расшифровка и анализ ждут расписания: с 19:00'), `the window: ${sub}`);
-    const rows = await page.$$eval('#jobs-pop .vx-prow .vx-val', els => els.map(e => e.textContent.trim()));
+    const rows = await page.$$eval('#q-pop .qd-next .qd-val', els => els.map(e => e.textContent.trim()));
     expect(rows[0] === 'ждёт расписания: с 19:00', `the held item: ${rows}`);
     expect(rows[1] !== rows[0], `the translation does not wait for the schedule: ${rows}`);
-    expect(await page.locator('#jobs-pop .vx-prow-go button').count() === 1, '«Начать сейчас» on the held item alone');
-    if (process.env.SHOTS) await page.locator('#jobs-pop').screenshot({ path: `${process.env.SHOTS}/queue-when-window-schedule.png` });
-    await page.click('#jobs-pop .vx-prow-go button');
+    expect(await page.locator('#q-pop .qd-go').count() === 1, '«Начать сейчас» on the held item alone');
+    if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/queue-when-window-schedule.png` });
+    await page.click('#q-pop .qd-go');
     await sleep(300);
     const dlg = await page.textContent('[role="dialog"] .vx-dlg');
     expect(dlg.includes('Фоновая обработка') && dlg.includes('Ждёт расписания'), `the question: ${dlg}`);
@@ -3425,12 +3708,12 @@ await step('queue window background reason', async () => {
     expect(ran.length === 1 && /\/api\/queue\/9921\/run-now$/.test(ran[0]), `run-now: ${ran}`);
     win = { kind: 'idle' };
     await page.evaluate(() => loadQueue());
-    expect((await page.textContent('#strip-island')).includes('Ждут свободного компьютера'), 'the island while the computer is busy');
-    if (!(await page.isVisible('#jobs-pop'))) await page.click('#strip-island');
+    expect((await page.textContent('#q-btn .q-long')).includes('Ждут свободного компьютера'), 'the chip while the computer is busy');
+    if (!(await page.isVisible('#q-pop'))) await page.click('#q-btn');
     await sleep(300);
-    expect((await page.textContent('#jobs-pop .vx-prow .vx-val')).trim() === 'ждёт, пока компьютер свободен', 'the item while the computer is busy');
-    if (process.env.SHOTS) await page.locator('#jobs-pop').screenshot({ path: `${process.env.SHOTS}/queue-when-window-idle.png` });
-    await page.evaluate(() => closeJobsPop());
+    expect((await page.textContent('#q-pop .qd-next .qd-val')).trim() === 'ждёт, пока компьютер свободен', 'the item while the computer is busy');
+    if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/queue-when-window-idle.png` });
+    await page.evaluate(() => closeQueueDrawer());
   } finally {
     await page.unroute('**/api/queue');
     await page.unroute('**/api/queue/paused');
@@ -4191,7 +4474,8 @@ await step('task text edited in the cards', async () => {
   await page.evaluate(() => switchAppView('tasks'));
   await until(() => (TK.data.tasks || []).length > 0, 'no tasks', 5000);
   const r = await page.evaluate(() => {
-    const view = TK.view;
+    const view = TK.view, scope = TK.scope;
+    TK.scope = 'all';  // the full list: the summary by person has no cards
     setTasksView('cards');
     const id = TK.data.tasks[0].id;
     editTaskText(id);
@@ -4199,6 +4483,7 @@ await step('task text edited in the cards', async () => {
     const ok = !!input && document.activeElement === input;
     if (input) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     setTasksView(view);
+    TK.scope = scope;
     return ok;
   });
   expect(r, 'no field to edit the text of a card');
@@ -4451,44 +4736,61 @@ await step('export menu', async () => {
   await page.setViewportSize({ width: 1300, height: 860 });
 });
 
-// Work modes (asked by the user): «Режим» and its switch in the head of «Сегодня» (an icon each, the name on the one in
-// force), arrows move along it, the strip under the head says what the mode does; the gear opens «Режимы работы», where a
-// change (the transcription, the note and one of its parts, the screen) is saved at once and the strip and the settings
-// follow. The switch stands on the head's row in one height with «День · Неделя · Месяц» (measured, not by eye)
+// Work modes (asked by the user): a card for each mode in the strip of «Сегодня» (the icon, the name, a line of what it
+// does), the one in force marked; arrows move along them, the strip under them says what the mode does; the tile
+// «Настроить…» opens «Режимы работы», where a change (the transcription, the note and one of its parts, the screen) is
+// saved at once and the strip and the settings follow. Every card the same width and height in one row, whichever is on
+// (measured, not by eye)
 await step('work modes: switch, editor, strip', async () => {
   const strip = () => page.evaluate(() => document.getElementById('td-mode').textContent);
   await page.evaluate(() => { document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(m => m.classList.add('hidden')); dbSave({ span: 'day' }); switchAppView('home'); });
   await until(() => document.querySelectorAll('#td-modes [role="radio"]').length >= 4 && !document.getElementById('td-mode').classList.contains('hidden'),
-    'the mode switch or its strip is not drawn');
+    'the mode cards or their strip are not drawn');
+  const cards = () => page.evaluate(() => [...document.querySelectorAll('#td-modes [role="radio"], #td-modes-gear')].map(c => {
+    const r = c.getBoundingClientRect();
+    return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(',');
+  }));
   const box = await page.evaluate(() => {
-    const r = el => el.getBoundingClientRect();
-    const seg = r(document.getElementById('td-modes')), spans = r(document.getElementById('td-spans')), gear = r(document.getElementById('td-modes-gear'));
-    const btns = [...document.querySelectorAll('#td-modes [role="radio"]')].map(r);
-    const shown = [...document.querySelectorAll('#td-modes .wm-lbl')].filter(x => getComputedStyle(x).display !== 'none').length;
-    return { seg: Math.round(seg.height), spans: Math.round(spans.height), mid: Math.round(seg.top + seg.height / 2), gearMid: Math.round(gear.top + gear.height / 2),
-      tops: [...new Set(btns.map(b => Math.round(b.top)))], heights: [...new Set(btns.map(b => Math.round(b.height)))], shown,
-      titled: [...document.querySelectorAll('#td-modes [role="radio"]')].every(b => b.title) };
+    const all = [...document.querySelectorAll('#td-modes [role="radio"], #td-modes-gear')].map(c => c.getBoundingClientRect());
+    const radios = [...document.querySelectorAll('#td-modes [role="radio"]')];
+    const on = radios.filter(b => b.getAttribute('aria-checked') === 'true');
+    return { widths: [...new Set(all.map(b => Math.round(b.width)))], heights: [...new Set(all.map(b => Math.round(b.height)))],
+      tops: [...new Set(all.map(b => Math.round(b.top)))], n: all.length,
+      named: radios.every(b => b.querySelector('.wm-card-n').textContent.trim() && b.querySelector('.wm-card-d').textContent.trim()
+        && b.title.startsWith(b.querySelector('.wm-card-n').textContent)),
+      on: on.length, marked: on.length === 1 && on[0].classList.contains('on') && !!on[0].querySelector('.wm-card-mark svg')
+        && radios.filter(b => b.querySelector('.wm-card-mark svg')).length === 1,
+      inStrip: document.getElementById('td-mode').contains(document.getElementById('td-modes')),
+      headRows: new Set([...document.querySelector('.td-head').children].filter(c => c.offsetParent)
+        .map(c => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2))).size };
   });
-  expect(box.seg === box.spans && box.tops.length === 1 && box.heights.length === 1 && Math.abs(box.mid - box.gearMid) <= 1 && box.shown === 1 && box.titled,
-    `the mode switch is not aligned: ${JSON.stringify(box)}`);
+  expect(box.inStrip && box.headRows === 1, `the cards are not in their strip or the head wraps: ${JSON.stringify(box)}`);
+  // four modes and «Настроить…» in one row at 1300 px, all of one size; every mode named and described; one marked
+  expect(box.widths.length === 1 && box.heights.length === 1 && box.tops.length === 1 && box.n >= 5 && box.named && box.marked,
+    `the mode cards are not aligned or not marked: ${JSON.stringify(box)}`);
+  const before = await cards();
   const first = await page.evaluate(() => document.querySelector('#td-modes [aria-checked="true"]').dataset.mode);
   // a click turns a mode on: its settings written, the strip says what it does
   await page.click('#td-modes [data-mode="sum"]');
   await until(() => document.querySelector('#td-modes [data-mode="sum"]').getAttribute('aria-checked') === 'true'
+    && document.querySelector('#td-modes [data-mode="sum"]').classList.contains('on')
     && state.system.settings.meet_auto_all === 'true' && state.system.settings.call_auto_record === 'true', '«Запись и итоги» did not turn on');
   expect((await strip()).includes(await page.evaluate(() => t('wmRec_calendar_calls'))), `the strip: ${await strip()}`);
-  // the arrows move along the switch
+  const after = await cards();
+  expect(JSON.stringify(after) === JSON.stringify(before), `a card moved or changed its size with the mode: ${before} → ${after}`);
+  // the arrows move along the cards
   await page.focus('#td-modes [data-mode="sum"]');
   await page.keyboard.press('ArrowLeft');
   await until(() => document.querySelector('#td-modes [data-mode="rec"]').getAttribute('aria-checked') === 'true'
     && document.activeElement === document.querySelector('#td-modes [data-mode="rec"]') && state.system.settings.call_auto_record === 'false',
     'ArrowLeft did not move to «Только запись»');
-  // the gear opens the editor on the mode in force
+  expect(JSON.stringify(await cards()) === JSON.stringify(before), 'a card moved or changed its size after the arrow');
+  // «Настроить…» opens the editor on the mode in force
   await page.click('#td-modes-gear');
   await until(() => !document.getElementById('modal-modes').classList.contains('hidden') && document.getElementById('wm-name').value === t('wmName_rec'),
     'the editor did not open on «Только запись»');
   await page.selectOption('#wm-f-transcribe', 'manual');
-  await until(() => document.getElementById('td-mode').textContent.includes(t('wmTx_manual'))
+  await until(() => document.getElementById('td-mode').textContent.includes(t('wmOff_tx'))
     && document.querySelector('#wm-f-summary').closest('.wm-row').hasAttribute('data-dim'), 'the strip did not follow «Расшифровка: вручную»');
   await page.selectOption('#wm-f-transcribe', 'now');
   await until(() => !document.querySelector('#wm-f-summary').closest('.wm-row').hasAttribute('data-dim'), 'the summary row stayed dimmed');
@@ -4573,7 +4875,7 @@ await step('work modes: drawn again in the language of the interface', async () 
     const was = state.uiLang;
     setUILanguage(was === 'en' ? 'ru' : 'en');
     const strip = document.getElementById('td-mode').textContent, sw = document.querySelector('#td-modes [data-mode="off"]').title;
-    const ok = strip.includes(t('wmGrpWhen')) && strip.includes(t('wmGrpAfter')) && sw === t('wmName_off');
+    const ok = strip.includes(t('wmGrpWhen')) && strip.includes(t('wmGrpAfter')) && sw.startsWith(t('wmName_off')) && sw.includes(t('wmDo_none'));
     setUILanguage(was);
     return { ok, strip: strip.slice(0, 80), sw };
   });
@@ -4718,6 +5020,309 @@ await step('recognition in one place', async () => {
   await page.click('#recog-dlg button[data-a="no"]');
   await until(() => !document.getElementById('recog-dlg'), 'the dialog did not close');
   await page.evaluate(async () => { toggleTxModelBar(false); await selectMeeting(1, false); });
+});
+
+// «Задачи» personal (asked by the user: «95% of the tasks are not mine»): no name chosen, the tab asks for it and sums the
+// others up by person, one row each with the right counts, a row unfolding to that person's tasks, the rows on the
+// grid of the column names; with «Мария» chosen it opens on her own tasks (the done ones folded), «Жду от других»
+// holds what she asked others for, and «Остальные» has no row of hers
+await step('tasks: no name, the summary by person', async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(async () => {
+    await tkSaveMyName('');
+    const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv'); };
+    const add = (what, who, due, to_whom = '') => fetch('/api/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ what, who, who_kind: 'part', due_date: due, to_whom }) }).then(r => r.json());
+    const made = [await add('Согласовать бюджет', 'Мария', day(-2)), await add('Отправить протокол', 'Мария', day(0)),
+      await add('Разослать приглашения', 'Мария', day(1)), await add('Прислать смету', 'Олег', day(-3), 'Мария'),
+      await add('Проверить договор', 'Анна', day(2), 'Мария'), await add('Сверить расписание', 'Анна', '')];
+    await fetch(`/api/tasks/${made[2].id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'done' }) });
+    window.__tkMade = made.map(x => x.id);
+    Object.assign(TK, { scope: null, people: [], q: '', filter: 'open', view: 'list', by: 'due', rep: true });
+    TK.pOpen.clear();
+    document.getElementById('tk-q').value = '';
+    switchAppView('tasks');
+  });
+  await until(() => TK.loaded && (TK.data.tasks || []).some(x => x.what === 'Сверить расписание') && document.querySelector('#tk-list .tk-prow'), 'no summary by person', 8000);
+  const r = await page.evaluate(() => {
+    const open = TK.data.tasks.filter(x => x.status !== 'done');
+    const want = {};
+    for (const x of open) {
+      const k = (x.who || '').toLocaleLowerCase();
+      const w = want[k] || (want[k] = { open: 0, over: 0 });
+      w.open += 1;
+      if (x.due_date && x.due_date < TK.data.today) w.over += 1;
+    }
+    const rows = [...document.querySelectorAll('#tk-list .tk-prow')];
+    const got = Object.fromEntries(rows.map(row => [row.dataset.person, { open: +row.children[3].textContent, over: +row.children[4].textContent }]));
+    return { ask: (document.querySelector('#tk-list .tk-meask')?.textContent || '').includes('Чтобы видеть свои задачи, выберите своё имя'),
+      scope: document.querySelector('#tk-filters .tk-chip.tk-on')?.dataset.scope, want, got,
+      keys: rows.map(row => row.dataset.person), taskRows: document.querySelectorAll('#tk-list .tk-row[data-tid]').length };
+  });
+  expect(r.ask, 'no prompt to choose one\'s name');
+  expect(r.scope === 'others', `the tab did not open on the summary: ${r.scope}`);
+  expect(new Set(r.keys).size === r.keys.length, `a person has two rows: ${r.keys}`);
+  expect(JSON.stringify(Object.keys(r.want).sort()) === JSON.stringify([...r.keys].sort()), `not one row per person with open tasks: ${r.keys} / ${Object.keys(r.want)}`);
+  expect(Object.entries(r.want).every(([k, w]) => r.got[k] && r.got[k].open === w.open && r.got[k].over === w.over), `the counts: ${JSON.stringify(r.got)} / ${JSON.stringify(r.want)}`);
+  expect(r.taskRows === 0, 'the summary lists the tasks themselves');
+  // the rows on the grid of the column names: each column at one x in the bar and in every row, the rows one height
+  const g = await page.evaluate(() => {
+    const x = el => Math.round(el.getBoundingClientRect().left);
+    const bar = [...document.querySelectorAll('#tk-list > .tk-colbar[data-pbar] > span')];
+    const rows = [...document.querySelectorAll('#tk-list .tk-prow')];
+    return { n: bar.length, cols: [2, 3, 4, 5, 6].map(i => [x(bar[i]), ...rows.map(row => x(row.children[i]))]),
+      h: rows.map(row => Math.round(row.getBoundingClientRect().height)) };
+  });
+  expect(g.n === 8 && g.cols.every(c => c.every(v => Math.abs(v - c[0]) <= 1)), `the columns of the summary are off: ${JSON.stringify(g)}`);
+  expect(g.h.every(v => v === g.h[0]), `the rows of the summary differ in height: ${g.h}`);
+  // a row unfolds to that person's open tasks, and folds again
+  await page.click('#tk-list .tk-prow[data-person="анна"]');
+  await until(() => document.querySelector('#tk-list .tk-ptasks .tk-row[data-tid]'), 'the row did not unfold', 3000);
+  const opened = await page.evaluate(() => ({
+    who: [...document.querySelectorAll('#tk-list .tk-ptasks .tk-row[data-tid]')].map(row => TK.data.tasks.find(x => x.id === +row.dataset.tid)?.who),
+    want: TK.data.tasks.filter(x => x.who === 'Анна' && x.status !== 'done').length,
+    expanded: document.querySelector('#tk-list .tk-prow[data-person="анна"] .tk-pchev').getAttribute('aria-expanded'),
+  }));
+  expect(opened.who.length === opened.want && opened.who.every(w => w === 'Анна') && opened.expanded === 'true', `the person's tasks: ${JSON.stringify(opened)}`);
+  await page.click('#tk-list .tk-prow[data-person="анна"] .tk-pchev');
+  await until(() => !document.querySelector('#tk-list .tk-ptasks'), 'the chevron did not fold the row', 3000);
+  // «Мои» without a name: the prompt only
+  await page.click('#tk-filters .tk-chip[data-scope="mine"]');
+  await until(() => document.querySelector('#tk-list .tk-meask') && !document.querySelector('#tk-list .tk-row'), '«Мои» without a name shows tasks', 3000);
+});
+
+await step('tasks: my own first', async () => {
+  // the name picked from the prompt: the tab opens on «Мои»
+  await page.click('#tk-list .tk-meask .tk-mini:has-text("Мария")');
+  await until(() => tkMe() === 'мария' && tkScope() === 'mine' && !document.querySelector('#tk-list .tk-meask') && document.querySelector('#tk-list .tk-row[data-tid]'), 'the name did not open «Мои»', 5000);
+  const r = await page.evaluate(() => {
+    const ids = sel => [...document.querySelectorAll(sel)].map(row => TK.data.tasks.find(x => x.id === +row.dataset.tid));
+    const shown = ids('#tk-list .tk-group:not(.tk-fold) .tk-row[data-tid]');
+    return { who: shown.map(x => x.who), n: shown.length, want: TK.data.tasks.filter(x => x.who === 'Мария' && x.status !== 'done').length,
+      first: document.querySelector('#tk-list .tk-group')?.classList.contains('pcard-over'),
+      fold: document.querySelector('#tk-list .tk-fold .pcd-n')?.textContent, foldRows: document.querySelectorAll('#tk-list .tk-fold .tk-row').length,
+      head: document.getElementById('tk-sub').textContent, chip: document.querySelector('#tk-filters .tk-chip[data-scope="mine"] .tk-chip-n')?.textContent };
+  });
+  expect(r.n === r.want && r.who.every(w => w === 'Мария'), `«Мои» holds others' tasks: ${JSON.stringify(r)}`);
+  expect(r.first, 'the overdue ones are not first');
+  expect(r.fold === '1' && r.foldRows === 0, `the done ones are not folded: ${JSON.stringify(r)}`);
+  expect(r.head.startsWith('Мои задачи') && r.chip === String(r.want), `the head and the chip do not count mine: ${r.head} / ${r.chip}`);
+  await page.click('#tk-list .tk-fold .tk-fold-btn');
+  await until(() => document.querySelectorAll('#tk-list .tk-fold .tk-row.tk-done').length === 1, '«Выполнено» did not unfold', 3000);
+  // «Жду от других»: what Мария asked others for
+  await page.click('#tk-filters .tk-chip[data-scope="waiting"]');
+  await sleep(200);
+  const w = await page.evaluate(() => [...document.querySelectorAll('#tk-list .tk-row[data-tid]')].map(row => TK.data.tasks.find(x => x.id === +row.dataset.tid)?.what).sort());
+  expect(JSON.stringify(w) === JSON.stringify(['Прислать смету', 'Проверить договор']), `«Жду от других»: ${w}`);
+  // «Остальные»: no row of hers; «Все задачи» the full list
+  await page.click('#tk-filters .tk-chip[data-scope="others"]');
+  await until(() => document.querySelector('#tk-list .tk-prow'), 'no summary in «Остальные»', 3000);
+  expect(await page.evaluate(() => !document.querySelector('#tk-list .tk-prow[data-person="мария"]') && document.getElementById('tk-status-box').classList.contains('tk-tbg-off')),
+    'the user has a row among the others, or the state is not greyed in the summary');
+  await page.click('#tk-filters .tk-chip[data-scope="all"]');
+  await until(() => document.querySelectorAll('#tk-list .tk-row[data-tid]').length === TK.data.tasks.filter(x => x.status !== 'done').length, '«Все задачи» is not the full list', 3000);
+  if (shots) await page.screenshot({ path: `${shots}/tasks-mine.png` });
+  await page.evaluate(async () => {
+    for (const id of window.__tkMade || []) await fetch(`/api/tasks/${id}`, { method: 'DELETE' });
+    await tkSaveMyName('');
+    TK.scope = null; TK.doneOpen = false; TK.pOpen.clear();
+    await loadTasks();
+  });
+  await page.setViewportSize({ width: 1300, height: 860 });
+});
+
+// The chosen segment of a segmented switch glides to the button picked (asked by the user): one pill under the
+// buttons (core.js, segGlide), on the chosen button once it stops, carried by a transition of left and width; a
+// redraw by innerHTML and a switch hidden and shown again leave it on the chosen one; no glide with less motion
+await step('segmented switches: the chosen one glides', async () => {
+  await page.evaluate(() => {
+    switchAppView('dashboard'); DB.at = ''; setDashPeriod('week');
+    window._segRun = [];
+    if (!window._segRunOn) { window._segRunOn = true; document.addEventListener('transitionrun', e => { if (e.target.classList && e.target.classList.contains('seg-glide')) window._segRun.push(e.propertyName); }); }
+  });
+  const fit = (sel) => page.evaluate((sel) => {
+    const box = document.querySelector(sel), p = box && box.querySelector(':scope > .seg-glide'), on = box && box.querySelector(':scope > .tk-on, :scope > .on');
+    if (!p || !on) return false;
+    const a = p.getBoundingClientRect(), b = on.getBoundingClientRect();
+    return ['left', 'top', 'width', 'height'].every(k => Math.abs(a[k] - b[k]) <= 1) && getComputedStyle(on).backgroundColor === 'rgba(0, 0, 0, 0)';
+  }, sel);
+  const settled = (sel, what) => until((sel) => {
+    const box = document.querySelector(sel), p = box && box.querySelector(':scope > .seg-glide'), on = box && box.querySelector(':scope > .tk-on, :scope > .on');
+    if (!p || !on || p.getAnimations().length) return false;
+    const a = p.getBoundingClientRect(), b = on.getBoundingClientRect();
+    return ['left', 'top', 'width', 'height'].every(k => Math.abs(a[k] - b[k]) <= 1);
+  }, what, 5000, sel);
+  await settled('#db-periods', 'no pill on the chosen period');
+  expect(await fit('#db-periods'), 'the chosen period keeps its own fill under the pill');
+  await page.evaluate(() => { window._segRun = []; });
+  await page.click('#db-periods button >> nth=2');
+  await until(() => DB.data && DB.data.period === 'quarter', 'the quarter did not come');
+  await until(() => window._segRun.includes('left') || window._segRun.includes('width'), 'the pill did not glide to the quarter');
+  await settled('#db-periods', 'the pill did not stop on the quarter');
+  // drawn again by innerHTML: still on the chosen one
+  await page.evaluate(() => dbRenderHead());
+  await settled('#db-periods', 'the pill left the chosen period after a redraw');
+  // the chart look of a widget: another family, drawn again with its widget
+  const chsw = '.db-w-load .db-chsw';
+  await page.evaluate(() => { window._segRun = []; });
+  await page.click(`${chsw} button >> nth=1`);
+  await until(() => window._segRun.length > 0, 'the pill of the chart look did not glide');
+  await settled(chsw, 'the pill of the chart look did not stop on it');
+  await page.click(`${chsw} button >> nth=0`);
+  await settled(chsw, 'the pill did not come back to the columns');
+  // hidden and shown again: in place, no glide from the corner
+  await page.evaluate(() => { switchAppView('home'); window._segRun = []; });
+  await sleep(150);
+  await page.evaluate(() => switchAppView('dashboard'));
+  await settled('#db-periods', 'the pill is not on the chosen period after the section came back');
+  expect(!(await page.evaluate(() => window._segRun.length)), 'the pill glided when the section came back');
+  // less motion: in place at once
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  try {
+    await page.evaluate(() => { window._segRun = []; });
+    await page.click('#db-periods button >> nth=0');
+    await until(() => DB.data && DB.data.period === 'week', 'the week did not come back');
+    await settled('#db-periods', 'the pill did not come to the week with less motion');
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('#db-periods > .seg-glide')).transitionDuration.split(',').every(s => parseFloat(s) === 0)),
+      'the pill has a transition with less motion');
+    expect(!(await page.evaluate(() => window._segRun.length)), 'the pill glided with less motion');
+  } finally { await page.emulateMedia({ reducedMotion: null }); }
+});
+
+// A widget with looks to switch keeps one height whatever look and whatever data (asked by the user: «Нагрузка
+// недели» changed height between columns, bars, ring and line, and the cards below jumped with it); «Статистика»
+// keeps its height from «С предыдущим» to «Год назад»
+await step('dashboard widgets keep their height across views', async () => {
+  const heights = async (id) => {
+    const n = await page.locator(`.db-w-${id} .db-chsw button`).count();
+    const hs = [];
+    for (let k = 0; k < n; k++) {
+      await page.click(`.db-w-${id} .db-chsw button >> nth=${k}`);
+      await until(([id, k]) => document.querySelectorAll(`.db-w-${id} .db-chsw button`)[k]?.classList.contains('on'), `the look ${k} of ${id} was not chosen`, 5000, [id, k]);
+      hs.push(await page.evaluate((id) => Math.round(document.querySelector(`.db-w-${id} .db-c`).getBoundingClientRect().height), id));
+    }
+    return hs;
+  };
+  await page.evaluate(() => { switchAppView('dashboard'); DB.at = ''; setDashPeriod('week'); });
+  await until(() => DB.data && DB.data.period === 'week' && !DB.data.past, 'the week did not come');
+  const all = {};
+  for (const id of ['time', 'load']) all[id] = await heights(id);
+  await page.evaluate(() => { DB.at = '2020-01-06'; dbReload(); });
+  await until(() => DB.data && DB.data.past, 'the past week did not come');
+  await sleep(300);
+  for (const id of ['time', 'load']) all[id].push(...await heights(id));
+  await page.evaluate(() => { DB.at = ''; dbReload(); });
+  for (const [id, hs] of Object.entries(all)) expect(new Set(hs).size === 1, `the body of ${id} changes height: ${hs.join(', ')}`);
+  const kh = [];
+  const was = await page.evaluate(() => dbPrefs().compare);
+  for (const k of [0, 1]) {
+    await page.click(`.db-w-kpis .db-wp button >> nth=${k}`);
+    await until((k) => document.querySelectorAll('.db-w-kpis .db-wp button')[k]?.classList.contains('on'), 'the comparison was not chosen', 5000, k);
+    await sleep(200);
+    kh.push(await page.evaluate(() => Math.round(document.querySelector('.db-w-kpis').getBoundingClientRect().height)));
+  }
+  await page.evaluate((was) => setDashCompare(was), was);
+  expect(kh[0] === kh[1], `«Статистика» changes height with the comparison: ${kh.join(', ')}`);
+});
+
+// The period's switch and its arrows in the head of «Обзор» stay put whatever period and whichever one is shown
+// (asked by the user: the group is aligned right, and the name «30 ноября – 6 декабря» or «Декабрь 2026» moved it)
+await step('dashboard head: the period switch and arrows stay put', async () => {
+  const rects = () => page.evaluate(() => ['#db-periods', '#db-nav button[data-click="dbShiftPeriod"]'].flatMap(s => [...document.querySelectorAll(s)])
+    .map(el => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }));
+  const was = await page.evaluate(() => state.uiLang);
+  try {
+    for (const lang of ['ru', 'en']) {
+      await page.evaluate((lang) => { setUILanguage(lang); switchAppView('dashboard'); DB.at = ''; setDashPeriod('week'); }, lang);
+      await until(() => DB.data && DB.data.period === 'week' && !DB.data.past, 'the week did not come');
+      const first = JSON.stringify(await rects()), seen = [];
+      for (const [k, p] of ['week', 'month', 'quarter', 'year'].entries()) {
+        await page.click(`#db-periods button >> nth=${k}`);
+        await until((p) => DB.data && DB.data.period === p, `the ${p} did not come`, 5000, p);
+        seen.push(`${p}: ${await page.textContent('#db-nav .db-nav-name')}`);
+        expect(JSON.stringify(await rects()) === first, `${lang}: the switch or the arrows moved with ${seen.at(-1)}`);
+        for (let i = 0; i < 2; i++) {
+          await page.click('#db-nav button[data-click="dbShiftPeriod"] >> nth=0');
+          await until((i) => DB.data && DB.data.past, 'the period before did not come', 5000, i);
+          await sleep(100);
+          seen.push(`${p} ‹: ${await page.textContent('#db-nav .db-nav-name')}`);
+          expect(JSON.stringify(await rects()) === first, `${lang}: the switch or the arrows moved with ${seen.at(-1)}`);
+        }
+        await page.click('#db-now button[data-click="dbToCurrent"]');
+        await until(() => DB.data && !DB.data.past, 'the current period did not come back');
+      }
+    }
+  } finally {
+    await page.evaluate((was) => { setUILanguage(was); DB.at = ''; setDashPeriod('week'); }, was);
+  }
+});
+
+// The automatic analysis after a transcription is a job of its own in the queue (asked by the user: often only the
+// transcript is needed, and the analysis could not be cancelled during the transcription): in the drawer «Обработка»
+// the recording running shows «Итоги» as its last step and «Без итогов» cancels only its analysis; a waiting
+// recording's analysis is a row of «Дальше» with its own ✕
+await step('queue window analysis row', async () => {
+  let queue = [{ id: 9931, key: '9931:transcribe', state: 'running', kind: 'transcribe', follows: false, title: 'Обзор квартала', progress: 40, position: 0, stage_text: 'Распознавание речи...' },
+    { id: 9931, key: '9931:analysis', state: 'waiting', kind: 'analysis', follows: true, title: 'Обзор квартала', progress: 40, position: 0 },
+    { id: 9932, key: '9932:transcribe', state: 'waiting', kind: 'transcribe', follows: false, title: 'Планёрка отдела', progress: 0, position: 1 },
+    { id: 9932, key: '9932:analysis', state: 'waiting', kind: 'analysis', follows: true, title: 'Планёрка отдела', progress: 0, position: 1 }];
+  const cancelled = [], whole = [];
+  const json = (r, body) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/queue', r => json(r, queue));
+  await page.route('**/api/queue/paused', r => json(r, { paused: false, meeting: false, hold: {}, window: {} }));
+  await page.route('**/api/queue/*/analysis/cancel', r => {
+    cancelled.push(r.request().url());
+    const id = Number(r.request().url().match(/queue\/(\d+)\//)[1]);
+    queue = queue.filter(q => !(q.kind === 'analysis' && q.id === id));
+    return json(r, { ok: true });
+  });
+  await page.route('**/api/meetings/993*/cancel', r => { whole.push(r.request().url()); return json(r, {}); });
+  try {
+    await page.evaluate(() => loadQueue());
+    await page.click('#q-btn');
+    await until(() => !!document.querySelector('#q-pop .qd-now'), 'the drawer does not show the job running');
+    const now = await page.evaluate(() => {
+      const box = document.querySelector('#q-pop .qd-now');
+      const [skip, stop] = [box.querySelector('.qd-skip'), box.querySelector('.qd-stop')].map(b => {
+        const r = b.getBoundingClientRect(), range = document.createRange();
+        range.selectNodeContents(b);
+        const tr = range.getBoundingClientRect();
+        return { w: Math.round(r.width), mid: Math.round(r.left + r.width / 2), text: Math.round(tr.left + tr.width / 2), label: b.textContent.trim(), off: b.disabled, tip: b.title };
+      });
+      return { title: box.querySelector('.qd-n').textContent.trim(), steps: [...box.querySelectorAll('.qd-steps li')].map(li => `${li.textContent.replace('✓', '').trim()}:${li.className}`),
+        meta: box.querySelector('.qd-stage').textContent.trim(), skip, stop };
+    });
+    expect(now.title === 'Обзор квартала', `the job running: ${now.title}`);
+    expect(now.steps.join() === 'Звук:done,Текст:on,Голоса:,Итоги:', `the steps: ${now.steps}`);
+    expect(now.meta.endsWith('40%'), `the progress: ${now.meta}`);
+    expect(now.skip.label === 'Без итогов' && !now.skip.off && now.skip.tip === 'Отменить только анализ: расшифровка продолжится', `«Без итогов»: ${JSON.stringify(now.skip)}`);
+    expect(now.stop.label === 'Остановить' && now.skip.w === now.stop.w && Math.abs(now.stop.mid - now.stop.text) <= 1 && Math.abs(now.skip.mid - now.skip.text) <= 1,
+      `the two buttons are not of one width with their words centred: ${JSON.stringify(now)}`);
+    // «Дальше»: the other recording and its analysis, each with its ✕ at the same place; the running one's analysis is not listed
+    const rows = await page.$$eval('#q-pop .qd-next .qd-row', els => els.map(e => ({ kind: e.dataset.kind, val: e.querySelector('.qd-val').textContent.trim(),
+      tip: e.querySelector('.q-x').title, x: Math.round(e.querySelector('.q-x').getBoundingClientRect().right) })));
+    expect(rows.length === 2 && rows[0].kind === 'transcribe' && rows[1].kind === 'analysis' && rows[1].val === 'после расшифровки', `«Дальше»: ${JSON.stringify(rows)}`);
+    expect(rows[1].tip === 'Отменить только анализ: расшифровка продолжится' && rows[0].x === rows[1].x, `the ✕ of «Дальше»: ${JSON.stringify(rows)}`);
+    expect(await page.locator('#q-pop .qd-go').count() === 0, '«Начать сейчас» on a row nothing holds');
+    if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/queue-analysis-row.png` });
+    await page.click('#q-pop .qd-skip');
+    await until(() => document.querySelector('#q-pop .qd-steps li:last-child')?.classList.contains('skip'), '«Итоги» is not struck out after «Без итогов»');
+    expect(cancelled.length === 1 && /\/api\/queue\/9931\/analysis\/cancel$/.test(cancelled[0]), `the analysis cancel: ${cancelled}`);
+    expect(whole.length === 0, 'the cancel of the analysis cancelled the transcription');
+    expect(await page.isDisabled('#q-pop .qd-skip'), '«Без итогов» stays active with no analysis left');
+    await until(() => document.getElementById('toast')?.textContent.includes('Анализ отменён'), 'the cancel said nothing');
+    // the waiting recording's analysis: its ✕ cancels only it
+    await page.click('#q-pop .qd-next .qd-row[data-kind="analysis"] .q-x');
+    await until(() => document.querySelectorAll('#q-pop .qd-next .qd-row').length === 1, 'the analysis row did not go');
+    expect(cancelled.length === 2 && /\/api\/queue\/9932\/analysis\/cancel$/.test(cancelled[1]) && whole.length === 0, `the second cancel: ${cancelled} ${whole}`);
+    await page.evaluate(() => closeQueueDrawer());
+  } finally {
+    await page.unroute('**/api/queue');
+    await page.unroute('**/api/queue/paused');
+    await page.unroute('**/api/queue/*/analysis/cancel');
+    await page.unroute('**/api/meetings/993*/cancel');
+    await page.evaluate(() => loadQueue().catch(() => {}));
+  }
 });
 
 // The player docked under the other sections (reported by the user: a recording played on after another section was
@@ -4998,6 +5603,771 @@ await step('the language of the analysis follows the setting', async () => {
     await until(() => state.activeMeeting && state.activeMeeting.analysis_lang_next !== 'de', 'the setting was not put back', 6000).catch(() => {});
     await page.evaluate(() => closeModal('settings'));
   }
+});
+
+// The interface «Основное» (ui_level): the rail keeps «Сегодня», «Записи», «Ассистент» and gives the rest under «Ещё»,
+// «Студия» beside «Запись» goes; the switch, the settings, «Импорт» and «Запись» stay where they were; back to «Всё»
+await step('the interface «Основное» and back', async () => {
+  await page.evaluate(() => switchAppView('home'));
+  const boxes = () => page.evaluate(() => Object.fromEntries(['rail-level', 'sb-settings-btn', 'rail-home', 'rail-libtable', 'tb-rec', 'strip-import', 'tb-bell'].map(id => {
+    const r = document.getElementById(id).getBoundingClientRect(); return [id, [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join()];
+  })));
+  const before = await boxes();
+  const saved = page.waitForResponse(r => r.url().endsWith('/api/settings') && r.request().method() === 'POST');
+  await page.click('#rail-level');
+  await saved;
+  try {
+    await until(() => document.documentElement.dataset.uiLevel === 'basic', 'the interface did not change');
+    const shown = await page.evaluate(() => ['rail-dashboard', 'rail-tasks', 'rail-people', 'rail-dict', 'tb-rec-studio', 'rail-more']
+      .map(id => !!document.getElementById(id).offsetParent));
+    if (shown.join() !== 'false,false,false,false,false,true') throw new Error(`what «Основное» shows: ${shown.join()}`);
+    if (await page.getAttribute('#rail-level', 'aria-checked') !== 'true') throw new Error('the switch does not say it is on');
+    const after = await boxes();
+    for (const id of ['rail-level', 'sb-settings-btn', 'rail-home', 'tb-rec', 'strip-import', 'tb-bell']) {  // «Студия» goes, left of them
+      if (before[id] !== after[id]) throw new Error(`${id} moved: ${before[id]} -> ${after[id]}`);
+    }
+    const got = await page.evaluate(() => fetch('/api/system').then(r => r.json()));
+    if ((got.settings || {}).ui_level !== 'basic') throw new Error('the choice was not saved');
+    await page.click('#rail-more');
+    await until(() => document.getElementById('text-menu'), 'no menu of «Ещё»');
+    await page.click('#text-menu button:first-child');
+    await until(() => state.appView === 'dashboard', 'the menu does not open «Обзор»');
+    await until(() => { const i = document.querySelector('#app-rail .rail-ind').getBoundingClientRect();  // after its move
+      const m = document.getElementById('rail-more').getBoundingClientRect(); return i.height > 0 && i.top >= m.top && i.bottom <= m.bottom; },
+    'the rail does not mark «Ещё» for a section of it');
+  } finally {
+    await page.evaluate(() => { closeTextMenu(); switchAppView('home'); });
+    if (await page.getAttribute('#rail-level', 'aria-checked') === 'true') {
+      const back = page.waitForResponse(r => r.url().endsWith('/api/settings') && r.request().method() === 'POST');
+      await page.click('#rail-level');
+      await back;
+    }
+  }
+  await until(() => document.documentElement.dataset.uiLevel === 'full' && !!document.getElementById('rail-tasks').offsetParent, 'not back to «Всё»');
+});
+
+// The assistant's answer shows its stages as the server reports them (the event «ask_stage» of /api/events, app/library_qa
+// AskSteps): «Ищу в записях → Читаю фрагменты (5 из 8) → Пишу ответ»; under the answer «Как получен ответ: 3 этапа · 7 с»
+// opens to the stages and the places of the recordings used. The model is replaced by a held answer
+await step('assistant answer stages', async () => {
+  await page.evaluate(async () => { switchAppView('ask'); await assistantLoad(); });
+  await until(() => ASSIST.ready, 'the conversations did not load');
+  let release;
+  const held = new Promise(res => { release = res; });
+  const asked = [];
+  // two recordings of the library (earlier steps delete some of the demo ones)
+  const recs = await page.evaluate(() => state.meetings.slice(0, 2).map(m => ({ id: m.id, title: m.title })));
+  expect(recs.length === 2, 'fewer than two recordings');
+  const answer = {
+    found: true, mode: 'search', model: 'qwen2.5:7b', answer: 'Список задач готовит **Анна** [1], срок — пятница [2].',
+    sources: [{ n: 1, meeting_id: recs[0].id, title: recs[0].title, date: '2026-11-20', start: 12, speaker: 'Анна', text: 'Разошлю список к пятнице' },
+      { n: 2, meeting_id: recs[1].id, title: recs[1].title, date: '2026-11-21', start: 850, speaker: 'Олег', text: 'Срок — пятница' }],
+    steps: [{ stage: 'search', ms: 900, records: 5 }, { stage: 'read', ms: 300, done: 8, total: 8 }, { stage: 'write', ms: 5800, cited: 2 }], ms: 7000,
+  };
+  await page.route('**/api/library/ask', async route => {
+    asked.push(route.request().postDataJSON());
+    await held;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) });
+  });
+  const steps = () => page.evaluate(() => [...document.querySelectorAll('#ask-thread .as-steps li')].map(li =>
+    `${li.className || '-'}|${li.querySelector('.as-step-t').textContent}|${li.querySelector('small').textContent}`));
+  try {
+    await page.evaluate(() => {
+      assistantNewChat();
+      window.__modelOff = window.assistantModelOff;
+      window.assistantModelOff = () => false;
+      assistantSend('Кто отвечает за список задач?');
+    });
+    await until(() => document.querySelectorAll('#ask-thread .as-steps li').length === 3, 'no stages while the answer is prepared');
+    let got = await steps();
+    expect(got.join() === 'on|Ищу в записях|…,-|Читаю фрагменты|,-|Пишу ответ|', `at the start: ${got.join(' / ')}`);
+    for (let i = 0; i < 30 && !asked.length; i++) await sleep(100);
+    expect(asked.length === 1 && /^ask-\d+$/.test(asked[0].ask_id || ''), `the request: ${JSON.stringify(asked[0])}`);
+    const askId = asked[0].ask_id;
+    // the server's events: the search done, 5 fragments of 8 read; an event of another answer changes nothing
+    await page.evaluate(id => {
+      handleLiveEvent({ type: 'ask_stage', ask_id: 'ask-1', plan: ['write'], steps: [{ stage: 'write' }] });
+      handleLiveEvent({ type: 'ask_stage', ask_id: id, plan: ['search', 'read', 'write'],
+        steps: [{ stage: 'search', ms: 900, records: 5 }, { stage: 'read', done: 5, total: 8 }] });
+    }, askId);
+    got = await steps();
+    expect(got.join() === 'done|Ищу в записях|найдено 5 записей,on|Читаю фрагменты|5 из 8,-|Пишу ответ|', `while reading: ${got.join(' / ')}`);
+    const geo = await page.evaluate(() => {
+      const ol = document.querySelector('#ask-thread .as-steps'), dots = [...ol.querySelectorAll('.as-step-dot')].map(d => d.getBoundingClientRect());
+      return { tops: new Set(dots.map(d => Math.round(d.top))).size, w: Math.round(dots[0].width), green: getComputedStyle(ol.querySelector('.done .as-step-dot')).backgroundColor };
+    });
+    expect(geo.tops === 1 && geo.w === 22 && geo.green === 'rgb(48, 209, 88)', `the chain: ${JSON.stringify(geo)}`);
+    if (shots) await page.screenshot({ path: `${shots}/assistant-stages-reading.png` });
+    await page.evaluate(id => handleLiveEvent({ type: 'ask_stage', ask_id: id, plan: ['search', 'read', 'write'],
+      steps: [{ stage: 'search', ms: 900, records: 5 }, { stage: 'read', ms: 300, done: 8, total: 8 }, { stage: 'write' }] }), askId);
+    got = await steps();
+    expect(got.join() === 'done|Ищу в записях|найдено 5 записей,done|Читаю фрагменты|8 фрагментов,on|Пишу ответ|…', `while writing: ${got.join(' / ')}`);
+    release();
+    await until(() => document.querySelector('#ask-thread .as-how-btn'), 'no «Как получен ответ» under the answer');
+    const how = await page.evaluate(() => ({ text: document.querySelector('#ask-thread .as-how-btn').textContent.trim(),
+      hidden: document.querySelector('#ask-thread .as-how-list').hidden, chain: !!document.querySelector('#ask-thread .as-steps') }));
+    expect(how.text === 'Как получен ответ: 3 этапа · 7 с' && how.hidden && !how.chain, `under the answer: ${JSON.stringify(how)}`);
+    await page.click('#ask-thread .as-how-btn');
+    const open = await page.evaluate(() => ({
+      expanded: document.querySelector('#ask-thread .as-how-btn').getAttribute('aria-expanded'),
+      rows: [...document.querySelectorAll('#ask-thread .as-how-list > li')].map(li => `${li.querySelector('.as-how-t').textContent}|${li.querySelector('.as-how-note').textContent}|${li.querySelector('.as-how-ms').textContent}`),
+      refs: [...document.querySelectorAll('#ask-thread .as-how-ref')].map(b => b.textContent.replace(/\s+/g, ' ').trim()),
+    }));
+    expect(open.expanded === 'true' && open.rows.join() === 'Поиск в записях|найдено 5 записей|0,9 с,Чтение фрагментов|8 фрагментов|0,3 с,Составление ответа|в ответе 2 места|5,8 с'
+      && open.refs.join() === `▶ ${recs[0].title} · 00:12,▶ ${recs[1].title} · 14:10`, `the stages opened: ${JSON.stringify(open)}`);
+    // opened, it stays open when the conversation is drawn again
+    await page.evaluate(() => renderAssistant());
+    expect(await page.evaluate(() => !document.querySelector('#ask-thread .as-how-list').hidden), 'the stages closed on a redraw');
+    if (shots) await page.screenshot({ path: `${shots}/assistant-stages-how.png` });
+    // a general answer has no search: no line under it
+    await page.evaluate(() => {
+      currentChat().items.push({ id: 994, question: 'Что такое RICE?', scope: state.askScope, scopeLabel: '', status: 'done', at: new Date().toISOString(),
+        data: { found: true, mode: 'general', answer: 'Метод оценки.', sources: [], steps: [{ stage: 'write', ms: 2000 }], ms: 2100 } });
+      renderAssistant();
+    });
+    expect(await page.evaluate(() => document.querySelectorAll('#ask-thread .as-how').length === 1), 'a general answer shows how it was made');
+    await page.click('#ask-thread .as-how-ref >> nth=1');
+    await until(id => state.appView === 'library' && state.activeMeeting && state.activeMeeting.id === id, 'a place does not open its recording', 5000, recs[1].id);
+  } finally {
+    release();
+    await page.unroute('**/api/library/ask');
+    await page.evaluate(() => {
+      window.assistantModelOff = window.__modelOff;
+      const chat = currentChat();
+      if (chat) ASSIST.chats = ASSIST.chats.filter(c => c !== chat);
+      ASSIST.chatId = null;
+      assistantSaveSoon();
+      switchAppView('home');
+    });
+  }
+});
+
+// «Сведения» as the processing history (both interfaces): «Звук ✓ → Текст ✓ → Голоса ✓ → Итоги ✓» from the recording's
+// own data; a stage clicked shows what was done in it and «Переделать этот этап» opens the action the program has for it.
+// The box of the details keeps its height from stage to stage (measured), the stages keep their places
+await step('details: the processing history', async () => {
+  await page.evaluate(() => { openMeeting(state.meetings[0].id); });
+  await until(() => state.activeMeeting && (state.activeMeeting.segments || []).length > 0, 'the recording did not open');
+  for (const level of ['full', 'basic']) {
+    await page.evaluate(l => applyUiLevel(l), level);
+    await page.evaluate(() => openRecordTab('info'));
+    await until(() => document.querySelectorAll('#info-content .ih-steps [role="tab"]').length === 4, `${level}: no chain of four stages`);
+    const chain = await page.$$eval('#info-content .ih-step', els => els.map(e => `${e.querySelector('[data-stage]').dataset.stage}:${e.className.replace('ih-step ', '')}`));
+    expect(chain.join() === 'sound:ih-done,text:ih-done,voices:ih-done,summary:ih-done', `${level}: the chain ${chain}`);
+    const sub = await page.textContent('#info-content [data-stage="text"] .ih-sub');
+    expect(/GigaAM/.test(sub), `${level}: the text stage does not name its model: ${sub}`);
+    const boxes = [];
+    for (let i = 0; i < 4; i++) {
+      await page.click(`#ih-tab-${i}`);
+      boxes.push(await page.evaluate(() => { const d = document.getElementById('ih-detail').getBoundingClientRect();
+        const s = document.getElementById('ih-tab-0').getBoundingClientRect(); return `${Math.round(d.height)}/${Math.round(s.x)}`; }));
+    }
+    expect(new Set(boxes).size === 1, `${level}: the details or the stages moved: ${boxes}`);
+    expect(await page.getAttribute('#ih-tab-3', 'aria-selected') === 'true', `${level}: the stage clicked is not the one picked`);
+    expect((await page.textContent('#ih-detail')).includes(await page.evaluate(() => t('ihSections'))), `${level}: the summary stage does not list its sections`);
+    await page.click('#ih-tab-2');
+    expect((await page.textContent('#ih-detail')).includes('Мария'), `${level}: the voices stage does not name the speakers`);
+    await page.click('#ih-redo');
+    await until(() => !!document.getElementById('sp-resplit-dlg'), `${level}: «Переделать этот этап» of the voices did not open the split by voices`);
+    await page.evaluate(() => document.getElementById('sp-resplit-dlg')?.remove());
+    await page.click('#ih-tab-1');
+    await page.click('#ih-redo');
+    await until(() => !!document.getElementById('recog-dlg'), `${level}: «Переделать этот этап» of the text did not open the recognition`);
+    await page.click('#recog-dlg button[data-a="no"]');
+    await until(() => !document.getElementById('recog-dlg'), 'the recognition dialog did not close');
+  }
+  await page.evaluate(() => { applyUiLevel('full'); openRecordTab('transcript'); });
+});
+
+// «Основное» in «Записи»: the name, the date, the length and the state, without the bar of the filters and views and
+// «Обработать всё»; the search stays; the icon and the name of a row stay where they are; «Всё» gets its table back
+await step('the interface «Основное»: «Записи»', async () => {
+  await page.evaluate(() => { applyUiLevel('full'); switchAppView('libtable'); });
+  await until(() => document.querySelectorAll('#lt-body .lt-row').length > 0, 'no rows in «Записи»');
+  const cols = () => page.$$eval('#lt-body .lt-hrow [data-col]', els => els.map(e => e.dataset.col).join());
+  const place = () => page.evaluate(() => { const r = document.querySelector('#lt-body .lt-row'); const k = r.querySelector('.lt-kind').getBoundingClientRect();
+    const n = r.querySelector('.lt-c-name').getBoundingClientRect(); const q = document.getElementById('lt-q').getBoundingClientRect();
+    return [k.x, n.x, q.x, q.width, q.height].map(Math.round).join(); });
+  const full = await cols(), fullPlace = await place();
+  await page.evaluate(() => applyUiLevel('basic'));
+  try {
+    expect(await cols() === 'name,date,duration,status', `the columns of «Основное»: ${await cols()}`);
+    expect(!(await page.isVisible('#lt-bar')) && !(await page.isVisible('#lt-process')), 'the bar of the filters or «Обработать всё» is shown');
+    expect(await place() === fullPlace, `the icon, the name or the search moved: ${fullPlace} -> ${await place()}`);
+    await page.fill('#lt-q', 'Планёрка');
+    await until(() => document.querySelectorAll('#lt-body .lt-row').length === 1, 'the search of «Основное» does not find the recording');
+    await page.fill('#lt-q', '');
+    await page.evaluate(() => onLibTableSearch(''));
+  } finally {
+    await page.evaluate(() => applyUiLevel('full'));
+  }
+  expect(await cols() === full, `«Всё» did not get its columns back: ${await cols()}`);
+  expect(await page.isVisible('#lt-bar'), 'the bar of the filters is not back in «Всё»');
+});
+
+// «Основное» on «Сегодня»: today only (no «Календарь» День · Неделя · Месяц), the mode in one line with «Изменить»,
+// the captions of a recording and their translation in one click (the settings live_captions_auto and live_translate_to,
+// as the studio's chips), «Мои задачи» and the day's meetings; «Всё» gets its cards back
+await step('the interface «Основное»: «Сегодня»', async () => {
+  await page.evaluate(() => { applyUiLevel('full'); switchAppView('home'); });
+  await until(() => document.querySelectorAll('#td-cards .td-card').length > 1, 'no cards of the day in «Всё»');
+  const saved = await page.evaluate(() => ({ cap: state.system.settings.live_captions_auto, tr: state.system.settings.live_translate_to }));
+  const settings = () => page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
+  await page.evaluate(() => applyUiLevel('basic'));
+  try {
+    await until(() => document.querySelectorAll('#td-cards .td-card').length === 1 && !!document.querySelector('#td-cards .td-card-mine'),
+      'the cards of «Основное» are not «Мои задачи» alone');
+    expect(!(await page.isVisible('#td-spans')) && !(await page.isVisible('#td-mode')), 'the calendar or the cards of the modes are shown');
+    expect(await page.isVisible('#td-day'), 'the meetings of the day are not shown');
+    // the head of «Сегодня» starts where the head of «Записи» does (found by the user: «Основное» centred «Сегодня»
+    // in a narrow column, the content jumped between the sections)
+    const headX = () => page.evaluate(() => Math.round([...document.querySelectorAll('.vx-stile')].find(e => e.getClientRects().length).getBoundingClientRect().left));
+    const todayX = await headX();
+    await page.evaluate(() => switchAppView('libtable'));
+    await until(() => document.querySelectorAll('#lt-body .lt-row').length > 0, 'no rows in «Записи»');
+    const recX = await headX();
+    expect(Math.abs(todayX - recX) <= 1, `the heads of «Сегодня» and «Записи» are not on one line: ${todayX} / ${recX}`);
+    await page.evaluate(() => switchAppView('home'));
+    await until(() => !!document.querySelector('#td-cards .td-card-mine'), '«Сегодня» did not come back');
+    // «Мои задачи» is as wide as «Встречи сегодня» in a narrow window too (found by the user: under 1250 px it took
+    // one cell of a grid, half of the width)
+    const vp = page.viewportSize();
+    for (const w of [1200, vp.width]) {
+      await page.setViewportSize({ width: w, height: vp.height });
+      await sleep(150);
+      const ws = await page.evaluate(() => ['#td-cards .td-card-mine', '#td-day'].map(q => Math.round(document.querySelector(q).getBoundingClientRect().width)));
+      expect(Math.abs(ws[0] - ws[1]) <= 1, `at ${w} px «Мои задачи» is ${ws[0]} px wide, «Встречи сегодня» ${ws[1]} px`);
+    }
+    await until(() => /\S/.test(document.querySelector('#td-basic-mode b')?.textContent || ''), 'the line of the mode does not name it');
+    await page.click('#td-mode-change');
+    await until(() => document.querySelectorAll('#text-menu [role="menuitem"], #text-menu button').length > 1, '«Изменить» does not list the modes');
+    await page.evaluate(() => closeTextMenu());
+    // the captions: one click turns them on as the studio's chip does, the setting follows
+    await until(() => document.querySelectorAll('#td-tr-sel option').length > 2, 'the list of the translation is empty');
+    const before = await page.getAttribute('#td-cap-sw', 'aria-checked');
+    await page.click('#td-cap-sw');
+    const after = before === 'true' ? 'false' : 'true';
+    await until(a => document.getElementById('td-cap-sw').getAttribute('aria-checked') === a
+      && document.getElementById('st-cap-pill').getAttribute('aria-checked') === a, 'the switch and the studio do not agree', 3000, after);
+    await until(async a => (await fetch('/api/system').then(r => r.json())).settings.live_captions_auto === a, 'the captions were not saved', 4000, after);
+    await page.selectOption('#td-tr-sel', 'en');
+    await until(() => document.getElementById('live-translate-select').value === 'en', 'the studio did not take the language');
+    await until(async () => (await fetch('/api/system').then(r => r.json())).settings.live_translate_to === 'en', 'the language was not saved', 4000);
+    expect((await settings()).live_translate_to === 'en', 'the translation is not «en»');
+  } finally {
+    await page.evaluate(s => { saveUiSetting('live_captions_auto', s.cap || 'false'); saveUiSetting('live_translate_to', s.tr || '');
+      studioPrefsFromSettings(); }, saved);
+    await page.evaluate(() => applyUiLevel('full'));
+  }
+  await until(() => document.querySelectorAll('#td-cards .td-card').length > 1, '«Всё» did not get its cards back');
+  expect(await page.isVisible('#td-spans'), '«Календарь» is not back in «Всё»');
+});
+
+// «Основное», the recording's screen: the captions' switch and the list of the translation in place of the chips, the
+// models and the gear; the presets, the side rail and «Вопросы» are hidden; the row keeps its height between the levels
+await step('the interface «Основное»: the recording screen', async () => {
+  await page.evaluate(() => { applyUiLevel('full'); openLiveStudio(); });
+  await until(() => !document.getElementById('studio-view').classList.contains('hidden'), 'the studio did not open');
+  const saved = await page.evaluate(() => ({ cap: state.system.settings.live_captions_auto, tr: state.system.settings.live_translate_to }));
+  const rowH = () => page.evaluate(() => Math.round(document.querySelector('#studio-view .st-tabrow').getBoundingClientRect().height));
+  // the side rail is not in «Основное», so the tabs are measured from the start of their row
+  const tabX = () => page.evaluate(() => Math.round(document.getElementById('st-tab-text').getBoundingClientRect().left
+    - document.querySelector('#studio-view .st-tabrow').getBoundingClientRect().left));
+  const fullH = await rowH(), fullX = await tabX();
+  await page.evaluate(() => applyUiLevel('basic'));
+  try {
+    for (const sel of ['#st-cap-pill', '#st-tr-pill', '#st-models-pill', '#st-cap-more-btn', '#st-tab-ask', '#side-studio', '#studio-view .st-presets'])
+      expect(!(await page.isVisible(sel)), `«Основное» shows ${sel} on the recording screen`);
+    expect(await page.isVisible('#live-cap-sw') && await page.isVisible('#live-tr-sel'), 'the switch or the list is not shown');
+    expect(await rowH() === fullH, `the row of the tabs changed its height: ${fullH} -> ${await rowH()}`);
+    expect(await tabX() === fullX, `«Текст» moved: ${fullX} -> ${await tabX()}`);
+    await until(() => document.querySelectorAll('#live-tr-sel option').length > 2, 'the list of the translation is empty');
+    const before = await page.getAttribute('#live-cap-sw', 'aria-checked');
+    const after = before === 'true' ? 'false' : 'true';
+    await page.click('#live-cap-sw');
+    await until(a => document.getElementById('live-cap-sw').getAttribute('aria-checked') === a
+      && String(document.getElementById('live-captions-toggle').checked) === a, 'the switch did not turn the captions', 3000, after);
+    await until(async a => (await fetch('/api/system').then(r => r.json())).settings.live_captions_auto === a, 'the captions were not saved', 4000, after);
+    await page.selectOption('#live-tr-sel', 'de');
+    await until(() => document.getElementById('live-translate-select').value === 'de', 'the studio did not take the language');
+    await until(async () => (await fetch('/api/system').then(r => r.json())).settings.live_translate_to === 'de', 'the language was not saved', 4000);
+  } finally {
+    await page.evaluate(s => { saveUiSetting('live_captions_auto', s.cap || 'false'); saveUiSetting('live_translate_to', s.tr || '');
+      studioPrefsFromSettings(); }, saved);
+    await page.evaluate(() => applyUiLevel('full'));
+  }
+  expect(await page.isVisible('#st-cap-pill') && !(await page.isVisible('#live-cap-sw')), '«Всё» did not get the chips back');
+  await page.evaluate(() => switchAppView('home'));
+});
+
+// «Основное», the open recording: «Расшифровка», «Итоги», «Сведения»; the summary above the text with «Копировать
+// итоги»; «Кто это?» at a voice without a name names it with one click; translation, export and recognition in «⋯»;
+// the title and the tabs stay in place between the levels
+await step('the interface «Основное»: the open recording', async () => {
+  const h = { 'Content-Type': 'application/json' };
+  const id = await page.evaluate(() => state.meetings.find(m => m.title === 'Планёрка отдела')?.id || 1);
+  const was = await page.evaluate(async id => {
+    const m = await fetch(`/api/meetings/${id}`).then(r => r.json());
+    const p = await fetch(`/api/meetings/${id}/people`).then(r => r.json());
+    const [spk] = Object.entries(m.speakers || {}).filter(([, s]) => s.name === 'Анна');
+    return { spk: spk && spk[0], color: spk && spk[1].color, attendees: p.attendees_saved ? p.attendees : null };
+  }, id);
+  expect(!!was.spk, 'the demo recording has no «Анна»');
+  await page.evaluate(async ([id, was, h]) => {
+    await fetch(`/api/meetings/${id}/speakers`, { method: 'PATCH', headers: h, body: JSON.stringify({ speaker_id: was.spk, name: 'Участник 3', color: was.color }) });
+    await fetch(`/api/meetings/${id}/attendees`, { method: 'PUT', headers: h, body: JSON.stringify({ names: ['Мария', 'Олег', 'Анна'] }) });
+  }, [id, was, h]);
+  await page.evaluate(async id => { applyUiLevel('full'); spCtx.data = null; await openMeeting(id); openRecordTab('transcript'); }, id);
+  await until(() => document.querySelectorAll('#transcript-inner .segment-group').length > 2, 'the text is not shown');
+  const place = () => page.evaluate(() => ['meeting-title-input', 'nav-transcript', 'nav-info'].map(i => {
+    const r = document.getElementById(i).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; }));
+  const fullPlace = await place();
+  expect(!(await page.isVisible('#tx-sum')) && !(await page.isVisible('#transcript-inner .spk-ask')), '«Всё» shows the parts of «Основное»');
+  await page.evaluate(() => applyUiLevel('basic'));
+  try {
+    expect(JSON.stringify(await place()) === JSON.stringify(fullPlace), `the title or the tabs moved: ${JSON.stringify(fullPlace)} -> ${JSON.stringify(await place())}`);
+    for (const sel of ['#nav-speakers', '#translate-menu-btn', '#meeting-features', '#tx-model-chip', '#tx-more-btn', '#tx-layout-chat', '#speaker-pills-container', '#chapters-bar'])
+      expect(!(await page.isVisible(sel)), `«Основное» shows ${sel} in the recording`);
+    expect(await page.textContent('#nav-summary .tb-lbl:not(.ui-full-only)') === await page.evaluate(() => t('tabSummaryBasic')), '«Анализ» is not «Итоги»');
+    expect(await page.isVisible('#transcript-search'), 'the search in the text is gone');
+    // the summary above the text and its copy
+    await until(() => !document.getElementById('tx-sum').classList.contains('hidden') && /\S/.test(document.getElementById('tx-sum-body').textContent),
+      'the summary is not above the text');
+    await page.evaluate(() => { window.__copied = null; navigator.clipboard.writeText = async s => { window.__copied = s; }; });
+    await page.click('#copy-sum');
+    await until(() => (window.__copied || '').length > 5, '«Копировать итоги» copied nothing');
+    // «Кто это?»: once, at the first block of the voice, with the free name
+    await until(() => document.querySelectorAll('#transcript-inner .spk-ask').length === 1
+      && [...document.querySelectorAll('#transcript-inner .spk-ask .spk-ask-chip')].some(b => b.textContent === 'Анна'), '«Кто это?» does not offer «Анна»');
+    await page.click('#transcript-inner .spk-ask .spk-ask-chip:text-is("Анна")');
+    await until(sp => state.activeMeeting.speakers[sp].name === 'Анна' && !document.querySelector('#transcript-inner .spk-ask'),
+      'the click did not name the voice', 4000, was.spk);
+    // «⋯»: translation is there for the open recording
+    await page.click('[data-click="openActiveRecordingMenu"]');
+    await until(() => !document.getElementById('ctx-translate-item').classList.contains('hidden'), '«⋯» has no «Перевести…»');
+    await page.evaluate(() => hideContextMenu());
+    await page.click('#tx-sum-more');
+    await until(() => !document.getElementById('wview-summary')?.classList.contains('hidden'), '«Подробнее» did not open «Итоги»');
+    await page.evaluate(() => openRecordTab('transcript'));
+  } finally {
+    await page.evaluate(async ([id, was, h]) => {
+      await fetch(`/api/meetings/${id}/speakers`, { method: 'PATCH', headers: h, body: JSON.stringify({ speaker_id: was.spk, name: 'Анна', color: was.color }) });
+      await fetch(`/api/meetings/${id}/attendees`, { method: 'PUT', headers: h, body: JSON.stringify({ names: was.attendees || [] }) });
+      applyUiLevel('full');
+      spCtx.data = null;
+      await openMeeting(id);
+    }, [id, was, h]);
+  }
+  expect(await page.isVisible('#nav-speakers') && !(await page.isVisible('#tx-sum')), '«Всё» did not get «Участники» back');
+  await page.click('[data-click="openActiveRecordingMenu"]');
+  await until(() => document.getElementById('ctx-translate-item').classList.contains('hidden'), '«Всё» shows «Перевести…» in «⋯»');
+  await page.evaluate(() => hideContextMenu());
+});
+
+// «Обработка» in the top strip: the chip left of «Импорт» in both levels, with the bell's place between them; Импорт
+// and Запись never move when it comes or goes; a narrow window keeps the percent alone. Its drawer: «Готово сегодня»
+// opens a recording, «Пауза обработки» pauses the queue, the status bar's queue opens it too; an import shows each file
+// at once («Проверка файла…», then «Копирование › Звук › Текст › Итоги»)
+await step('processing chip and drawer', async () => {
+  const json = (r, body) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  const running = [{ id: 9941, key: '9941:transcribe', state: 'running', kind: 'transcribe', follows: false, title: 'Синхронизация команды', progress: 45, position: 0 },
+    { id: 9942, key: '9942:transcribe', state: 'waiting', kind: 'transcribe', follows: false, title: 'Обзор квартала', progress: 0, position: 1 },
+    { id: 9943, key: '9943:translate', state: 'waiting', kind: 'translate', lang: 'en', follows: false, title: 'Планёрка отдела', progress: 0, position: 2 }];
+  let queue = [];
+  await page.route('**/api/queue', r => json(r, queue));
+  await page.route('**/api/queue/paused', r => json(r, { paused: false, meeting: false, hold: {}, window: {} }));
+  const was = await page.evaluate(() => document.documentElement.dataset.uiLevel);
+  const box = (sel) => page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), h: Math.round(r.height), w: Math.round(r.width) }; }, sel);
+  try {
+    await page.evaluate(() => { switchAppView('home'); closeQueueDrawer(); });
+    for (const level of ['full', 'basic']) {
+      await page.evaluate((l) => applyUiLevel(l), level);
+      queue = [];
+      await page.evaluate(() => { qd.chip = ''; return loadQueue(); });
+      await until(() => document.getElementById('q-btn').classList.contains('hidden'), `${level}: the chip shows with nothing running`);
+      const before = [await box('#strip-import'), await box('#tb-rec')];
+      queue = running;
+      await page.evaluate(() => loadQueue());
+      await until(() => !document.getElementById('q-btn').classList.contains('hidden'), `${level}: no chip while a job runs`);
+      const after = [await box('#strip-import'), await box('#tb-rec')];
+      expect(JSON.stringify(before) === JSON.stringify(after), `${level}: «Импорт» or «Запись» moved with the chip: ${JSON.stringify([before, after])}`);
+      const chip = await box('#q-btn'), split = await box('.imp-split'), bell = await box('#tb-bell-slot');
+      expect(chip.r <= split.l && chip.t === split.t && chip.h === split.h, `${level}: the chip is not left of «Импорт» on its line: ${JSON.stringify([chip, split])}`);
+      const order = await page.evaluate(() => { const c = document.getElementById('q-btn'), b = document.getElementById('tb-bell-slot'), i = document.querySelector('.imp-split');
+        return !!(c.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(b.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING); });
+      expect(order && bell.w === 0, `${level}: the bell's place is not between the chip and «Импорт»: ${JSON.stringify(bell)}`);
+      const text = await page.evaluate(() => [...document.querySelectorAll('#q-btn .q-long, #q-btn .q-short, #q-btn .q-more')].filter(s => s.getClientRects().length).map(s => s.textContent.trim()));
+      expect(text[0] === 'Текст 45%' && text[1] === '+2', `${level}: the chip says ${JSON.stringify(text)}`);
+    }
+    // a narrow window: the percent alone
+    await page.setViewportSize({ width: 900, height: 860 });
+    await sleep(200);
+    const narrow = await page.evaluate(() => [...document.querySelectorAll('#q-btn .q-long, #q-btn .q-short, #q-btn .q-more')].filter(s => s.getClientRects().length).map(s => s.textContent.trim()));
+    expect(narrow[0] === '45%', `the narrow chip says ${JSON.stringify(narrow)}`);
+    const n = [await box('#q-btn'), await box('.imp-split'), await box('#tb-rec')];
+    expect(n[0].r <= n[1].l && n[1].r <= n[2].l && n[2].r <= 900, `the narrow strip: ${JSON.stringify(n)}`);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/processing-chip-900.png`, clip: { x: 0, y: 0, width: 900, height: 60 } });
+    await page.setViewportSize({ width: 1300, height: 860 });
+    await page.evaluate(() => applyUiLevel('full'));
+    // the status bar's queue opens the same drawer
+    await page.evaluate(() => openStatusbarQueue());
+    await until(() => qd.open && !!document.querySelector('#q-pop .qd-now'), 'the status bar does not open the drawer');
+    const next = await page.$$eval('#q-pop .qd-next .qd-row', els => els.map(e => e.querySelector('.qd-name').textContent.trim()));
+    expect(next.join() === 'Обзор квартала,Планёрка отдела', `«Дальше»: ${next}`);
+    // «Готово сегодня»: a recording finished today, a click opens it and closes the drawer
+    const done = await page.evaluate(() => {
+      const d = new Date(), p = (x) => String(x).padStart(2, '0');
+      const m = state.meetings.find(x => x.status === 'completed');
+      if (!m) return null;
+      window._qdKeep = { id: m.id, at: m.completed_at };
+      m.completed_at = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} 09:17:00`;
+      renderQueueDrawer();
+      return m.id;
+    });
+    expect(done != null, 'no finished recording in the demo data');
+    const doneRows = await page.$$eval('#q-pop .qd-done .qd-row', els => els.map(e => e.textContent));
+    expect(doneRows.length >= 1 && doneRows[0].includes('09:17'), `«Готово сегодня»: ${doneRows}`);
+    // «Пауза обработки»: the switch pauses the queue and lets it go again
+    await page.click('#qd-pause');
+    await until(() => state.queuePaused === true && document.getElementById('qd-pause').checked, 'the switch did not pause the queue');
+    await page.click('#qd-pause');
+    await until(() => state.queuePaused === false && !document.getElementById('qd-pause').checked, 'the switch did not let the queue go');
+    if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/processing-drawer.png` });
+    await page.click('#q-pop .qd-done .qd-row');
+    await until(() => !qd.open && state.activeMeeting && state.activeMeeting.id === window._qdKeep.id, 'a finished recording did not open');
+    await page.evaluate(() => { const m = state.meetings.find(x => x.id === window._qdKeep.id); if (m) m.completed_at = window._qdKeep.at; switchAppView('home'); });
+    // import: a row for each file at once, its check, its copy, then the steps of its recording
+    queue = [];
+    await page.evaluate(() => loadQueue());
+    let release;
+    const gate = new Promise(f => { release = f; });
+    await page.route('**/api/meetings/upload', async r => { await gate; return json(r, { created: [{ id: 1 }] }); });
+    await page.route('**/api/meetings/local-path', async r => { await gate; return json(r, { created: [{ id: 2 }] }); });
+    await page.evaluate(() => {
+      window._qdStubs = { requireRecognitionModel, askImportParams };
+      window.requireRecognitionModel = () => true;
+      window.askImportParams = () => false;
+      uploadInBackground([new File(['x'.repeat(2048)], 'Встреча с партнёрами.mp4', { type: 'video/mp4' })], { source: 'import', model: 'x', language: 'ru', speakers: 0 }, null);
+    });
+    await until(() => qd.open && document.querySelectorAll('#q-pop .qd-imp .qd-row').length === 1, 'the drawer did not show the file at once');
+    const first = await page.textContent('#q-pop .qd-imp .qd-row');
+    expect(/Проверка файла…|Копирование/.test(first), `the file sent: ${first}`);
+    const chipNow = await page.textContent('#q-btn .q-long');
+    expect(/Проверка файла…|Копирование \d+%/.test(chipNow), `the chip during the import: ${chipNow}`);
+    await page.evaluate(() => { importPaths(['D:\\Записи\\Интервью, часть 2.mp4', 'D:\\Записи\\Голосовая заметка.m4a']); });
+    await until(() => document.querySelectorAll('#q-pop .qd-imp .qd-row').length === 3, 'the paths have no rows at once');
+    const paths = await page.$$eval('#q-pop .qd-imp .qd-row', els => els.slice(1).map(e => e.textContent));
+    expect(paths[0].includes('Проверка файла…') && paths[1].includes('ждёт'), `the paths: ${JSON.stringify(paths)}`);
+    if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/processing-import.png` });
+    release();
+    await until(() => [...document.querySelectorAll('#q-pop .qd-imp .qd-row')].length === 3
+      && [...document.querySelectorAll('#q-pop .qd-imp .qd-row')].every(r => r.querySelector('.qd-chain span')?.classList.contains('done')),
+    'the files did not show their copy done', 8000);
+    const steps = await page.$$eval('#q-pop .qd-imp .qd-row:first-child .qd-chain span', els => els.map(e => e.textContent.replace('✓', '').trim()));
+    expect(steps.join(' › ') === 'Копирование › Звук › Текст › Итоги', `the chain: ${steps}`);
+  } finally {
+    await page.unroute('**/api/queue');
+    await page.unroute('**/api/queue/paused');
+    await page.unroute('**/api/meetings/upload').catch(() => {});
+    await page.unroute('**/api/meetings/local-path').catch(() => {});
+    await page.setViewportSize({ width: 1300, height: 860 });
+    await page.evaluate((lvl) => {
+      if (window._qdStubs) { window.requireRecognitionModel = window._qdStubs.requireRecognitionModel; window.askImportParams = window._qdStubs.askImportParams; }
+      closeQueueDrawer(); qd.imports = []; applyUiLevel(lvl || 'full'); switchAppView('home');
+      return loadQueue().catch(() => {});
+    }, was);
+  }
+});
+
+// «Обзор», a widget's bars by weeks: every bar starts at the same place whatever its label, and the scroll of more rows
+// than fit is the app's thin one in a lane of its own, never over the values (the system's white one covered them)
+await step('overview bars aligned, the scroll beside the values', async () => {
+  await page.evaluate(async () => { switchAppView('dashboard'); setDashPeriod('quarter'); setDashChart('time', 'bar'); });
+  try {
+    await until(() => document.querySelectorAll('.db-w-time .dbc-hb').length > 6, 'no bars by weeks');
+    const got = await page.evaluate(() => {
+      const c = document.querySelector('.db-w-time .db-c');
+      const starts = new Set([...c.querySelectorAll('.dbc-hb-t')].map(x => Math.round(x.getBoundingClientRect().left)));
+      const v = [...c.querySelectorAll('.dbc-hb-v')].map(x => x.getBoundingClientRect().right);
+      const cs = getComputedStyle(c);
+      return { starts: starts.size, right: Math.max(...v), inner: c.getBoundingClientRect().right - parseFloat(cs.paddingRight),
+        gutter: cs.scrollbarGutter, width: cs.scrollbarWidth };
+    });
+    expect(got.starts === 1, `the bars start at ${got.starts} places`);
+    expect(got.gutter.includes('stable') && got.width === 'auto', `the scroll of the widget: ${JSON.stringify(got)}`);
+    expect(got.right <= got.inner + 0.5, `a value reaches under the scroll: ${JSON.stringify(got)}`);
+  } finally {
+    await page.evaluate(() => { setDashChart('time', 'col'); setDashPeriod('week'); switchAppView('home'); });
+  }
+});
+
+// «Модели»: the downloads of the status bar open the drawer at the right edge under the strip: the model downloading
+// with its steps, size and «Отменить» across the card (no pause: the downloads have none), «Дальше» for a model asked
+// for meanwhile, «Установлены» with «Удалить»; «Обработка» has a row of the download that opens it; «Отменить» stops
+// the download and the model of «Дальше» starts
+await step('models drawer', async () => {
+  let active = true, cancels = 0;
+  const started = [];
+  await page.route('**/api/models/status', async route => {
+    const resp = await route.fetch();
+    const j = await resp.json();
+    for (const m of j.whisper_catalog || []) {
+      if (m.id === 'parakeet-v3') { m.installed = true; m.disk_mb = 640; }
+      if (m.id === 'large-v3') m.installed = false;
+    }
+    j.setup_state = active
+      ? { active: true, model_id: 'large-v3-turbo', progress: 62, downloaded_mb: 890, total_mb: 1450, status: 'Whisper Turbo: 890 МБ из 1450 МБ (62%)', logs: [] }
+      : { active: false, model_id: 'large-v3-turbo', progress: 0, cancelled: true, status: 'Загрузка отменена', error: '', logs: [] };
+    return route.fulfill({ response: resp, json: j });
+  });
+  await page.route('**/api/models/setup/cancel', route => { cancels++; active = false; return route.fulfill({ json: { ok: true } }); });
+  await page.route('**/api/models/setup', route => { started.push(route.request().postDataJSON()); return route.fulfill({ json: { active: true } }); });
+  try {
+    await page.evaluate(() => fetch('/api/models/status').then(r => r.json()).then(updateWhisperModelsUI).then(renderStatusbar));
+    await until(() => !document.getElementById('sb-dl').classList.contains('hidden'), 'the status bar shows no download');
+    await page.click('#sb-dl');
+    await until(() => md.open && !!document.querySelector('#md-pop .qd-now'), 'the downloads do not open «Модели»');
+    // at the right edge under the strip, as «Обработка» (after its slide in)
+    await until(w => { const p = document.getElementById('md-pop').getBoundingClientRect(), s = document.getElementById('app-strip').getBoundingClientRect();
+      return Math.abs(p.top - s.bottom) < 2 && Math.abs(p.right - w) < 2; }, 'the drawer is not under the strip at the right edge', 3000, page.viewportSize().width);
+    const now = await page.evaluate(() => {
+      const card = document.querySelector('#md-pop .qd-now');
+      const acts = card.querySelector('.qd-acts').getBoundingClientRect(), btn = card.querySelector('.qd-stop').getBoundingClientRect();
+      return { title: card.querySelector('.qd-title').textContent, steps: [...card.querySelectorAll('.qd-steps li')].map(li => `${li.className}:${li.textContent.replace('✓', '').trim()}`),
+        meta: card.querySelector('.qd-meta').textContent, btns: [...card.querySelectorAll('.qd-acts button')].map(b => b.textContent.trim()), full: Math.abs(acts.width - btn.width) < 1 };
+    });
+    expect(/Whisper Turbo/.test(now.title) && /распознавание речи/.test(now.title), `the model of «Сейчас»: ${now.title}`);
+    expect(now.steps.join(' ') === 'done:Место on:Загрузка :Проверка :Готово', `the steps: ${now.steps}`);
+    expect(/890 МБ из 1,4 ГБ · 62%/.test(now.meta), `the size and percent: ${now.meta}`);
+    expect(now.btns.join() === 'Отменить' && now.full, `«Отменить» alone across the card: ${JSON.stringify(now)}`);
+    const inst = await page.$$eval('#md-inst .qd-row', els => els.map(e => e.textContent));
+    expect(inst.some(x => /Parakeet TDT v3.*640 МБ.*Удалить/.test(x)), `the installed models: ${JSON.stringify(inst)}`);
+    // another Whisper model asked for meanwhile: «Дальше», not a silent refusal of the server
+    await page.evaluate(() => startWhisperModelDownload('large-v3', true));
+    await until(() => document.querySelectorAll('#md-next .qd-row').length === 1, 'the model asked for meanwhile is not in «Дальше»');
+    expect(/Whisper Pro.*начнётся после текущей загрузки/.test(await page.textContent('#md-next')), 'the row of «Дальше»');
+    expect(!started.length, 'the queued model was sent to the server at once');
+    // the same rows keep their marks in one column: the size and «Удалить» / ✕ at the same x
+    const cols = await page.evaluate(() => [...document.querySelectorAll('#md-pop .md-row')].map(r => {
+      const s = r.querySelector('.md-size').getBoundingClientRect(), b = r.querySelector('button').getBoundingClientRect();
+      return [Math.round(s.right), Math.round(b.right)];
+    }));
+    expect(cols.every(c => c[0] === cols[0][0] && c[1] === cols[0][1]), `the sizes and buttons are not in one column: ${JSON.stringify(cols)}`);
+    if (shots) await page.locator('#md-pop').screenshot({ path: `${shots}/models-drawer.png` });
+    await page.keyboard.press('Escape');
+    expect(!(await page.isVisible('#md-pop')), 'Escape did not close «Модели»');
+    // «Обработка» shows the download as a row that opens «Модели»
+    await page.evaluate(() => openQueueDrawer());
+    await until(() => !!document.querySelector('#qd-models .qd-row'), '«Обработка» has no row of the download');
+    expect(/Whisper Turbo.*62%/.test(await page.textContent('#qd-models')), 'the row of the download in «Обработка»');
+    await page.click('#qd-models .qd-row');
+    await until(() => md.open && !qd.open, 'the row did not open «Модели» in place of «Обработка»');
+    // «Отменить»: the download stops, the model of «Дальше» starts, as the main model stays
+    await page.click('#md-pop .qd-stop');
+    await until(() => !document.querySelector('#md-next'), 'the queued model did not leave «Дальше»', 6000);
+    await sleep(300);
+    expect(cancels === 1, `cancel asked ${cancels} times`);
+    expect(started.length === 1 && started[0].whisper_model === 'large-v3' && started[0].select === false, `the queued model did not start: ${JSON.stringify(started)}`);
+    // the server (here) has nothing running: the drawer says so
+    await until(() => !document.querySelector('#md-pop .qd-now') && !!document.querySelector('#md-pop .qd-empty'), 'the drawer still shows a download', 6000);
+    await page.evaluate(() => closeModelsDrawer());
+    // from the settings of the models too
+    await page.evaluate(() => openModal('settings', 'models'));
+    await sleep(400);
+    await page.click('#md-open-set');
+    await until(() => md.open, 'the settings do not open «Модели»');
+    await page.evaluate(() => { closeModelsDrawer(); closeModal('settings'); });
+  } finally {
+    await page.unroute('**/api/models/status');
+    await page.unroute('**/api/models/setup/cancel');
+    await page.unroute('**/api/models/setup');
+    await page.evaluate(() => {
+      clearInterval(window._whisperPollTimer); window._whisperPollTimer = null;
+      md.queue = []; closeModelsDrawer(); closeQueueDrawer();
+      return fetch('/api/models/status').then(r => r.json()).then(updateWhisperModelsUI).then(renderStatusbar);
+    }).catch(() => {});
+  }
+});
+
+// «Уведомления»: the bell stands between «Обработка» and «Импорт» in both levels and moves neither «Импорт» nor
+// «Запись»; a recording that fails or is transcribed is told with its count on the bell, «Повторить» retries the
+// failed one, «Отметить всё прочитанным» empties the count; the list and what was read are kept in this browser
+await step('notifications', async () => {
+  const was = await page.evaluate(() => document.documentElement.dataset.uiLevel || 'full');
+  let retried = 0;
+  await page.route('**/api/meetings/*/retry', route => { retried++; return route.fulfill({ json: { ok: true } }); });
+  try {
+    await page.evaluate(() => { try { localStorage.removeItem('verbaliox_notices'); } catch (e) {} ntLoad(); renderNoticeBell(); });
+    for (const lvl of ['basic', 'full']) {
+      await page.evaluate(l => applyUiLevel(l), lvl);
+      await sleep(200);
+      const m = await page.evaluate(() => {
+        const box = id => document.getElementById(id).getBoundingClientRect();
+        const withBell = [box('strip-import').left, box('tb-rec').left];
+        const bell = box('tb-bell'), imp = box('strip-import');
+        document.getElementById('tb-bell').style.display = 'none';
+        const without = [box('strip-import').left, box('tb-rec').left];
+        document.getElementById('tb-bell').style.display = '';
+        return { withBell, without, bell: [bell.width, bell.height, bell.right], imp: [imp.left, imp.height], badge: document.getElementById('tb-bell-n').classList.contains('hidden') };
+      });
+      expect(m.withBell.every((x, i) => Math.abs(x - m.without[i]) < 0.5), `${lvl}: the bell moves «Импорт» or «Запись»: ${JSON.stringify(m)}`);
+      expect(m.bell[0] === m.bell[1] && m.bell[2] < m.imp[0] && m.imp[0] - m.bell[2] < 16, `${lvl}: the bell is not just left of «Импорт»: ${JSON.stringify(m)}`);
+      expect(m.badge, `${lvl}: a count with nothing new`);
+    }
+    // a recording that fails and one transcribed, as the events of the server tell them
+    const ids = await page.evaluate(() => {
+      const [a, b] = state.meetings.filter(m => m.status === 'completed').slice(0, 2);
+      a.status = 'transcribing'; b.status = 'transcribing';
+      handleLiveEvent({ type: 'progress', id: a.id, status: 'failed', error_message: 'Не хватило памяти' });
+      handleLiveEvent({ type: 'progress', id: b.id, status: 'completed' });
+      handleLiveEvent({ type: 'progress', id: b.id, status: 'completed' });  // told once
+      return [a.id, b.id];
+    });
+    expect(await page.textContent('#tb-bell-n') === '2', `the count: ${await page.textContent('#tb-bell-n')}`);
+    expect(/новых: 2/.test(await page.getAttribute('#tb-bell', 'title')), 'the title of the bell');
+    await page.click('#tb-bell');
+    await until(() => nt.open && document.querySelectorAll('#nt-new .nt').length === 2, 'the drawer does not list the two');
+    const rows = await page.$$eval('#nt-new .nt', els => els.map(e => e.textContent));
+    expect(/Расшифровка готова: «.+».*Открыть/.test(rows[0]) && /Не удалось обработать «.+».*Повторить/.test(rows[1]), `the rows: ${JSON.stringify(rows)}`);
+    if (shots) await page.locator('#nt-pop').screenshot({ path: `${shots}/notifications.png` });
+    await page.click('#nt-new .nt:nth-child(2) .nt-act');
+    await until(() => !nt.open, '«Повторить» did not close the drawer');
+    await sleep(300);
+    expect(retried === 1, `retry asked ${retried} times`);
+    expect(await page.textContent('#tb-bell-n') === '1', 'the retried one is still new');
+    await page.click('#tb-bell');
+    await until(() => nt.open, 'the bell does not open the drawer again');
+    await page.click('#nt-pop .nt-read-all');
+    await until(() => document.getElementById('tb-bell-n').classList.contains('hidden'), '«Отметить всё прочитанным» left a count');
+    expect(await page.locator('#nt-old .nt').count() === 2 && await page.locator('#nt-new').count() === 0, 'the read ones are not under «Ранее»');
+    expect(/новых нет/.test(await page.getAttribute('#tb-bell', 'title')), 'the title of the bell when all is read');
+    await page.keyboard.press('Escape');
+    expect(!(await page.isVisible('#nt-pop')), 'Escape did not close the drawer');
+    // kept in this browser
+    const kept = await page.evaluate(() => { ntLoad(); return [nt.items.length, nt.items.every(x => x.read)]; });
+    expect(kept[0] === 2 && kept[1], `the list was not kept: ${kept}`);
+    await page.evaluate(ids => ids.forEach(id => { const m = state.meetings.find(x => x.id === id); if (m) m.status = 'completed'; }), ids);
+  } finally {
+    await page.unroute('**/api/meetings/*/retry');
+    await page.evaluate(l => { closeNoticeDrawer(); applyUiLevel(l); return loadMeetingsList(); }, was).catch(() => {});
+  }
+});
+
+// The card of a new version: first in «Уведомления» and at the top of Settings → Обновления, «Скачано → Подпись
+// проверена → Установится при выходе», «Перезапустить сейчас» installs, «Что нового» shows the notes; while it
+// downloads, its percent and no restart
+await step('update card', async () => {
+  const info = { current: '0.9.8', available: true, auto: true, enabled: true, signature_checked: true, git_checkout: false, can_install: true, checked_at: 1,
+    latest: { version: '9.9.9', zip_size: 50331648, notes: '## 9.9.9 — English\n\n- New.\n\n## 9.9.9\n\n- Новое.', url: '' },
+    download: { active: false, done: true, progress: 100, version: '9.9.9' } };
+  let installs = 0;
+  await page.route(/\/api\/update(\?.*)?$/, route => route.fulfill({ json: info }));  // the hourly check of the page too
+  await page.route('**/api/update/install', route => { installs++; return route.fulfill({ json: { ok: true } }); });
+  const ask = await page.evaluate(() => { window._ntAsk = window.askConfirm; window.askConfirm = async () => true; return true; });
+  try {
+    await page.evaluate(async () => { updateState.info = await (await fetch('/api/update')).json(); renderUpdateStatus(); });
+    expect(await page.textContent('#tb-bell-n') === '1', 'the new version is not counted on the bell');
+    await page.click('#tb-bell');
+    await until(() => nt.open && !!document.querySelector('#nt-pop .vcard'), 'no card in the drawer');
+    const card = await page.evaluate(() => {
+      const c = document.querySelector('#nt-pop .vcard');
+      return { first: c.previousElementSibling.classList.contains('qd-sec') && !c.previousElementSibling.previousElementSibling.classList.contains('qd-sec'),
+        title: c.querySelector('.vcard-h').textContent, steps: [...c.querySelectorAll('.qd-steps li')].map(li => `${li.className}:${li.textContent.replace('✓', '').trim()}`),
+        btns: [...c.querySelectorAll('.qd-acts button')].map(b => b.textContent.trim()) };
+    });
+    expect(card.first, 'the card is not first under «Новое»');
+    expect(/Версия 9\.9\.9 готова к установке.*48 МБ/.test(card.title), `the title: ${card.title}`);
+    expect(card.steps.join(' ') === 'done:Скачано done:Подпись проверена on:Установится при выходе', `the steps: ${card.steps}`);
+    expect(card.btns.join() === 'Перезапустить сейчас,Что нового', `the buttons: ${card.btns}`);
+    if (shots) await page.locator('#nt-pop').screenshot({ path: `${shots}/update-card.png` });
+    await page.click('#nt-pop .vcard .qd-acts button:nth-child(2)');
+    await until(() => !!document.getElementById('upd-dlg'), '«Что нового» did not open the notes');
+    expect((await page.textContent('#upd-dlg')).includes('Новое'), 'the notes of the version');
+    await page.evaluate(() => document.getElementById('upd-dlg')?.remove());
+    if (!(await page.isVisible('#nt-pop'))) await page.click('#tb-bell');
+    await page.click('#nt-pop .vcard .qd-acts button:nth-child(1)');
+    await until(() => installs === 1, '«Перезапустить сейчас» did not install', 3000).catch(() => {});
+    expect(installs === 1, `install asked ${installs} times`);
+    // at the top of Settings → Обновления
+    await page.evaluate(() => { closeNoticeDrawer(); openModal('settings', 'updates'); });
+    await sleep(400);
+    const set = await page.evaluate(() => {
+      const slot = document.getElementById('upd-card-set');
+      return { shown: !!slot.querySelector('.vcard') && slot.getClientRects().length > 0, first: slot.previousElementSibling.classList.contains('sx-section-head') };
+    });
+    expect(set.shown && set.first, `the card of the settings: ${JSON.stringify(set)}`);
+    // downloading: the percent on «Скачано», no restart yet
+    info.download = { active: true, done: false, progress: 40 };
+    await page.evaluate(async () => { updateState.info = await (await fetch('/api/update')).json(); renderUpdateStatus(); });
+    const dl = await page.evaluate(() => { const c = document.querySelector('#upd-card-set .vcard');
+      return [c.querySelector('.vcard-h b').textContent, c.querySelector('.qd-steps li.on')?.textContent || '', c.querySelector('.qd-acts button').disabled]; });
+    expect(/скачивается/.test(dl[0]) && /Скачано\s*40%/.test(dl[1]) && dl[2], `the card while downloading: ${dl}`);
+    if (shots) await page.screenshot({ path: `${shots}/update-card-settings.png` });
+    await page.evaluate(() => { ntReadAll(); });
+    expect(await page.evaluate(() => document.getElementById('tb-bell-n').classList.contains('hidden')), 'the version read is still counted');
+  } finally {
+    await page.unroute(/\/api\/update(\?.*)?$/);
+    await page.unroute('**/api/update/install');
+    if (ask) await page.evaluate(() => { window.askConfirm = window._ntAsk; });
+    await page.evaluate(async () => {
+      document.getElementById('upd-dlg')?.remove();
+      closeNoticeDrawer(); closeModal('settings');
+      try { updateState.info = await (await fetch('/api/update')).json(); } catch (e) { updateState.info = null; }
+      renderUpdateStatus();
+    }).catch(() => {});
+  }
+});
+
+// «Основное»: the status bar tells which models are loaded and what is at work (asked by the user: otherwise it is not
+// clear whether the processing works at all), without the processor and the memory; the window lists the models
+// «Основное»: the text of a recording has «Распознать заново…» in its toolbar (asked by the user: there was no way to
+// recognize it again; in «Всё» it is in «⋯»); it opens the dialog of the recognition
+await step('the interface «Основное»: recognize again', async () => {
+  await page.evaluate(() => { applyUiLevel('full'); openMeeting(1); });
+  await until(() => document.querySelectorAll('#transcript-container .segment-row').length > 0, 'no transcript lines', 8000);
+  await page.evaluate(() => applyUiLevel('basic'));
+  try {
+    expect(await page.isVisible('#tx-redo-basic'), 'no «Распознать заново…» in «Основное»');
+    expect(!(await page.isVisible('#tx-model-chip')) && !(await page.isVisible('#tx-more-btn')), 'the version or «⋯» is shown in «Основное»');
+    await page.click('#tx-redo-basic');
+    await until(() => !!document.getElementById('recog-dlg-title'), '«Распознать заново…» did not open the dialog');
+    await page.keyboard.press('Escape');
+    await until(() => !document.getElementById('recog-dlg-title'), 'the dialog did not close');
+  } finally {
+    await page.evaluate(() => applyUiLevel('full'));
+  }
+  expect(!(await page.isVisible('#tx-redo-basic')) && await page.isVisible('#tx-more-btn'), '«Всё» did not get «⋯» back');
+});
+
+await step('the interface «Основное»: the models in the status bar', async () => {
+  await page.evaluate(() => applyUiLevel('basic'));
+  // the models are put and read in one call: the poll of the memory (every 5 s) would put the real ones back
+  const show = chips => page.evaluate(c => {
+    vram.data = { ...(vram.data || {}), chips: c }; onVramData();
+    return document.getElementById('sb-load-lead').textContent;
+  }, chips);
+  const whisper = busy => ({ kind: 'whisper', name: 'large-v3-turbo', label: 'Whisper', loaded: true, in_use: busy, where: 'cpu' });
+  const demo = { kind: 'ollama', name: 'demo', label: 'Demo', loaded: true, in_use: false, where: 'cpu', size_gb: 2 };
+  try {
+    let lead = await show([]);
+    expect(await page.isVisible('#sb-load') && await page.isVisible('#sb-load-lead'), 'no models in the status bar of «Основное»');
+    expect(!(await page.isVisible('#sb-cpu')) && !(await page.isVisible('#sb-ram')), 'the processor or the memory is shown in «Основное»');
+    expect(/при начале обработки|when processing starts/.test(lead), `nothing loaded: ${lead}`);
+    lead = await show([whisper(true), demo]);
+    expect(/В работе: расшифровка|At work: transcription/.test(lead), `at work: ${lead}`);
+    lead = await show([whisper(false), demo]);
+    expect(/Готово к работе · в памяти 2 модели|Ready · 2 models in memory/.test(lead), `ready: ${lead}`);
+    const text = await page.evaluate(c => {
+      vram.data = { ...vram.data, chips: c }; toggleLoadPop();
+      return document.getElementById('load-pop').textContent;
+    }, [whisper(false), demo]);
+    expect(await page.isVisible('#load-pop'), 'the models window did not open');
+    expect(!text.includes('CPU') && text.includes('Whisper') && text.includes('Demo'), `the models window of «Основное»: ${text.slice(0, 200)}`);
+    await page.keyboard.press('Escape');
+  } finally {
+    await page.evaluate(() => applyUiLevel('full'));
+  }
+  expect(await page.isVisible('#sb-cpu'), 'the processor is not back in «Всё»');
 });
 
 await browser.close();

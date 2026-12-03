@@ -13,16 +13,7 @@
           </div>
           <span id="td-pills" class="td-pills"></span>
           <span class="td-grow"></span>
-          <div class="wm-head hidden">
-            <span class="td-cap" data-i18n="wmCap">Режим</span>
-            <div class="wm-switch">
-              <div id="td-modes" class="tk-seg wm-seg" role="radiogroup" data-i18n-aria="wmSwitchLabel" aria-label="Режим работы" data-keydown="wmSegKey" data-keydown-args='[{"$": "event"}]'></div>
-              <button type="button" id="td-modes-gear" class="wm-gear" data-click="openModesEditor" data-i18n-title="wmSetup" title="Настроить режимы" data-i18n-aria="wmSetup" aria-label="Настроить режимы">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-              </button>
-            </div>
-          </div>
-          <div class="td-tools">
+          <div class="td-tools ui-full-only">
           <span id="td-nav" class="td-nav hidden">
             <button class="cal-nav" data-click="tdNav" data-click-args='[-1]' data-i18n-title="calPrev" title="Назад" data-i18n-aria="calPrev" aria-label="Назад">‹</button>
             <button class="cal-today-btn" data-click="tdNav" data-click-args='[0]' data-i18n="calToday">Сегодня</button>
@@ -32,7 +23,37 @@
           <div id="td-spans" class="tk-seg" role="radiogroup" data-i18n-aria="tdCalendar" aria-label="Календарь"></div>
           </div>
         </header>
-        <section id="td-mode" class="wm-plan hidden" aria-live="polite"></section>
+        <!-- The work mode (static/js/modes.js): a card for each mode above what the one in force does (asked by the user:
+             the segmented switch read as ordinary tabs). The cards and the tile «Настроить…» share one grid: #td-modes
+             (the radiogroup) lays its cards out in the grid of .wm-cards (display: contents) -->
+        <section id="td-mode" class="wm-plan hidden ui-full-only">
+          <div class="wm-head hidden">
+            <div class="wm-cards">
+              <div id="td-modes" class="wm-cards-in" role="radiogroup" data-i18n-aria="wmSwitchLabel" aria-label="Режим работы" data-keydown="wmSegKey" data-keydown-args='[{"$": "event"}]'></div>
+              <button type="button" id="td-modes-gear" class="wm-card wm-card-setup" data-click="openModesEditor" data-i18n-title="wmSetup" title="Настроить режимы" data-i18n-aria="wmSetup" aria-label="Настроить режимы">
+                <span class="wm-card-top"><span class="wm-card-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></span>
+                <span class="wm-card-n" data-i18n="wmSetupShort">Настроить…</span>
+                <span class="wm-card-d" data-i18n="wmSetupCap">Режимы, расписание и правила</span>
+              </button>
+            </div>
+          </div>
+          <div id="td-mode-head" class="wm-plan-h" aria-live="polite"></div>
+          <div id="td-mode-steps" aria-live="polite"></div>
+        </section>
+        <!-- «Основное» (ui_level basic): the mode in one line with «Изменить» (renderModeBasic in static/js/modes.js), and
+             the captions of a recording and their translation in one click (studioBasicSync in static/js/studio.js) -->
+        <section id="td-basic" class="td-basic ui-basic-only">
+          <div id="td-basic-mode" class="td-bl" aria-live="polite"></div>
+          <div class="td-bl">
+            <span class="td-bl-k" data-i18n="tdDuringRec">Во время записи:</span>
+            <button id="td-cap-sw" type="button" role="switch" aria-checked="false" class="td-capsw" data-click="studioCaptionsPill"
+              data-i18n-title="tipLiveCaptions" title="Показывать текст речи во время записи. Выбор сохраняется для следующих записей. После остановки запись, как обычно, расшифровывается полностью и точнее">
+              <span class="vs-track td-sw" aria-hidden="true"></span><span data-i18n="stCapPill">Субтитры</span></button>
+            <label class="td-tr"><span class="td-bl-k" data-i18n="tdTranslation">Перевод:</span>
+              <select id="td-tr-sel" class="td-sel" data-change="studioBasicTranslate" data-change-args='[{"$": "value"}]'
+                data-i18n-title="tipLiveTranslate" title="Переводить субтитры на другой язык через локальную модель Ollama"></select></label>
+          </div>
+        </section>
         <div id="td-untx"></div>
 
         <div id="td-body" class="td-body">

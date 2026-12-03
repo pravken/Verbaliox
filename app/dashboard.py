@@ -359,8 +359,11 @@ def _figures(spans: List[Tuple[date, date]], today: date, meetings: List[Dict[st
     except Exception:
         norm = 8.0
     low = lambda v: (v or "").strip().lower()  # noqa: E731
-    mine = [t for t in tasks if me and low(t.get("who")) in me]
-    waiting = [t for t in tasks if me and low(t.get("to_whom")) in me and low(t.get("who")) not in me]
+    from app.people import me_keys
+
+    mk = me_keys() if me else set()  # whose a task is: the rule of the Tasks page
+    mine = [t for t in tasks if mk and low(t.get("who")) in mk]
+    waiting = [t for t in tasks if mk and low(t.get("to_whom")) in mk and low(t.get("who")) not in mk]
 
     values: Dict[str, List[float]] = {k: [] for k in ("meetings", "hours", "share", "focus", "mine", "closed", "waiting",
                                                        "decisions", "useless", "avg", "people")}
@@ -478,7 +481,7 @@ def build(period: str = "week", feature_id: Optional[int] = None, today: Optiona
     from app import commitments
     from app.database import fill_durations, list_meetings
     from app.features import decisions_of, feature_map, list_features
-    from app.people import my_names
+    from app.people import me_keys, my_names
 
     period = period if period in PERIODS else "week"
     compare = compare if compare in COMPARE else "prev"
@@ -508,7 +511,9 @@ def build(period: str = "week", feature_id: Optional[int] = None, today: Optiona
         tasks = [t for t in tasks if feature_id in fmap.get(t["meeting_id"], [])]
     iso = today.isoformat()
     me = set(my_names())
-    is_mine = lambda t: (t.get("who") or "").strip().lower() in me  # noqa: E731
+    # whose a task is: the rule of the Tasks page (people.me_keys: the variants merged into the user's name too)
+    mk = me_keys()
+    is_mine = lambda t: (t.get("who") or "").strip().lower() in mk  # noqa: E731
     mine = [t for t in tasks if t.get("status") != "done" and is_mine(t)] if me else []
     over = [t for t in mine if t.get("due_date") and t["due_date"] < iso]
     # a past period: the user's tasks open at its end, overdue by its last day
@@ -523,10 +528,10 @@ def build(period: str = "week", feature_id: Optional[int] = None, today: Optiona
             decisions.append({"text": text, "meeting_id": r["id"], "title": r["title"], "date": r["date"]})
     useless = [r for r in rows if r["reasons"]]
     # promised to the user by someone else, still open («Ожидаю от других»)
-    waiting = [t for t in tasks if t.get("status") != "done" and (t.get("to_whom") or "").strip().lower() in me
+    waiting = [t for t in tasks if t.get("status") != "done" and (t.get("to_whom") or "").strip().lower() in mk
                and not is_mine(t)] if me else []
 
-    waiting_then = [t for t in tasks if _open_at(t, end) and (t.get("to_whom") or "").strip().lower() in me
+    waiting_then = [t for t in tasks if _open_at(t, end) and (t.get("to_whom") or "").strip().lower() in mk
                     and not is_mine(t)] if me else []
 
     # hours by day (a week), by week (a month, a quarter) or by month (a year)
@@ -677,7 +682,7 @@ def detail(kind: str, period: str = "week", feature_id: Optional[int] = None, pe
     from app import commitments
     from app.database import fill_durations, list_meetings
     from app.features import feature_map
-    from app.people import _rows as directory_rows, canonical as canonical_of, my_names
+    from app.people import _rows as directory_rows, canonical as canonical_of, me_keys, my_names
 
     kind = kind if kind in DETAILS else "meetings"
     period = period if period in PERIODS else "week"
@@ -718,7 +723,10 @@ def detail(kind: str, period: str = "week", feature_id: Optional[int] = None, pe
                 by_feature[fid] = by_feature.get(fid, 0.0) + r["duration"]
         out["by_feature"] = [{"feature": k, "hours": round(v / 3600, 2)} for k, v in sorted(by_feature.items(), key=lambda kv: -kv[1])]
         return out
-    is_mine = lambda t: (t.get("who") or "").strip().lower() in me  # noqa: E731
+    # the directory read once here (audit K21), for the user's spellings and a person's alike
+    rows_dir = directory_rows() if me or kind == "person" else []
+    mk = me_keys(rows_dir) if me else set()
+    is_mine = lambda t: (t.get("who") or "").strip().lower() in mk  # noqa: E731
     order = lambda t: (t.get("status") == "done", not (t.get("due_date") and t["due_date"] < today.isoformat()),  # noqa: E731
                        t.get("due_date") or "9999", t["id"])
     if kind == "tasks":
@@ -726,12 +734,11 @@ def detail(kind: str, period: str = "week", feature_id: Optional[int] = None, pe
         return out
     if kind == "waiting":
         out["tasks"] = [brief(t) for t in sorted((t for t in tasks if me and t.get("status") != "done" and not is_mine(t)
-                                                  and (t.get("to_whom") or "").strip().lower() in me), key=order)]
+                                                  and (t.get("to_whom") or "").strip().lower() in mk), key=order)]
         return out
     # a person: every meeting they spoke in (any period), the tasks on them and theirs to the user. The directory is
     # read once (audit K21: canonical() read it, with two connections, for each speaker of each recording and each
     # task: 5 s for a library of 1200 recordings)
-    rows_dir = directory_rows()
     canonical = lambda n: canonical_of(n, rows_dir)  # noqa: E731
     name = canonical(person.strip()) if person.strip() else ""
     out["person"] = name

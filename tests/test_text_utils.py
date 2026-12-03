@@ -3,7 +3,11 @@ import unittest
 
 from app.text_utils import (
     clean_filler_words_in_segments,
+    is_live_noise,
+    live_noise_reason,
     is_low_quality_segment,
+    is_repetition_loop,
+    is_silence_phrase,
     realign_words,
 )
 
@@ -132,6 +136,40 @@ class SharedHelpersTest(unittest.TestCase):
             self.assertEqual(dir_size(root), 1000)  # the cache: the blob once
             self.assertEqual(dir_size(root / "snapshots"), 1000)  # a snapshot: through its link
             self.assertEqual(dir_size(root / "missing"), 0)
+
+
+
+
+class LiveNoiseTest(unittest.TestCase):
+    """Live captions over music (found by the user): a melody and a sung «ла-а-адно» gave «Ла-ла-ла…», «안녕», «you»,
+    «Thank you.»; none of them is shown, real speech is."""
+
+    def test_a_syllable_sung_over_a_melody(self):
+        self.assertTrue(is_repetition_loop("Ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-"))
+        self.assertTrue(is_live_noise("Ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-"))
+
+    def test_each_dropped_line_has_its_reason_for_the_log(self):
+        self.assertEqual(live_noise_reason("Ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-ла-"), "loop")
+        self.assertEqual(live_noise_reason("Thank you.", 0.5, -0.8, 1.0), "silence phrase")
+        self.assertEqual(live_noise_reason("Обсудим бюджет.", 0.7, -1.3, 1.2), "low confidence")
+        self.assertEqual(live_noise_reason("Обсудим бюджет.", 0.1, -0.3, 1.2), "")
+
+    def test_words_said_again_in_real_speech_stay(self):
+        self.assertFalse(is_repetition_loop("Да, да, да, я понял"))
+        self.assertFalse(is_live_noise("Да, да, да, я понял, давайте так и сделаем"))
+        self.assertFalse(is_live_noise("Что-что-что слышно?", 0.1, -0.4, 1.1))
+
+    def test_lines_of_silence_when_the_model_doubted_speech(self):
+        for text in ("you", "Thank you.", "Thanks for watching!", "Спасибо за просмотр"):
+            self.assertTrue(is_silence_phrase(text), text)
+            self.assertTrue(is_live_noise(text, 0.5, -0.6, 1.0), text)
+            self.assertTrue(is_live_noise(text), text)  # an engine without the probability (GigaAM, Parakeet)
+        self.assertFalse(is_live_noise("Thank you.", 0.05, -0.2, 1.0))  # said clearly: kept
+
+    def test_low_confidence_silence_and_known_credits(self):
+        self.assertTrue(is_live_noise("안녕", 0.8, -1.4, 1.0))
+        self.assertTrue(is_live_noise("Продолжение следует..."))
+        self.assertFalse(is_live_noise("Обсудим бюджет на квартал", 0.1, -0.3, 1.2))
 
 
 if __name__ == "__main__":

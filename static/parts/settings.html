@@ -239,6 +239,8 @@
           <div class="sx-section-head">
             <h3 class="sx-section-title" data-i18n="rdSasNavUpdates">Обновления</h3>
           </div>
+        <!-- A new version: the card «Версия X готова к установке» with its steps (static/js/notices.js renderUpdateCards) -->
+        <div id="upd-card-set" class="vcard-slot"></div>
         <!-- Version and updates from GitHub Releases (app/updater.py) -->
         <div class="settings-card" data-sx-keys="обновления updates бета beta GitHub">
           <div class="sx-row">
@@ -711,8 +713,11 @@
         </div>
         </div>
         <div data-stab="models" class="sx-section sx-sub space-y-3 hidden">
-          <div class="sx-section-head">
+          <div class="sx-section-head sx-head-act">
             <h3 class="sx-section-title" data-i18n="rdSasNavModels">Модели речи</h3>
+            <!-- the drawer «Модели» (static/js/models_drawer.js): what downloads, what comes next, what is installed -->
+            <button type="button" id="md-open-set" data-click="openModelsDrawer" class="ui-btn ui-btn-subtle" aria-haspopup="dialog" aria-controls="md-pop"
+              data-i18n="mdOpenBtn" data-i18n-title="mdOpenTip" title="Открыть «Модели»: что скачивается сейчас, что дальше и что установлено">Загрузки и установленные</button>
           </div>
         <!-- The speech models (Whisper, GigaAM, Parakeet) and the model of Russian speech -->
         <div class="settings-card" data-sx-keys="модели речи Whisper GigaAM Parakeet русской речи speech models">

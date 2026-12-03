@@ -1,7 +1,7 @@
 <!-- The status bar under the whole window (renderStatusbar in static/js/shell.js): part of static/index.html.
      On the left the load of the computer with the program's own share (a click opens #load-pop: the processor,
-     the memory, the video card and the models in memory), on the right the queue (a click opens #jobs-pop,
-     the same window as «Очередь» on the rail; static/js/pult.js) and before it a new version (#upd-pill). Above it: the question before an in-person
+     the memory, the video card and the models in memory), on the right the queue (a click opens the drawer #q-pop,
+     the same as the chip «Обработка» of the strip; static/js/queue.js) and before it a new version (#upd-pill). Above it: the question before an in-person
      meeting and the dictation of the home page (static/js/home.js). -->
   <footer id="app-statusbar" class="statusbar" role="status">
     <button data-click="toggleLoadPop" id="sb-load" class="sb-load" aria-haspopup="dialog" aria-expanded="false"
@@ -12,7 +12,7 @@
       <!-- the video memory, when the computer has an NVIDIA card (hidden otherwise) -->
       <span id="sb-gpu-g" class="sb-gpu-g hidden"><span class="sb-k"><svg class="hw-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.25 6.75h19.5v10.5H2.25V6.75zM4.5 17.25v2.25M9 13.875a1.875 1.875 0 100-3.75 1.875 1.875 0 000 3.75zM14.25 9.75h4.5m-4.5 2.25h4.5m-4.5 2.25h4.5"/></svg>GPU</span><span class="ld-bar" aria-hidden="true"><b id="sb-gpu-all"></b><i id="sb-gpu-own"></i></span><span id="sb-gpu" class="sb-num"></span></span>
     </button>
-    <button data-click="openStatusbarDownloads" data-click-args='[{"$": "event"}]' id="sb-dl" class="sb-queue sb-dl hidden" data-i18n-title="tipSbDownloads" title="Скачивание моделей: открыть список моделей"></button>
+    <button data-click="openStatusbarDownloads" data-click-args='[{"$": "event"}]' id="sb-dl" class="sb-queue sb-dl hidden" aria-haspopup="dialog" aria-expanded="false" aria-controls="md-pop" data-i18n-title="tipSbDownloads" title="Скачивание моделей: открыть список моделей"></button>
     <span class="flex-1"></span>
     <!-- A new version: stays in sight until it is installed (app.js renderUpdatePill); a click opens what is new -->
     <button id="upd-pill" data-click="openUpdateDialog" class="upd-pill hidden" type="button">
@@ -24,9 +24,15 @@
     <button data-click="openStatusbarQueue" id="sb-queue" class="sb-queue" aria-haspopup="dialog" data-i18n-title="sbQueueTip" title="Открыть очередь"></button>
   </footer>
 
-  <!-- «Нагрузка» and «Очередь»: windows of one design, opened next to what was clicked (static/js/pult.js) -->
+  <!-- «Нагрузка»: a window opened next to what was clicked (static/js/pult.js); «Обработка»: the drawer at the right edge,
+       under the strip and down to the status bar, opened by the chip #q-btn and by #sb-queue (static/js/queue.js) -->
   <div id="load-pop" class="vx-panel vx-panel-load hidden" role="dialog" aria-labelledby="load-pop-title"></div>
-  <div id="jobs-pop" class="vx-panel hidden" role="dialog" aria-labelledby="jobs-pop-title"></div>
+  <aside id="q-pop" class="q-drawer hidden" role="dialog" aria-labelledby="q-pop-title"></aside>
+  <!-- «Модели» (static/js/models_drawer.js): the downloads and the models on the disk, opened by #sb-dl, by the settings
+       of the models and by «Загрузка моделей» of «Обработка»; «Уведомления» (static/js/notices.js), opened by the bell
+       #tb-bell of the strip. Both in the look and at the place of «Обработка», one drawer at a time -->
+  <aside id="md-pop" class="q-drawer hidden" role="dialog" aria-labelledby="md-pop-title"></aside>
+  <aside id="nt-pop" class="q-drawer hidden" role="dialog" aria-labelledby="nt-pop-title"></aside>
 
   <!-- Before an in-person meeting with the automatic recording on: record it from the microphone? -->
   <div id="hm-ask" class="hm-ask hidden" role="alertdialog" aria-labelledby="hm-ask-title">

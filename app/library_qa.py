@@ -15,10 +15,15 @@ usual, and the overviews of its recordings are added when the search finds littl
 Not every message is about the recordings: a greeting gets a short reply, and a general question
 (explain a term, give advice, write a text) is answered by the model from what it knows, with its
 reasoning on and without sources. Only an answer about the recordings lists sources: the fragments it cites.
+
+While an answer is prepared, its stages (search the recordings, read the fragments, write the answer) are
+published on the event bus (app/events.py, «ask_stage») for the page to show them as they go; the answer
+comes back with the stages and how long each took (AskSteps).
 """
 
 import re
 import sqlite3
+import time
 from itertools import zip_longest
 from typing import Any, Dict, List, Optional
 
@@ -355,12 +360,62 @@ def _scope(meeting_ids: List[int]) -> List[Dict[str, Any]]:
     return [found[i] for i in ids if i in found]
 
 
+class AskSteps:
+    """The stages of one answer, as they go: each event carries the whole list (the bus keeps only the newest event
+    of an answer, app/events.py), the stage under way without «ms». The page that asked with an id (ask_id) gets
+    them over /api/events; without one nothing is published, the answer still lists them."""
+
+    PLAN = ["search", "read", "write"]
+
+    def __init__(self, ask_id: Optional[str] = None) -> None:
+        self.ask_id = str(ask_id)[:64] if ask_id else ""
+        self.plan = list(self.PLAN)
+        self.steps: List[Dict[str, Any]] = []
+        self._t0 = self._t = time.monotonic()
+
+    def start(self, stage: str, **info: Any) -> None:
+        self._close()
+        self.steps.append({"stage": stage, **info})
+        self._publish()
+
+    def note(self, **info: Any) -> None:
+        """What the stage under way has done so far (read 5 fragments of 8)."""
+        if self.steps:
+            self.steps[-1].update(info)
+            self._publish()
+
+    def only(self, plan: List[str]) -> None:
+        """The answer needs fewer stages (a greeting, a general question: no search); the ones done are dropped."""
+        self.plan = list(plan)
+        self.steps = [s for s in self.steps if s["stage"] in plan]
+
+    def done(self, out: Dict[str, Any]) -> Dict[str, Any]:
+        """The answer with its stages and the whole time, in milliseconds."""
+        self._close()
+        return out | {"steps": [dict(s) for s in self.steps], "ms": int((time.monotonic() - self._t0) * 1000)}
+
+    def _close(self) -> None:
+        now = time.monotonic()
+        if self.steps and "ms" not in self.steps[-1]:
+            self.steps[-1]["ms"] = int((now - self._t) * 1000)
+        self._t = now
+
+    def _publish(self) -> None:
+        if not self.ask_id:
+            return
+        from app.events import publish
+
+        publish({"type": "ask_stage", "ask_id": self.ask_id, "plan": list(self.plan), "steps": [dict(s) for s in self.steps]},
+                key=f"ask:{self.ask_id}")
+
+
 def ask_library(
     question: str,
     answer_lang: str = "ru",
     model_name: Optional[str] = None,
     meeting_ids: Optional[List[int]] = None,
     history: Optional[List[Dict[str, str]]] = None,
+    ask_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     from app.llm import LlmError, target
     from app.ollama_client import _lang_phrase
@@ -372,16 +427,20 @@ def ask_library(
         raise ValueError("В выбранной папке нет записей")
 
     chosen = meeting_ids is not None  # a folder or recordings the user chose, not the whole library
+    steps = AskSteps(ask_id)
+    # starting the model and telling whether the question is about the recordings belong to the search
+    steps.start("search")
     try:
         llm = target(model_name)  # an explicit user action: Ollama may be started
     except LlmError as e:
         raise RuntimeError(str(e)) from e
     past = _history(history)
     talk = _history_text(past)
-    if is_small_talk(question):
-        return _general(question, answer_lang, llm, small=True, talk=talk)
-    if not about_recordings(question, llm, chosen, talk=talk):
-        return _general(question, answer_lang, llm, small=False, talk=talk)
+    small = is_small_talk(question)
+    if small or not about_recordings(question, llm, chosen, talk=talk):
+        steps.only(["write"])
+        steps.start("write")
+        return steps.done(_general(question, answer_lang, llm, small=small, talk=talk))
     mode = "search"
     max_chars = MAX_CONTEXT_CHARS
     fragments: List[Dict[str, Any]] = []
@@ -389,7 +448,8 @@ def ask_library(
     if chosen:
         scope_meetings = _scope(meeting_ids)
         if not scope_meetings:
-            return {"answer": "", "sources": [], "found": False, "mode": mode}
+            steps.note(records=0)
+            return steps.done({"answer": "", "sources": [], "found": False, "mode": mode})
         if sum(m["chars"] for m in scope_meetings) <= FULL_MODE_MAX_CHARS:
             # small enough to be given in full: only now the transcripts themselves are read
             scope_meetings = [m for m in (get_meeting(s["id"]) for s in scope_meetings) if m and m.get("segments")]
@@ -406,9 +466,12 @@ def ask_library(
         if chosen and len(fragments) < 3:
             # Few keyword hits in a folder: its overviews still say what the recordings are about
             fragments = summary_fragments(scope_meetings)[:MAX_FRAGMENTS] + fragments
+    steps.note(records=len({f["meeting_id"] for f in fragments}))
     if not fragments:
-        return {"answer": "", "sources": [], "found": False, "mode": mode}
+        return steps.done({"answer": "", "sources": [], "found": False, "mode": mode})
 
+    # the fragments that fit the model's context, counted as they are put in
+    steps.start("read", done=0, total=len(fragments))
     blocks, used = [], 0
     for n, f in enumerate(fragments, start=1):
         block = f"[{n}] «{f['title']}», {f['date']}, {format_timestamp(f['start'])}\n{f['context']}"
@@ -417,6 +480,8 @@ def ask_library(
             break
         blocks.append(block)
         used += len(block)
+        steps.note(done=n)
+    steps.note(done=len(fragments), total=len(fragments))
 
     lang = _lang_phrase(answer_lang)
     scope_note = (
@@ -433,6 +498,7 @@ def ask_library(
         f"Отвечай {lang}, кратко и по делу, в формате Markdown без эмодзи."
     )
     user = "Фрагменты расшифровок:\n\n" + "\n\n".join(blocks) + talk + f"\n\nВопрос: {question}"
+    steps.start("write")
     answer = llm.chat(system, user)
     # Only the fragments the answer cites: an answer without citations («the fragments say nothing»,
     # a greeting) has no sources, not every fragment the search brought
@@ -442,4 +508,5 @@ def ask_library(
         | ({"whole": True} if f.get("whole") else {})
         for n, f in enumerate(fragments, start=1) if n in cited
     ]
-    return {"answer": answer, "sources": sources, "found": True, "model": llm.label, "mode": mode}
+    steps.note(cited=len(sources))
+    return steps.done({"answer": answer, "sources": sources, "found": True, "model": llm.label, "mode": mode})

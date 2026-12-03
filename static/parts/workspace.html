@@ -22,6 +22,24 @@
         <span id="strip-grow" class="strip-grow"></span>
       </div>
       <span id="strip-acts" class="strip-acts"></span>
+      <!-- «Студия» on its own (asked by the user: inside the capsule it fitted badly), left of the queue, the bell, «Импорт»
+           and «Запись»: only «Всё» has it, so the buttons right of it stay where they are when the interface changes (asked
+           by the user: the buttons in the same places in both). While recording its outline tells whether the captions are
+           on (updateRecordButtonState in static/js/shell.js) -->
+      <button data-click="recStudioChip" id="tb-rec-studio" type="button" class="st-pill tb-studio ui-full-only" data-i18n-title="tbRecOpenStudio" title="Открыть студию: субтитры и текст записи" data-i18n-aria="tbRecOpenStudio" aria-label="Открыть студию: субтитры и текст записи">
+          <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.5 10.2a2 2 0 1 0 0 3.6M17 10.2a2 2 0 1 0 0 3.6"/></svg>
+          <span data-i18n="tbRecStudio">Студия</span>
+          <svg class="st-pill-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
+      <!-- «Обработка» (static/js/queue.js renderQueueChip): the job running with its ring, step, percent and time left,
+           «+N» for the jobs after it; left of «Импорт» in both interface levels, nothing while nothing runs (Импорт and
+           Запись hang from the right edge, so they never move). A click opens the drawer #q-pop (statusbar.html) -->
+      <span class="q-anchor"><button id="q-btn" type="button" class="qchip hidden" data-click="toggleQueueDrawer" aria-haspopup="dialog" aria-expanded="false" aria-controls="q-pop"
+        data-i18n-title="qdTitle" title="Обработка" data-i18n-aria="qdTitle" aria-label="Обработка"></button></span>
+      <!-- The bell of the notifications (static/js/notices.js), between the queue and «Импорт», at the same place in both
+           interface levels: the count of what is new on it; a click opens the drawer #nt-pop (statusbar.html) -->
+      <span id="tb-bell-slot"><button id="tb-bell" type="button" class="tb-bell" data-click="toggleNoticeDrawer" aria-haspopup="dialog" aria-expanded="false" aria-controls="nt-pop"
+        data-i18n-title="ntTitle" title="Уведомления" data-i18n-aria="ntTitle" aria-label="Уведомления"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg><span id="tb-bell-n" class="tb-bell-n hidden"></span></button></span>
       <!-- Import from any section (asked by the user), a split button as «● Запись ▾»: «＋ Импорт» opens the window
            with everything; its ▾ the menu of what to import (files, a folder, a link), each opening the window in its mode -->
       <div class="imp-split">
@@ -33,13 +51,6 @@
       <!-- Recording: a button at the right end. While recording the capsule is three buttons (asked by the user: the way
            to the studio was not obvious): the dot, the time and the sources open the studio, «Студия ›» says so and shows
            whether the captions are on, «Стоп» stops (updateRecordButtonState in static/js/shell.js) -->
-      <!-- «Студия» on its own beside «Запись» (asked by the user: inside the capsule it fitted badly); while recording its
-           outline tells whether the captions are on (updateRecordButtonState in static/js/shell.js) -->
-      <button data-click="recStudioChip" id="tb-rec-studio" type="button" class="st-pill tb-studio" data-i18n-title="tbRecOpenStudio" title="Открыть студию: субтитры и текст записи" data-i18n-aria="tbRecOpenStudio" aria-label="Открыть студию: субтитры и текст записи">
-          <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.5 10.2a2 2 0 1 0 0 3.6M17 10.2a2 2 0 1 0 0 3.6"/></svg>
-          <span data-i18n="tbRecStudio">Студия</span>
-          <svg class="st-pill-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </button>
       <div id="tb-rec-wrap" class="relative tb-rec-wrap">
         <button data-click="recButtonClick" data-click-args='[{"$": "event"}]' id="tb-rec" class="tb-rec" data-i18n-title="tipTbRecord" data-i18n-aria="tipTbRecord" aria-label="Начать запись с последними настройками (Ctrl+Alt+R)" title="Начать запись с последними настройками (Ctrl+Alt+R)">
           <span id="tb-rec-dot" class="tb-rec-dot"></span><span id="tb-rec-clock" class="tb-rec-clock hidden"><span id="tb-rec-clock-t"></span></span><span class="rec-src rec-src-tb hidden" data-rec-src></span><span id="tb-rec-label" class="tb-lbl" data-i18n="tbRecord">Запись</span>
@@ -79,7 +90,7 @@
          the left, the recording and what goes on in it on the right
          ===================================================================== -->
     <div id="studio-view" class="hidden flex-1 min-h-0 flex flex-col bg-apple-bg">
-    <div class="st-presets studio-settings">
+    <div class="st-presets studio-settings ui-full-only">
       <span class="st-label" data-i18n="rdSasPresets">Наборы записи</span>
       <div id="st-preset-chips" class="st-chips"></div>
         <div class="flex items-center gap-1.5 st-preset-tools">
@@ -104,7 +115,7 @@
          scrolled): each button shows its state, a click opens its panel beside the rail (studioRail* in static/js/studio.js;
          Esc, a click elsewhere or a second click closes it). The controls live in the panels, so the recording reads them
          with the panels closed -->
-    <div id="side-studio" class="studio-settings st-side">
+    <div id="side-studio" class="studio-settings st-side ui-full-only">
       <nav class="st-rail" data-i18n-aria="stRailAria" aria-label="Параметры записи">
         <button id="st-rail-source" type="button" class="st-rail-btn" data-click="studioRailToggle" data-click-args='["source"]' aria-haspopup="dialog" aria-expanded="false" aria-controls="st-fly-source">
           <span class="st-rail-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v2.5"/></svg><i class="st-rail-dot" aria-hidden="true"></i></span>
@@ -267,7 +278,7 @@
         <div class="st-utabs" role="tablist" data-i18n-title="tipStTabsKeys" title="Клавиши во время записи: M — отметка, N — заметка">
           <button data-click="studioTab" data-click-args='["text"]' id="st-tab-text" class="st-utab" role="tab" data-i18n="rdSasTabText">Текст</button>
           <button data-click="studioTab" data-click-args='["notes"]' id="st-tab-notes" class="st-utab" role="tab" data-i18n="rdSasTabNotes">Мои заметки</button>
-          <button data-click="studioTab" data-click-args='["ask"]' id="st-tab-ask" class="st-utab" role="tab" data-i18n="rdSasTabAsk">Вопросы</button>
+          <button data-click="studioTab" data-click-args='["ask"]' id="st-tab-ask" class="st-utab ui-full-only" role="tab" data-i18n="rdSasTabAsk">Вопросы</button>
         </div>
         <span class="st-keys"><kbd class="st-kbd">M</kbd><span data-i18n="rdSasKeyMark">отметка</span> <kbd class="st-kbd">N</kbd><span data-i18n="rdSasKeyNote">заметка</span></span>
         <!-- The captions: on/off, the language of the translation, the models and the rest under the gear.
@@ -278,19 +289,32 @@
             <input type="checkbox" id="live-captions-toggle" data-change="studioToggleCaptions" data-change-args='[{"$": "checked"}]' tabindex="-1" />
             <select id="live-translate-select" data-change="studioConfigure" tabindex="-1" data-i18n-title="tipLiveTranslate" title="Переводить субтитры на другой язык через локальную модель Ollama"></select>
           </div>
-          <button id="st-cap-pill" data-click="studioCaptionsPill" class="st-pill" role="switch" aria-checked="false" data-i18n-title="tipLiveCaptions"
+          <!-- «Основное» (ui_level basic): the captions' switch and the list of the translation in place of the chips, the
+               models and the gear (studioBasicSync in static/js/studio.js); the same hidden switch and list -->
+          <div class="st-basic-cap ui-basic-only">
+            <button id="live-cap-sw" type="button" data-click="studioCaptionsPill" class="st-pill" role="switch" aria-checked="false" data-i18n-title="tipLiveCaptions"
+              title="Показывать текст речи во время записи. Выбор сохраняется для следующих записей. После остановки запись, как обычно, расшифровывается полностью и точнее">
+              <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.5 10.2a2 2 0 1 0 0 3.6M17 10.2a2 2 0 1 0 0 3.6"/></svg>
+              <span class="st-pill-txt" data-i18n="stCapPill">Субтитры</span>
+              <span class="st-pill-sw" aria-hidden="true"></span>
+            </button>
+            <label class="st-basic-tr"><span data-i18n="tdTranslation">Перевод:</span>
+              <select id="live-tr-sel" class="td-sel st-basic-sel" data-change="studioBasicTranslate" data-change-args='[{"$": "value"}]'
+                data-i18n-title="tipLiveTranslate" title="Переводить субтитры на другой язык через локальную модель Ollama"></select></label>
+          </div>
+          <button id="st-cap-pill" data-click="studioCaptionsPill" class="st-pill ui-full-only" role="switch" aria-checked="false" data-i18n-title="tipLiveCaptions"
             title="Показывать текст речи во время записи. Выбор сохраняется для следующих записей. После остановки запись, как обычно, расшифровывается полностью и точнее">
             <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.5 10.2a2 2 0 1 0 0 3.6M17 10.2a2 2 0 1 0 0 3.6"/></svg>
             <span class="st-pill-txt" data-i18n="stCapPill">Субтитры</span>
             <span class="st-pill-sw" aria-hidden="true"></span>
           </button>
-          <button id="st-tr-pill" data-click="openStudioTranslateMenu" data-click-args='[{"$": "el"}]' class="st-pill" aria-haspopup="menu" aria-expanded="false" data-i18n-title="tipLiveTranslate"
+          <button id="st-tr-pill" data-click="openStudioTranslateMenu" data-click-args='[{"$": "el"}]' class="st-pill ui-full-only" aria-haspopup="menu" aria-expanded="false" data-i18n-title="tipLiveTranslate"
             title="Переводить субтитры на другой язык через локальную модель Ollama" data-i18n-aria="tipLiveTranslate" aria-label="Переводить субтитры на другой язык через локальную модель Ollama">
             <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.5 21 5.25-11.25L21 21m-9-3h7.5M3 5.621a48.474 48.474 0 0 1 6-.371m0 0c1.12 0 2.233.038 3.334.114M9 5.25V3m3.334 2.364C11.176 10.658 7.69 15.08 3 17.502m9.334-12.138c.896.061 1.785.147 2.666.257m-4.589 8.495a18.023 18.023 0 0 1-3.827-5.802"/></svg>
             <span id="st-tr-pill-label" class="st-pill-txt st-pill-lang"></span>
             <svg class="st-pill-chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg>
           </button>
-          <div class="st-pop-wrap">
+          <div class="st-pop-wrap ui-full-only">
             <button id="st-models-pill" data-click="toggleStudioModelsPop" class="st-pill" aria-haspopup="dialog" aria-expanded="false" data-i18n-title="tipStModelsPill"
               title="Модели субтитров и память, которую они займут" data-i18n-aria="tipStModelsPill" aria-label="Модели субтитров и память, которую они займут">
               <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.25 6.75h19.5v10.5H2.25V6.75zM4.5 17.25v2.25M9 13.875a1.875 1.875 0 100-3.75 1.875 1.875 0 000 3.75zM14.25 9.75h4.5m-4.5 2.25h4.5m-4.5 2.25h4.5"/></svg>
@@ -343,7 +367,7 @@
           </div>
           <!-- The rest of the captions' choices, under the gear: how the text comes, the language of the speech,
                the quick languages, how the translation is shown, the size of the text -->
-          <div class="st-pop-wrap">
+          <div class="st-pop-wrap ui-full-only">
             <button id="st-cap-more-btn" data-click="toggleStudioCapMore" class="st-pill st-pill-sq" aria-haspopup="dialog" aria-expanded="false"
               data-i18n-title="tipStCapMore" title="Ещё настройки субтитров" data-i18n-aria="tipStCapMore" aria-label="Ещё настройки субтитров">
               <svg class="st-pill-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z"/><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
@@ -577,7 +601,7 @@
           <span class="flex-1"></span>
           <!-- the features the recording is about (static/js/features.js): at the right, in one place for
                every recording (after the title and its info they moved with their length) -->
-          <span id="meeting-features" class="ft-row"></span>
+          <span id="meeting-features" class="ft-row ui-full-only"></span>
         </div>
 
         <div class="rec-head-row rec-head-tabs">
@@ -585,8 +609,8 @@
              «Расшифровка» (opened first), «Анализ», «Участники», «Сведения» -->
         <div id="tb-record" class="tb-group tb-rec-tabs hidden" role="group" data-i18n-aria="tbRecordGroup" aria-label="Открытая запись">
           <button data-click="openRecordTab" data-click-args='["transcript"]' id="nav-transcript" class="tb-subtab" data-i18n-title="tipTabTranscript" title="Показать полную расшифровку речи по ролям и таймкодам (Ctrl+3)"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg><span class="tb-lbl" data-i18n="tabTranscript">Расшифровка</span></button>
-          <button data-click="openRecordTab" data-click-args='["summary"]' id="nav-summary" class="tb-subtab" data-i18n-title="tipTabSummary" title="Итоги, задачи и ответы на вопросы по записи"><svg class="tb-ai" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2l1.9 5.6 5.6 1.9-5.6 1.9L10 17l-1.9-5.6-5.6-1.9 5.6-1.9z"/><path d="M18.5 13l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg><span class="tb-lbl" data-i18n="tabSummary">Анализ</span><span id="nav-summary-n" class="tb-badge hidden"></span></button>
-          <button data-click="openRecordTab" data-click-args='["speakers"]' id="nav-speakers" class="tb-subtab" data-i18n-title="tipTabSpeakers" title="Управление участниками, прослушивание образцов голоса и переименование"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M15.5 6.2a3 3 0 0 1 0 5.6M17.5 14.4A5.5 5.5 0 0 1 20.5 19"/></svg><span class="tb-lbl" data-i18n="tabSpeakers">Участники</span><span id="nav-speakers-n" class="tb-badge hidden"></span></button>
+          <button data-click="openRecordTab" data-click-args='["summary"]' id="nav-summary" class="tb-subtab" data-i18n-title="tipTabSummary" title="Итоги, задачи и ответы на вопросы по записи"><svg class="tb-ai" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2l1.9 5.6 5.6 1.9-5.6 1.9L10 17l-1.9-5.6-5.6-1.9 5.6-1.9z"/><path d="M18.5 13l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg><span class="tb-lbl ui-full-only" data-i18n="tabSummary">Анализ</span><span class="tb-lbl ui-basic-only" data-i18n="tabSummaryBasic">Итоги</span><span id="nav-summary-n" class="tb-badge hidden"></span></button>
+          <button data-click="openRecordTab" data-click-args='["speakers"]' id="nav-speakers" class="tb-subtab ui-full-only" data-i18n-title="tipTabSpeakers" title="Управление участниками, прослушивание образцов голоса и переименование"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M15.5 6.2a3 3 0 0 1 0 5.6M17.5 14.4A5.5 5.5 0 0 1 20.5 19"/></svg><span class="tb-lbl" data-i18n="tabSpeakers">Участники</span><span id="nav-speakers-n" class="tb-badge hidden"></span></button>
           <button data-click="openRecordTab" data-click-args='["info"]' id="nav-info" class="tb-subtab" data-i18n-title="tipTabInfo" title="Где лежит файл, его формат, даты и состояние обработки"><svg class="tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.4"/></svg><span class="tb-lbl" data-i18n="tabInfo">Сведения</span></button>
         </div>
 
@@ -612,8 +636,8 @@
         </div>
 
         <span class="flex-1"></span>
-        <!-- Right: Translation menu (text translation / voice dub) + Document Export Menu -->
-        <div class="flex items-center justify-end gap-2 shrink-0">
+        <!-- Right: Translation menu (text translation / voice dub) + Document Export Menu; in «Основное» they are in «⋯» -->
+        <div class="flex items-center justify-end gap-2 shrink-0 ui-full-only">
           <div class="relative shrink-0">
             <button data-click="toggleTranslateMenu" data-click-args='[{"$": "event"}]' id="translate-menu-btn"
               data-i18n-title="tipTranslateMenu" title="Перевод текста, субтитры и озвучка голосом"
@@ -690,9 +714,12 @@
             <!-- With a text there, recognition is two controls: the version shown («Текст: … ▾», a menu of the versions)
                  and «⋯» with the actions of the «Распознавание» panel (the panel is the one place of them) -->
             <div id="tx-quick" class="tx-quick hidden">
-              <button id="tx-model-chip" data-click="openTxVersionMenu" data-click-args='[{"$": "el"}]' class="tx-model-chip" aria-haspopup="menu"
+              <!-- «Основное»: one button instead of the version and «⋯» (asked by the user: no way to recognize again) -->
+              <button id="tx-redo-basic" data-click="txRedoBasic" type="button" class="tx-model-chip ui-basic-only"
+                data-i18n="recRedo" data-i18n-title="tipCtxReconfigure" title="Выбрать модели и обработку и распознать запись заново">Распознать заново…</button>
+              <button id="tx-model-chip" data-click="openTxVersionMenu" data-click-args='[{"$": "el"}]' class="tx-model-chip ui-full-only" aria-haspopup="menu"
                 data-i18n-title="tipTxModelChip" title="Версия текста: модель, которой он распознан. Показать другую"></button>
-              <button id="tx-more-btn" data-click="openTxMoreMenu" data-click-args='[{"$": "el"}]' class="tx-model-chip tx-more" aria-haspopup="menu"
+              <button id="tx-more-btn" data-click="openTxMoreMenu" data-click-args='[{"$": "el"}]' class="tx-model-chip tx-more ui-full-only" aria-haspopup="menu"
                 data-i18n-title="txMoreTip" title="Распознавание: распознать заново, голоса, версии" data-i18n-aria="txMoreTip" aria-label="Распознавание: распознать заново, голоса, версии">⋯</button>
             </div>
                         <!-- Left: Speaker Filter Pills (they wrap within their part; the tools stay on one line) -->
@@ -703,14 +730,24 @@
             <!-- Right: Transcript Editing, Auto-Scroll & Search Tools -->
             <div id="tx-tools" class="flex items-center gap-1.5 shrink-0 ml-auto">
               <!-- The look of the text: a chat (a bubble for each phrase) or the text as before (setTxLayout in workspace.js) -->
-              <div class="tx-layout" role="radiogroup" data-i18n-aria="txLayoutAria" aria-label="Вид расшифровки">
+              <div class="tx-layout ui-full-only" role="radiogroup" data-i18n-aria="txLayoutAria" aria-label="Вид расшифровки">
                 <button data-click="setTxLayout" data-click-args='["chat"]' id="tx-layout-chat" role="radio" aria-checked="true" data-i18n="txLayoutChat" data-i18n-title="txLayoutChatTip" title="Реплики облачками: аватар и имя один раз на серию реплик">Чат</button>
                 <button data-click="setTxLayout" data-click-args='["text"]' id="tx-layout-text" role="radio" aria-checked="false" data-i18n="txLayoutText" data-i18n-title="txLayoutTextTip" title="Сплошной текст: реплики одного говорящего одним абзацем">Текст</button>
               </div>
+              <!-- Following the speech (txnav.js setAutoScroll): a switch that shows on or off; the item of «Оригинал ▾» says the same -->
+              <button data-click="toggleAutoScroll" id="autoscroll-btn" type="button" role="switch" aria-checked="true" hidden
+                data-i18n-title="tipAutoScroll" title="Прокручивать текст за звучащей речью. Прокрутка вручную приостанавливает следование на несколько секунд"
+                class="ui-btn ui-btn-subtle tx-follow ui-full-only">
+                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h10.5M3.75 12h7.5m-7.5 5.25h10.5"/><path stroke-linecap="round" stroke-linejoin="round" d="M18 8.25v9m0 0l-2.75-2.75M18 17.25l2.75-2.75"/>
+                </svg>
+                <span class="tx-tool-label" data-i18n="followSpeech">Следовать</span>
+                <span class="tx-follow-sw" aria-hidden="true"></span>
+              </button>
               <!-- Quick translation languages (the studio's): show the translation, or make it -->
-              <div id="tx-quick-langs" class="flex items-center gap-1"></div>
+              <div id="tx-quick-langs" class="flex items-center gap-1 ui-full-only"></div>
               <!-- Language of the text: original, a translation, or both side by side (menu filled by renderTranslationControls) -->
-              <div id="tx-view-controls" class="hidden relative shrink-0">
+              <div id="tx-view-controls" class="hidden relative shrink-0 ui-full-only">
                 <button data-click="toggleTxViewMenu" data-click-args='[{"$": "event"}]' id="tx-view-btn" class="ui-btn ui-btn-subtle"
                   data-i18n-title="tipTxView" title="Язык текста: оригинал, перевод или оба рядом">
                   <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-1.605.42-3.113 1.157-4.418"/></svg>
@@ -724,7 +761,7 @@
               <button data-click="rpToggleNoFillers" id="clean-fillers-btn" aria-pressed="false" hidden
                 data-i18n-title="rdPlyrNoFillersTip"
                 title="Скрыть «э-э», слова-паразиты и повторы слов. Только в показе текста: запись и сам текст не меняются"
-                class="ui-btn ui-btn-subtle">
+                class="ui-btn ui-btn-subtle ui-full-only">
                 <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" d="M4 7h16M4 12h6M4 17h11"/><path stroke-linecap="round" d="M13 12h7" opacity=".45"/><path stroke-linecap="round" d="M12.5 9.5l8 5"/></svg>
                 <span class="tx-tool-label" data-i18n="rdPlyrNoFillers">Без запинок</span>
               </button>
@@ -732,16 +769,6 @@
               <button data-click="rpRestoreFillers" id="rp-restore-fillers" class="ui-btn ui-btn-subtle hidden"
                 data-i18n-title="tipFillersRestore" title="Вернуть исходный текст распознавания">
                 <span class="tx-tool-label" data-i18n="rdPlyrRestoreFillers">Вернуть исходный текст</span>
-              </button>
-
-              <button data-click="toggleAutoScroll" id="autoscroll-btn" hidden
-                data-i18n-title="tipAutoScroll"
-                title="Автоматически прокручивать текст за звучащей речью"
-                class="ui-btn ui-btn-active">
-                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12"/>
-                </svg>
-                <span class="tx-tool-label" data-i18n="followSpeech">Автопрокрутка</span>
               </button>
 
               <div class="relative w-40 shrink-0">
@@ -762,7 +789,7 @@
 
         <!-- Voices left without a name while names of «Кто был на встрече» are free (people.js spRenderVoicesHint):
              one line, «Сопоставить» opens «Участники» at «Сопоставить голоса» -->
-        <div id="tx-voices-hint" class="hidden border-b apple-border bg-apple-bg/95 px-6 py-1.5 shrink-0">
+        <div id="tx-voices-hint" class="hidden ui-full-only border-b apple-border bg-apple-bg/95 px-6 py-1.5 shrink-0">
           <div class="max-w-3xl mx-auto flex items-center gap-2 min-w-0">
             <span id="tx-voices-text" class="tx-hint-t"></span>
             <button id="tx-voices-match" class="chapter-all" data-click="spOpenVoiceMatch" data-i18n="txVoicesMatch">Сопоставить</button>
@@ -770,7 +797,7 @@
         </div>
 
         <!-- Chapters (from the "Chapters" analysis): a clickable table of contents above the text -->
-        <div id="chapters-bar" class="hidden border-b apple-border bg-apple-bg/95 px-6 py-1.5 shrink-0">
+        <div id="chapters-bar" class="hidden ui-full-only border-b apple-border bg-apple-bg/95 px-6 py-1.5 shrink-0">
           <div class="max-w-3xl mx-auto flex items-center gap-2 min-w-0">
             <span class="text-[11px] uppercase tracking-wider text-apple-tertiary shrink-0" data-i18n="chaptersLabel">Главы</span>
             <div id="chapters-list" class="flex items-center gap-1 overflow-x-auto min-w-0 chapters-scroll"></div>
@@ -829,10 +856,29 @@
               </button>
             </div>
           </section>
+          <!-- «Основное»: the summary of the recording above its text (renderTxSum in static/js/workspace.js) -->
+          <section id="tx-sum" class="tx-sum ui-basic-only hidden max-w-4xl mx-auto" aria-labelledby="tx-sum-title">
+            <div class="tx-sum-h">
+              <h2 id="tx-sum-title" class="tx-sum-t" data-i18n="tabSummaryBasic">Итоги</h2>
+              <button id="copy-sum" type="button" class="ui-btn ui-btn-subtle" data-click="txSumCopy" data-i18n="txSumCopy">Копировать итоги</button>
+              <button id="tx-sum-more" type="button" class="tx-sum-link" data-click="openRecordTab" data-click-args='["summary"]' data-i18n="txSumMore">Подробнее</button>
+            </div>
+            <div id="tx-sum-body" class="tx-sum-b markdown-body"></div>
+          </section>
           <div id="transcript-inner" class="max-w-4xl mx-auto space-y-1.5">
             <!-- Populated dynamically -->
           </div>
         </div>
+
+        <!-- The margins of the text column (txnav.js): «Содержание» on the left, «К звучащей фразе» on the right; layers
+             placed by measure, hidden when the margin is too narrow (the button then sits in the corner of the text) -->
+        <nav id="tx-toc" class="txn-toc ui-full-only" hidden data-i18n-aria="txTocTitle" aria-label="Содержание"></nav>
+        <button id="tx-fab" type="button" class="txn-fab" data-click="txNavBack" tabindex="-1" aria-hidden="true"
+          data-i18n-title="txFabTip" title="Вернуться к звучащей фразе и снова следовать за речью">
+          <span class="txn-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span data-i18n="txFab">К звучащей фразе</span>
+          <svg class="txn-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+        </button>
       </div>
 
       <!-- TAB 2: ANALYSIS — sections on the left (dots: made or not), the open one on the right (app.js: renderAnalysis) -->

@@ -259,6 +259,7 @@ def _file_entry(path_str: str) -> Optional[Dict[str, Any]]:
 @router.get("/api/meetings/{meeting_id}/info")
 def api_meeting_info(meeting_id: int) -> Dict[str, Any]:
     from app.database import get_folder
+    from app.processing_history import processing_history
 
     m = get_meeting(meeting_id)
     if not m:
@@ -297,6 +298,7 @@ def api_meeting_info(meeting_id: int) -> Dict[str, Any]:
         "folders": chain,
         "obsidian": _file_entry(m.get("obsidian_path") or ""),
         "pending_exports": m.get("pending_exports") or [],
+        "history": processing_history(m),  # «Как обработана запись»: the chain of «Сведения» (app/processing_history.py)
     }
 
 # --- Folder for recordings made in the app ---

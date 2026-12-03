@@ -127,6 +127,16 @@ def api_models_setup(payload: ModelsSetupPayload) -> Dict[str, Any]:
         select=payload.select,
     )
 
+@router.post("/api/models/setup/cancel")
+def api_models_setup_cancel() -> Dict[str, Any]:
+    """«Отменить» of the drawer «Модели»: the download stops at its next piece; the files done stay for the next try."""
+    from app.model_manager import cancel_setup
+
+    try:
+        return cancel_setup()
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
 @router.delete("/api/models/{model_id}")
 def api_delete_whisper_model(model_id: str) -> Dict[str, Any]:
     from app.model_manager import delete_whisper_model, get_models_status
@@ -265,6 +275,13 @@ class OllamaPullPayload(BaseModel):
 @router.post("/api/ollama/pull")
 def api_ollama_pull(payload: OllamaPullPayload) -> Dict[str, Any]:
     return start_model_pull(payload.model.strip(), allow_install=payload.allow_install)
+
+@router.post("/api/ollama/pull/cancel")
+def api_ollama_pull_cancel() -> Dict[str, Any]:
+    """«Отменить» of the drawer «Модели»: Ollama keeps what it has fetched and goes on from there next time."""
+    from app.ollama_client import cancel_pull
+
+    return cancel_pull()
 
 # --- Custom Dictionary ---
 @router.get("/api/dictionary")

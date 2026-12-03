@@ -150,8 +150,12 @@ def api_tasks() -> Dict[str, Any]:
     tags = feature_map(t["meeting_id"] for t in tasks)  # a task belongs to the features of its meeting
     for t in tasks:
         t["features"] = tags.get(t["meeting_id"], [])
+    from app.people import me_keys
+
+    # "me": the spellings that mean the user (their names and the variants merged into them): «Мои задачи»
+    # and «Жду от других» are found by them, as on the dashboard
     return {"tasks": tasks, "people": commitments.people(tasks, briefs), "directory": _directory(),
-            "meetings": _meetings(briefs), "today": date.today().isoformat()}
+            "meetings": _meetings(briefs), "today": date.today().isoformat(), "me": sorted(me_keys())}
 
 
 def _directory() -> List[Dict[str, Any]]:
@@ -176,6 +180,7 @@ class TaskPayload(BaseModel):
     due_date: str = ""
     meeting_id: int = 0
     at: Optional[float] = None
+    to_whom: str = ""
 
 
 @router.post("/api/tasks")
@@ -183,7 +188,7 @@ def api_create_task(payload: TaskPayload) -> Dict[str, Any]:
     from app import commitments
 
     try:
-        return commitments.create(payload.what, payload.who, payload.who_kind, payload.due_date, payload.meeting_id, payload.at)
+        return commitments.create(payload.what, payload.who, payload.who_kind, payload.due_date, payload.meeting_id, payload.at, payload.to_whom)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

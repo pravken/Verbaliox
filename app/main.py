@@ -242,7 +242,8 @@ def _interrupted_to_resume(meetings: List[Dict[str, Any]]) -> set:
                 try:
                     from app import meeting_guard
 
-                    meeting_guard.defer(mid)
+                    if not meeting_guard.skipped(mid):  # not one the user cancelled in the queue
+                        meeting_guard.defer(mid)
                 except Exception:
                     traceback.print_exc()
             continue

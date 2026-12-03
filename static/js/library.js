@@ -16,6 +16,7 @@ async function loadMeetingsList(opts = {}) {
   const list = await readJson(res);
   if (res.ok && Array.isArray(list)) live.listEtag = res.headers.get('ETag') || '';
   if (!res.ok || !Array.isArray(list)) return;  // the list shown stays (a lost session reloads the page)
+  if (typeof ntSeeList === 'function') ntSeeList(state.meetings, list);  // a recording done or failed: «Уведомления»
   state.meetings = list;
   onLibraryChanged();
   // The empty editor points to the list on the left when there is something in it
@@ -170,6 +171,7 @@ function formatTiming(timing) {
 setInterval(() => {
   if (document.hidden || !(state.queue || []).some(q => q.state === 'running')) return;
   renderQueuePanel();
+  if (typeof renderQueueChip === 'function') { renderQueueChip(); renderQueueDrawer(); }  // «Обработка» (queue.js)
   if (state.activeMeeting) updateProcessingBanner(state.activeMeeting);
 }, 1000);
 
@@ -213,7 +215,7 @@ async function cancelWholeQueue() {
   if (!await confirmDialog(t('queueCancelAllTitle'), t('queueCancelAllText').replace('{n}', () => n), t('queueCancelAllOk'))) return;
   const res = await fetch('/api/queue/cancel-all', { method: 'POST' }).catch(() => null);
   if (!res || !res.ok) { showError(t('errorGeneric')); return; }
-  if (typeof islandCancelled === 'function') islandCancelled();  // the queue ends without «Готово»
+  if (typeof queueCancelled === 'function') queueCancelled();  // the queue ends without «Готово»
   showToast(t('uiCancelling'));
   await loadMeetingsList().catch(() => {});
   loadQueue();
@@ -225,7 +227,7 @@ function queueKindLabel(q) {
   if (q.kind === 'translate') return `${t('queueKindTranslate')} → ${lang}`;
   if (q.kind === 'burn_subs') return `${t('queueKindBurnSubs')} (${lang})`;
   if (q.kind === 'cut') return t('queueKindCut');
-  if (q.kind === 'analysis') return t('queueKindAnalysis');
+  if (q.kind === 'analysis') return t(q.follows ? 'queueKindAnalysisNext' : 'queueKindAnalysis');  // after its transcription
   if (q.kind === 'complete') return t('queueKindComplete');
   return t('queueKindTranscribe');
 }
@@ -256,9 +258,11 @@ function renderQueuePanel() {
     const detail = q.cancelling
       ? t('queueCancelling')
       : running ? serverText(m.stage_text || q.stage_text || '')
+      : q.follows ? t('queueAfterTranscribe')
       : paused ? t('queuePausedItem')
       : holdItemText(q, 'queueMeetingItem') || t('queueWaiting').replace('{n}', () => q.position);
     const timing = running && !q.cancelling ? formatTiming(jobTiming(q, pct)) : '';
+    const cancel = queueCancelCall(q);
     return `
       <div data-click="openMeeting" data-click-args='[${q.id}, true]' tabindex="0" role="button" title="${escapeHtml(detail)}"
         class="group px-2 py-1.5 rounded-md cursor-pointer hover:bg-white/5 ${running ? 'bg-apple-blue/10' : ''}">
@@ -267,7 +271,7 @@ function renderQueuePanel() {
             ${running && !q.cancelling ? '<span class="live-dot"></span>' : ''}
             <span class="text-[12px] font-medium text-white truncate">${escapeHtml(q.title)}</span>
           </span>
-          <button data-click="stopThen" data-click-args='[{"$": "event"}, "cancelProcessing", ${Number(q.id) || 0}]' title="${escapeHtml(t('tipQueueCancel'))}"
+          <button ${pageCall('click', 'stopThen', [{ $: 'event' }, cancel.fn, Number(q.id) || 0])} title="${escapeHtml(cancel.tip)}"
             class="shrink-0 text-apple-tertiary hover:text-apple-red opacity-80 group-hover:opacity-100 transition ${q.cancelling ? 'hidden' : ''}">${SVG_ICONS.closeX}</button>
         </div>
         <div class="flex items-center justify-between gap-2 text-[11px] mt-0.5">
@@ -292,6 +296,7 @@ function handleLiveEvent(ev) {
   if (ev.type === 'call') { handleCallEvent(ev); return; }
   if (ev.type === 'economy') { onEconomyEvent(ev); return; }
   if (ev.type === 'work_mode') { wmLoad(); return; }  // the mode in force or a mode changed (static/js/modes.js)
+  if (ev.type === 'ask_stage') { assistantStageEvent(ev); return; }  // the stages of an answer (static/js/assistant.js)
   // Text recognized so far, while the recording is still being transcribed
   if (ev.type === 'segments') {
     if (state.activeMeeting && state.activeMeeting.id === ev.id) selectMeeting(ev.id, false);
@@ -302,8 +307,13 @@ function handleLiveEvent(ev) {
   const m = state.meetings.find(x => x.id === ev.id);
   if (!m) { scheduleListReload(); return; }
   const changed = LIVE_PROGRESS_FIELDS.filter(f => f in ev && m[f] !== ev[f]);
+  const was = m.status;
   for (const f of changed) m[f] = ev[f];
-  if ((state.queue || []).some(q => q.id === ev.id)) renderQueuePanel();
+  if (was !== m.status && typeof ntSeeStatus === 'function') ntSeeStatus(m, was);  // «Уведомления» (notices.js)
+  if ((state.queue || []).some(q => q.id === ev.id)) {
+    renderQueuePanel();
+    if (typeof renderQueueChip === 'function') { renderQueueChip(); renderQueueDrawer(); }
+  }
   if (changed.length) scheduleSidebarRender(changed.every(f => LIVE_ROW_FIELDS.includes(f)) ? ev.id : undefined);
 
   const active = state.activeMeeting;
@@ -519,6 +529,7 @@ async function makeBrief() {
     if (!res.ok) throw new Error(data.detail || t('errorGeneric'));
     item.data = data;
     item.status = 'done';
+    item.doneAt = new Date().toISOString();
   } catch (e) {
     item.error = e.message;
     item.status = 'error';
@@ -543,6 +554,7 @@ async function makeDigest(days) {
     if (!res.ok) throw new Error(data.detail || t('errorGeneric'));
     item.data = data;
     item.status = 'done';
+    item.doneAt = new Date().toISOString();
   } catch (e) {
     item.error = e.message;
     item.status = 'error';
@@ -2068,27 +2080,38 @@ async function uploadFiles(fileList, opts = {}) {
   });
 }
 
-// Files go to the library in the background: the window that sent them is closed already, a notice
-// shows how much went; then the list shows them, the first one opened if the library is still in view
+// Files go to the library in the background: the window that sent them is closed already, the drawer
+// «Обработка» (queue.js) shows a row for each file at once, then how much of it went, then the steps of its
+// recording; the list shows them, the first one opened if the library is still in view
 async function uploadInBackground(files, opts, after) {
   const name = files.length === 1 ? files[0].name : plural(files.length, t('impItemsForms'));
-  const note = progressToast(t('impUploading').replace('{name}', () => name).replace('{pct}', () => '0'));
+  const rows = qdImportStart(files.map(f => ({ name: f.name, size: f.size || 0 })), 'check');
+  const total = files.reduce((s, f) => s + (f.size || 0), 0) || 1;
   let last = -1;
   try {
     const created = await uploadFiles(files, { ...opts, onProgress: (r) => {
       const pct = Math.floor(r * 100);
       if (pct === last) return;
       last = pct;
-      // all sent: the app is writing the file and putting it in the queue
-      note.set(pct >= 100 ? t('impUploadSaving').replace('{name}', () => name)
-        : t('impUploading').replace('{name}', () => name).replace('{pct}', () => pct));
+      // one request for all the files: each file's share of the bytes sent, in the order they go;
+      // all sent: the app is writing the files and putting them in the queue
+      let before = 0;
+      rows.forEach((row, i) => {
+        const size = files[i].size || 0;
+        const p = r >= 1 ? 100 : size ? Math.max(0, Math.min(100, Math.floor((r * total - before) / size * 100))) : 0;
+        before += size;
+        row.pct = p;
+        row.phase = p >= 100 ? 'save' : p > 0 ? 'copy' : 'wait';
+      });
+      qdImportChanged();
     } });
-    note.done();
+    qdImportMade(rows, created || []);
     if (after) await after(created || []);
     return created || [];
   } catch (err) {
-    note.done();
-    showError(`${t('impUploadFailed').replace('{name}', () => name)}: ${humanError(err.message || err).short}`);
+    const why = humanError(err.message || err).short;
+    qdImportFailed(rows, why);
+    showError(`${t('impUploadFailed').replace('{name}', () => name)}: ${why}`);
     return [];
   }
 }

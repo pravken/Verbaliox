@@ -211,6 +211,34 @@ def _run() -> None:
         traceback.print_exc()
 
 
+# --- Files just added by their path ---
+# The date of a file added by its path is read after the import answers: an ffprobe per file (a second or
+# more each on a cold or sleeping disk, Defender scanning ffprobe.exe) held the page with nothing shown.
+# The recording is listed at once with the file's date; this worker puts the metadata's time in its place.
+_soon = threading.Event()
+_soon_started = False
+
+
+def read_soon() -> None:
+    """Reads the dates of the imports still without recorded_from, in the background, as soon as possible."""
+    global _soon_started
+    with _lock:
+        if not _soon_started:
+            _soon_started = True
+            threading.Thread(target=_soon_loop, daemon=True, name="media_date_new").start()
+    _soon.set()
+
+
+def _soon_loop() -> None:
+    while True:
+        _soon.wait()
+        _soon.clear()
+        try:
+            backfill_once(pause=0)
+        except Exception:
+            traceback.print_exc()
+
+
 def start() -> None:
     global _started
     with _lock:

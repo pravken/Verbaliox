@@ -37,6 +37,8 @@ FLOATS = {"dub_voice_cfg": (1.0, 3.0), "work_remind_hours": (0.0, 16.0)}  # VoxC
 CHOICES = {"date_folders": {"off", "day", "month", "year_month"},
            "ui_scale": {"75", "90", "100", "115", "130", "150"},
            # the accent colour (static/js/core.js THEME_ACCENTS)
+           # the interface: every tool («Всё») or the main ones («Основное», static/js/shell.js applyUiLevel)
+           "ui_level": {"full", "basic"},
            "ui_accent": {"steel", "lavender", "slate", "turquoise", "emerald", "sage", "ochre", "cherry"},
            # the memory left to the system (app/mem_reserve.py)
            # GigaAM / Parakeet on the video card or always on the processor (app/onnx_gpu.gpu_for_job)

@@ -2,7 +2,9 @@
 // recording (/api/tasks, app/commitments.py) as a list (by person, by due date, by recording) or a
 // month calendar; who a task is on is a kind as well as a name (someone who speaks in the recording,
 // someone only named, a department, another company, nobody). The Summary panel counts a period and
-// asks the analysis model to tell it as text. «+ Задача» adds one by hand.
+// asks the analysis model to tell it as text. «+ Задача» adds one by hand. The tab is the user's own (asked by
+// the user: most tasks are someone else's): it opens on «Мои», with «Жду от других», «Остальные» (one row per
+// person, unfolding to their tasks) and «Все задачи» beside; with no name chosen it asks for one.
 // The parts are classic scripts sharing one global scope, loaded in order by index.html.
 
 const TK = {
@@ -10,7 +12,10 @@ const TK = {
   loaded: false,
   view: 'list',            // list (the table) | cards | cal
   by: 'due',               // due | person | feature | record
-  filter: 'open',          // open | mine | over | done | all
+  scope: null,             // whose: mine | waiting | others | all; null: mine once the user's name is known, else others
+  filter: 'open',          // open | over | done | all (mine: the old chip, kept for a saved state)
+  doneOpen: false,         // «Выполнено» under my tasks unfolded
+  pOpen: new Set(),        // the people of «Остальные» unfolded to their tasks
   people: [],              // casefolded names the list is limited to
   q: '',
   keep: new Set(),         // ticked here: they stay on screen until the filter or the view changes
@@ -42,7 +47,26 @@ function tkMeNames() {
   return v.split(',').map(s => s.trim().toLocaleLowerCase()).filter(Boolean);
 }
 function tkMe() { return tkMeNames()[0] || ''; }
-function tkIsMe(name) { return !!name && tkMeNames().includes(String(name).toLocaleLowerCase()); }
+// the server's spellings of the user (people.me_keys: the variants merged into the name too), and the setting
+// itself until the tasks are loaded again
+function tkIsMe(name) {
+  if (!name) return false;
+  const key = String(name).trim().toLocaleLowerCase();
+  return tkMeNames().includes(key) || (TK.data.me || []).includes(key);
+}
+
+// --- Whose tasks: «Мои» (on the user, the promises they made), «Жду от других» (asked by the user of someone
+// else), «Остальные» (a summary by person), «Все задачи» (the full list as it was) ---
+const TK_SCOPES = [['mine', 'tkSMine'], ['waiting', 'tkSWaiting'], ['others', 'tkSOthers'], ['all', 'tkSAll']];
+function tkScope() { return TK.scope || (tkMe() ? 'mine' : 'others'); }
+function tkInScope(x, scope = tkScope()) {
+  if (scope === 'mine') return tkIsMe(x.who);
+  if (scope === 'waiting') return !tkIsMe(x.who) && tkIsMe(x.to_whom);
+  if (scope === 'others') return !tkIsMe(x.who);
+  return true;
+}
+// the summary by person stands for the list and the cards of «Остальные»; the calendar shows their tasks
+function tkSummary() { return tkScope() === 'others' && TK.view !== 'cal'; }
 
 async function tkSaveMyName(value) {
   const res = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: { my_name: value } }) });
@@ -184,16 +208,20 @@ function tkPassesFilter(task, filter) {
 }
 
 function tkShown() {
-  return TK.data.tasks.filter(x => tkMatchesPeopleAndSearch(x) && (tkPassesFilter(x, TK.filter) || TK.keep.has(x.id)));
+  return TK.data.tasks.filter(x => tkInScope(x) && tkMatchesPeopleAndSearch(x) && (tkPassesFilter(x, TK.filter) || TK.keep.has(x.id)));
 }
 
+// The head counts the user's own tasks once their name is known (everyone's until then), and what others owe them
 function renderTasksHeader() {
-  const all = TK.data.tasks;
+  const me = !!tkMe();
+  const all = me ? TK.data.tasks.filter(x => tkIsMe(x.who)) : TK.data.tasks;
   const open = all.filter(x => !tkIsDone(x)).length, over = all.filter(tkIsOver).length;
-  document.getElementById('tk-sub').innerHTML = escapeHtml(t('tkFromAll')) + ' · '
+  const waiting = me ? TK.data.tasks.filter(x => !tkIsDone(x) && tkInScope(x, 'waiting')).length : 0;
+  document.getElementById('tk-sub').innerHTML = escapeHtml(t(me ? 'tkMineHead' : 'tkFromAll')) + ' · '
     + `<b>${escapeHtml(plural(open, t('tkOpenForms')))}</b> · `
     + `<span class="tk-red">${escapeHtml(t('tkOverN').replace('{n}', () => over))}</span> · `
-    + escapeHtml(t('tkDoneN').replace('{n}', () => all.length - open));
+    + escapeHtml(t('tkDoneN').replace('{n}', () => all.length - open))
+    + (me ? ' · ' + escapeHtml(t('tkWaitingN').replace('{n}', () => waiting)) : '');
 }
 
 function tkSeg(id, items, current, fn) {
@@ -219,14 +247,23 @@ function renderTasksBar() {
   gb.title = inCal ? t('tkGroupInList') : t('tkGroupLabel');
   const by = TK_GROUPS.find(([k]) => k === TK.by) || TK_GROUPS[0];
   gb.innerHTML = `<span>${escapeHtml(t(by[1]))}</span>${TK_CHEVRON}`;
-  const base = TK.data.tasks.filter(tkMatchesPeopleAndSearch);
-  const filters = [['open', t('tkFOpen')], ['mine', t('tkFMine')], ['over', t('tkFOver')], ['done', t('tkFDone')], ['all', t('tkFAll')]];
-  document.getElementById('tk-filters').innerHTML = filters.map(([key, label]) => {
-    const n = base.filter(x => tkPassesFilter(x, key)).length;
-    const on = TK.filter === key;
-    const title = key === 'mine' && !tkMe() ? ` title="${escapeHtml(t('tkMineHint'))}"` : '';
-    return `<button class="tk-chip${on ? ' tk-on' : ''}" aria-pressed="${on}" ${pageCall('click', 'setTasksFilter', [key])}${title}>${escapeHtml(label)} <span class="tk-chip-n">${n}</span></button>`;
+  // whose: the open tasks of each, as the people and the search leave them
+  const base = TK.data.tasks.filter(x => !tkIsDone(x) && tkMatchesPeopleAndSearch(x));
+  const scope = tkScope();
+  document.getElementById('tk-filters').innerHTML = TK_SCOPES.map(([key, label]) => {
+    const n = base.filter(x => tkInScope(x, key)).length;
+    const on = scope === key;
+    const title = (key === 'mine' || key === 'waiting') && !tkMe() ? ` title="${escapeHtml(t('tkMineHint'))}"` : '';
+    return `<button class="tk-chip${on ? ' tk-on' : ''}" data-scope="${key}" aria-pressed="${on}" ${pageCall('click', 'setTasksScope', [key])}${title}>${escapeHtml(t(label))} <span class="tk-chip-n">${n}</span></button>`;
   }).join('');
+  // the state of the tasks: a chip with its menu, as the grouping; greyed in the summary by person, its place kept
+  const sb = document.getElementById('tk-status-btn');
+  const st = TK_STATUS.find(([k]) => k === TK.filter) || TK_STATUS[0];
+  const inSum = tkSummary();
+  document.getElementById('tk-status-box').classList.toggle('tk-tbg-off', inSum);
+  sb.disabled = inSum;
+  sb.title = inSum ? t('tkStatusInSum') : t('tkStatusLabel');
+  sb.innerHTML = `<span>${escapeHtml(t(st[1]))}</span>${TK_CHEVRON}`;
   const btn = document.getElementById('tk-ppl-btn');
   const n = TK.people.length;
   const label = !n ? t('tkAllPeople') : n === 1 ? (tkPerson(TK.people[0])?.name || TK.people[0]) : t('tkNChosen').replace('{n}', () => n);
@@ -260,6 +297,15 @@ function openTasksGroupMenu(e) {
   const r = e.currentTarget.getBoundingClientRect();
   openTextMenuAt(TK_GROUPS.map(([k, label]) => ({ label: `${TK.by === k ? '✓' : ' '}  ${t(label)}`, run: () => setTasksGroup(k) })), r.left, r.bottom + 4);
 }
+
+const TK_STATUS = [['open', 'tkFOpen'], ['over', 'tkFOver'], ['done', 'tkFDone'], ['all', 'tkFAll']];
+function openTasksStatusMenu(e) {
+  e.stopPropagation();
+  const r = e.currentTarget.getBoundingClientRect();
+  openTextMenuAt(TK_STATUS.map(([k, label]) => ({ label: `${TK.filter === k ? '✓' : ' '}  ${t(label)}`, run: () => setTasksFilter(k) })), r.left, r.bottom + 4);
+}
+
+function setTasksScope(scope) { TK.scope = scope; TK.keep.clear(); TK.rise = true; renderTasks(); }
 
 function setTasksGroup(by) { TK.by = by; TK.open = new Set(); renderTasks(); }  // a group opened in full belongs to its grouping
 function setTasksFilter(f) { TK.filter = f; TK.keep.clear(); renderTasks(); }
@@ -314,13 +360,29 @@ function tkGroups(items) {
 
 function renderTasksList() {
   const box = document.getElementById('tk-list');
-  const items = tkShown();
+  box.classList.remove('tk-dense');
   if (!TK.data.tasks.length) {
     box.innerHTML = `<div class="tk-empty"><b>${escapeHtml(t('tkEmptyTitle'))}</b><span>${escapeHtml(t('tkEmptyText'))}</span></div>`;
     return;
   }
-  if (!items.length) {
-    box.innerHTML = `<div class="tk-empty">${escapeHtml(t('tkNothing'))}</div>`;
+  const scope = tkScope();
+  const ask = tkMe() ? '' : tkMeAskHtml();
+  if (!tkMe() && (scope === 'mine' || scope === 'waiting')) {  // no name: nothing is the user's yet
+    box.innerHTML = ask;
+    return;
+  }
+  if (tkSummary()) {
+    box.innerHTML = ask + tkPeopleSummaryHtml();
+    linkPeople(box, '.tk-row-text');
+    return;
+  }
+  const items = tkShown();
+  // my tasks and what others owe me: the open ones, the done ones folded under them
+  const folded = TK.filter === 'open' && (scope === 'mine' || scope === 'waiting')
+    ? TK.data.tasks.filter(x => tkIsDone(x) && !TK.keep.has(x.id) && tkInScope(x, scope) && tkMatchesPeopleAndSearch(x)) : [];
+  if (!items.length && !folded.length) {
+    const empty = TK.q || TK.people.length ? 'tkNothing' : scope === 'mine' ? 'tkMineEmpty' : scope === 'waiting' ? 'tkWaitingEmpty' : 'tkNothing';
+    box.innerHTML = ask + `<div class="tk-empty">${escapeHtml(t(empty))}</div>`;
     return;
   }
   // Each group's open / done counts in one pass over all the tasks (the filter per group was quadratic:
@@ -363,9 +425,140 @@ function renderTasksList() {
   }).join('');
   // the names of the columns: one bar above the cards, framed like them and kept in sight (as in «Записи»);
   // the cards view has none
+  if (!items.length) box.innerHTML = `<div class="tk-empty tk-empty-sm">${escapeHtml(t(scope === 'mine' ? 'tkMineEmpty' : 'tkWaitingEmpty'))}</div>`;
+  if (folded.length) box.insertAdjacentHTML('beforeend', tkDoneFoldHtml(folded));
   if (TK.view === 'list') box.insertAdjacentHTML('afterbegin', tkColBar());
-  box.classList.toggle('tk-dense', TK.view === 'list' && !!TK.dense);
+  if (ask) box.insertAdjacentHTML('afterbegin', ask);
+  box.classList.toggle('tk-dense', TK.view === 'list' && (!!TK.dense || scope === 'waiting'));
   linkPeople(box, '.tk-row-text');  // a person the task names opens their card (people.js)
+}
+
+// «Выполнено N» under my open tasks: folded; a click unfolds the done ones in the same rows
+function tkDoneFoldHtml(items) {
+  const open = TK.doneOpen;
+  const sorted = [...items].sort((a, b) => String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || '')));
+  const rows = open ? tkGroupRowsHtml({ key: 'done-fold', items: sorted }) : '';
+  return `<section class="pcard tk-group tk-fold">
+    <div class="tk-group-head"><button class="tk-fold-btn" aria-expanded="${open}" ${pageCall('click', 'toggleTasksDoneFold')}>
+      <span class="tk-chev${open ? ' tk-chev-on' : ''}" aria-hidden="true">${TK_CHEVRON}</span><span class="tk-group-title">${escapeHtml(t('tkDoneFold'))}</span><b class="pcd-n">${items.length}</b></button></div>
+    ${rows}
+  </section>`;
+}
+function toggleTasksDoneFold() { TK.doneOpen = !TK.doneOpen; renderTasksList(); }
+
+// --- «Остальные»: one row per person (their open and overdue tasks, the nearest due date, the recording of the
+// latest of them); a row unfolds to that person's open tasks, «Все задачи» shows every one of theirs ---
+const TK_PGRID = '22px 18px minmax(180px, 1.6fr) 6.5rem 6.5rem 8.5rem minmax(9rem, 11rem) 26px';
+function tkPeopleOf(items) {
+  const by = new Map();
+  for (const x of items) {
+    const key = (x.who || '').toLocaleLowerCase();
+    let p = by.get(key);
+    if (!p) by.set(key, p = { key, name: x.who || '', kind: x.who ? x.who_kind : 'none', open: [], over: 0, done: 0, next: '', last: null });
+    if (tkIsDone(x)) p.done += 1;
+    else {
+      p.open.push(x);
+      if (tkIsOver(x)) p.over += 1;
+      if (x.due_date && (!p.next || x.due_date < p.next)) p.next = x.due_date;
+    }
+    if (x.meeting_id && (!p.last || (x.meeting_date || '') > (p.last.meeting_date || '') || ((x.meeting_date || '') === (p.last.meeting_date || '') && x.id > p.last.id))) p.last = x;
+  }
+  const list = [...by.values()];
+  for (const p of list) p.open.sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999') || a.id - b.id);
+  return list.sort((a, b) => b.over - a.over || b.open.length - a.open.length || (!a.name) - (!b.name)
+    || (a.next || '9999').localeCompare(b.next || '9999') || _libCollator.compare(a.name, b.name));
+}
+
+function tkPeopleSummaryHtml() {
+  const items = TK.data.tasks.filter(x => tkInScope(x, 'others') && tkMatchesPeopleAndSearch(x));
+  const all = tkPeopleOf(items);
+  const people = all.filter(p => p.open.length), rest = all.length - people.length;
+  if (!people.length) return `<div class="tk-empty">${escapeHtml(t(items.length ? 'tkPeopleNoOpen' : 'tkNothing'))}</div>`;
+  const open = people.reduce((n, p) => n + p.open.length, 0);
+  const bar = `<div class="tk-row tk-colbar" data-pbar="1" aria-hidden="true" style="grid-template-columns:${TK_PGRID}"><span></span><span></span>`
+    + ['tkPColWho', 'tkPColOpen', 'tkPColOver', 'tkPColNext', 'tkPColLast'].map(k => `<span>${escapeHtml(t(k))}</span>`).join('') + '<span></span></div>';
+  const sub = `${plural(people.length, t('pvPeopleForms'))} · ${plural(open, t('tkOpenForms'))}`;
+  const restLine = rest ? `<div class="tk-prest">${escapeHtml(t('tkPeopleRest').replace('{n}', () => rest))}
+    <button class="tk-link" ${pageCall('click', 'setTasksScope', ['all'])}>${escapeHtml(t('tkSAll'))}</button></div>` : '';
+  return bar + `<section class="pcard tk-group tk-people">
+    <div class="tk-group-head"><span class="pcd-ic">${pultIcon('people')}</span><span class="tk-group-title">${escapeHtml(t('tkPeopleHead'))}</span>
+      <span class="tk-group-sub">${escapeHtml(sub)}</span></div>
+    ${people.map(tkPersonRowHtml).join('')}${restLine}
+  </section>`;
+}
+
+function tkPersonRowHtml(p) {
+  const on = TK.pOpen.has(p.key);
+  const name = p.name || t('tkNobody');
+  const kind = p.name && tkKindLabel(p.kind) ? `<span class="tk-kind">${escapeHtml(tkKindLabel(p.kind))}</span>` : '';
+  // the nearest due date short (the red of an overdue one says it is past; the column is narrow)
+  const nextN = p.next ? tkDays(p.next) : 0;
+  const nextText = !p.next ? '' : nextN === 0 ? t('tkTodayLow') : nextN === 1 ? t('tkTomorrowLow') : tkShortDate(p.next);
+  const next = p.next ? `<span class="tk-due ${tkDueTone({ due_date: p.next, status: 'open' })}" title="${escapeHtml(tkDueText({ due_date: p.next, status: 'open' }))}">${escapeHtml(nextText)}</span>`
+    : `<span class="tk-dim">${escapeHtml(t('tkNoDue'))}</span>`;
+  const last = p.last ? `<button class="tk-src" ${pageCall('click', 'stopThen', [{ $: 'event' }, 'openTaskSource', p.last.id])} title="${escapeHtml(t('tkOpenAt'))}">${escapeHtml(p.last.meeting_title || t('tkUntitled'))}`
+    + `${p.last.meeting_date ? ` · ${escapeHtml(tkShortDate(p.last.meeting_date))}` : ''}</button>` : `<span class="tk-dim">${escapeHtml(t('tkNoRecord'))}</span>`;
+  const card = p.name ? `<button class="tk-more" ${pageCall('click', 'stopThen', [{ $: 'event' }, 'openPersonCard', p.name])} title="${escapeHtml(t('pcOpenTip'))}" aria-label="${escapeHtml(t('pcOpenTip'))}">↗</button>` : '<span></span>';
+  // the whole row unfolds (the chevron is its button for the keyboard); the recording and the card stop the click
+  const row = `<div class="tk-row tk-prow${on ? ' tk-prow-on' : ''}" data-person="${escapeHtml(p.key)}" style="grid-template-columns:${TK_PGRID}" ${pageCall('click', 'toggleTasksPersonRow', [p.key])}>
+    <button class="tk-fold-btn tk-pchev" aria-expanded="${on}" aria-label="${escapeHtml(t(on ? 'tkCollapse' : 'tkExpand'))}" title="${escapeHtml(t(on ? 'tkCollapse' : 'tkExpand'))}"><span class="tk-chev${on ? ' tk-chev-on' : ''}" aria-hidden="true">${TK_CHEVRON}</span></button>
+    ${tkAvatar(p.name, p.kind, 18)}
+    <span class="tk-pname"><b>${escapeHtml(name)}</b>${kind}</span>
+    <span class="tk-pnum">${p.open.length}</span>
+    <span class="tk-pnum${p.over ? ' tk-pnum-over' : ' tk-dim'}">${p.over}</span>
+    <span class="tk-cell">${next}</span>
+    <span class="tk-cell">${last}</span>
+    ${card}
+  </div>`;
+  if (!on) return row;
+  const shown = p.open.slice(0, 10);
+  const all = p.open.length + p.done;
+  return row + `<div class="tk-ptasks">${shown.map(tkRowHtml).join('')}
+    <div class="tk-pfoot">${p.open.length > shown.length ? `<span class="tk-dim">${escapeHtml(t('tkMoreRows').replace('{n}', () => p.open.length - shown.length))}</span>` : ''}
+      <button class="tk-link" ${pageCall('click', 'showPersonTasks', [p.key])}>${escapeHtml(t('tkPersonAll').replace('{name}', () => name).replace('{n}', () => all))}</button></div></div>`;
+}
+
+function toggleTasksPersonRow(key) {
+  if (TK.pOpen.has(key)) TK.pOpen.delete(key); else TK.pOpen.add(key);
+  renderTasksList();
+}
+
+// every task of one person, the done ones too: «Все задачи» limited to them
+function showPersonTasks(key) {
+  TK.scope = 'all';
+  TK.filter = 'all';
+  TK.people = [key];
+  TK.keep.clear();
+  TK.report = null;
+  TK.rise = true;
+  renderTasks();
+}
+
+// No name chosen: the tab says how to see one's own tasks, with the same question as «Выбрать своё имя» and the
+// people of the recordings to pick from at once
+function tkMeAskHtml() {
+  const picks = (TK.data.people || []).filter(p => p.kind === 'part').slice(0, 6);
+  const chips = picks.length ? `<span class="tk-meask-or">${escapeHtml(t('tkMeAskPick'))}</span>`
+    + picks.map(p => `<button class="tk-mini" ${pageCall('click', 'pickTasksMyName', [p.name])}>${escapeHtml(p.name)}</button>`).join('') : '';
+  return `<section class="pcard tk-meask" role="note">
+    <span class="pcd-ic">${pultIcon('people')}</span>
+    <div class="tk-meask-t"><b>${escapeHtml(t('tkMeAskTitle'))}</b><span>${escapeHtml(t('tkMeAskText'))}</span>
+      <div class="tk-meask-row"><button class="tk-btn tk-btn-sm tk-btn-primary" data-click="askTasksMyName">${escapeHtml(t('dbSetMe'))}</button>${chips}</div></div>
+  </section>`;
+}
+
+async function askTasksMyName() {
+  const v = await askText(t('hmMyNamePrompt'), String(((state.system && state.system.settings) || {}).my_name || ''));
+  if (v == null || !v.trim()) return;
+  await pickTasksMyName(v.trim().slice(0, 200));
+}
+
+async function pickTasksMyName(name) {
+  if (!await tkSaveMyName(name)) return;
+  TK.scope = null;  // the tab opens on the user's own tasks
+  TK.rise = true;
+  await loadTasks();
+  renderTasks();
 }
 
 // A group draws its first TK_GROUP_ROWS tasks and «ещё N»: a page of thousands of rows took seconds
@@ -793,6 +986,7 @@ async function setTasksMe(name) {
   const off = tkIsMe(name);
   const names = String(((state.system && state.system.settings) || {}).my_name || '').split(',').map(s => s.trim()).filter(Boolean);
   if (!await tkSaveMyName(off ? names.filter(n => rest.includes(n.toLocaleLowerCase())).join(', ') : name)) return;
+  await loadTasks();  // the spellings of the user, as the server finds them
   renderTasks();
   tkRenderPeopleMenu(document.getElementById('tk-ppl-btn'));
 }
@@ -858,14 +1052,18 @@ function tkCalDay(iso, items, opts) {
 }
 
 function tkCalTitle() {
-  if (TK.calMode === 'week') {
-    const a = tkDate(TK.week), b = tkDate(tkAddDays(TK.week, 6));
+  return TK.calMode === 'week' ? tkCalTitleOf('week', TK.week) : tkCalTitleOf('month', TK.month);
+}
+// week: the ISO day of its Monday; month: a Date in it
+function tkCalTitleOf(mode, at) {
+  if (mode === 'week') {
+    const a = tkDate(at), b = tkDate(tkAddDays(at, 6));
     const long = (d, opt) => d.toLocaleDateString(tkLocale(), opt);
     return (a.getMonth() === b.getMonth()
       ? `${a.getDate()}–${long(b, { day: 'numeric', month: 'long', year: 'numeric' })}`
       : `${long(a, { day: 'numeric', month: 'long' })} – ${long(b, { day: 'numeric', month: 'long', year: 'numeric' })}`).replace(/\s*г\.$/, '');
   }
-  const name = TK.month.toLocaleDateString(tkLocale(), { month: 'long', year: 'numeric' }).replace(/\s*г\.$/, '');
+  const name = at.toLocaleDateString(tkLocale(), { month: 'long', year: 'numeric' }).replace(/\s*г\.$/, '');
   return name[0].toLocaleUpperCase() + name.slice(1);
 }
 
@@ -912,6 +1110,11 @@ function renderTasksCalendar() {
         </aside>
       </div>
     </div>`;
+  // the title between ‹ and › keeps the width of the widest week or month, so the arrows and «Сегодня» stay put
+  vxSteadyLabel(box.querySelector('.tk-month'), 'tk-month', [
+    ...vxSteadyDays('week').map(d => tkCalTitleOf('week', tkIso(d))),
+    ...vxSteadyDays('month').map(d => tkCalTitleOf('month', d)),
+  ]);
 }
 
 function tkSelCard() {

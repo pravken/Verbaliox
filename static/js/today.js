@@ -12,7 +12,9 @@ const TD = { data: null, seq: 0, shownAt: 0, cal: { mode: 'week', anchor: null, 
 const TD_SPANS = ['day', 'week', 'month'];
 const TD_GROW_MS = 1200;  // «Рабочий день»: the bar fills from zero this long, once, as the page opens
 
-function tdSpan() { return TD_SPANS.includes(dbPrefs().span) ? dbPrefs().span : 'day'; }
+// «Основное» (html[data-ui-level="basic"]): today only, no calendar of a week or a month (the choice of «Всё» is kept)
+function tdBasic() { return document.documentElement.dataset.uiLevel === 'basic'; }
+function tdSpan() { return !tdBasic() && TD_SPANS.includes(dbPrefs().span) ? dbPrefs().span : 'day'; }
 
 // the span changes, the day shown stays: a week or a month shows the week or the month of that day
 function tdSetSpan(span) {
@@ -127,31 +129,23 @@ function tdPill(text, part, tip) {
 function tdPillsHtml(span) {
   const now = Date.now();
   const h1 = x => dbNum(Math.round(x * 10) / 10);
-  // the time in meetings so far today (tdMeetingMinutesToday): one pill «на встречах 46 мин», filled against the hours
-  // planned, shown in its tip (found in the audit: «0,8 ч во встречах» beside it read as the same number twice)
-  const inMeetingsPill = (min, planned) => tdPill(t('tdPillInMeetings').replace('{t}', () => dbHm(min * 60)),
-    planned ? min / 60 / planned : null, planned ? t('tdPillPlannedTip').replace('{b}', () => h1(planned)) : '');
-  const meetPills = (list, today = null) => {
+  const meetPills = list => {
     if (!list.length) return [tdPill(t('tdNoMeetings'))];
     const total = list.reduce((s, m) => s + (m.e - m.s), 0) / 3600e3;
     const part = m => Math.max(0, Math.min(1, (now - m.s) / (m.e - m.s)));
     const done = list.reduce((s, m) => s + part(m), 0), ended = list.filter(m => m.e <= now).length;
     const spent = list.reduce((s, m) => s + part(m) * (m.e - m.s), 0) / 3600e3;
     return [tdPill(plural(list.length, t('dbMeetingForms')), done / list.length, t('tdPillPassed').replace('{a}', () => ended).replace('{n}', () => list.length)),
-      today != null ? inMeetingsPill(today, total)
-        : tdPill(t('tdPillHours').replace('{h}', () => h1(total)), total ? spent / total : 0, t('tdPillHoursTip').replace('{a}', () => h1(spent)).replace('{b}', () => h1(total)))];
+      tdPill(t('tdPillHours').replace('{h}', () => h1(total)), total ? spent / total : 0, t('tdPillHoursTip').replace('{a}', () => h1(spent)).replace('{b}', () => h1(total)))];
   };
   const pills = [];
   let worked = 0;
   const view = span === 'day' ? hmViewDate() : null;
   // the day: what its view shows (hmDayShown, static/js/home.js), so the head and the day agree
-  // today (`today`: its minutes in meetings so far) has the one pill of the time in meetings, with meetings or without
-  const dayPills = (today = null) => {
+  const dayPills = () => {
     const shown = hmDayShown(view);
-    const meets = home.calConfigured && shown.real.length;
-    if (home.calConfigured) pills.push(...meetPills(shown.real, today));
+    if (home.calConfigured) pills.push(...meetPills(shown.real));
     else pills.push(tdPill(shown.recs.length ? plural(shown.recs.length, t('tdRecForms')) : t('tdNoRecordings')));
-    if (today != null && !meets) pills.push(inMeetingsPill(today, 0));
   };
   if (view) {  // another day: its meetings and its hours worked (home.days, static/js/home.js)
     const other = home.days[calKey(hmDay(view).from)];
@@ -159,9 +153,9 @@ function tdPillsHtml(span) {
     dayPills();
     worked = other.worked || 0;
   } else if (span === 'day') {
-    dayPills(tdMeetingMinutesToday());
-    const w = DB.work;
-    worked = w && w.enabled && w.days[w.today] ? w.days[w.today].worked : 0;
+    // today: only the time actually spent in meetings so far (asked by the user: no plan of the day, and the hours
+    // worked are in «Рабочий день» on the right)
+    return tdPill(t('tdPillInMeetings').replace('{t}', () => dbHm(tdMeetingMinutesToday() * 60)));
   } else {
     const d = TD.cal.data;
     if (!d) return '';
@@ -245,6 +239,9 @@ function tdCardsHtml() {
   const d = TD.data, cards = [];
   const note = key => `<div class="db-note">${escapeHtml(t(key))}</div>`;
   const allTasks = `<button class="hm-link" data-click="switchAppView" data-click-args='["tasks"]'>${escapeHtml(t('hmAllTasks'))}</button>`;
+  // «Основное»: the user's own tasks only («Перед встречей», «Рабочий день», «Свободное время» and «Ожидаю от других»
+  // are «Всё»'s)
+  if (tdBasic()) return tdCard('due td-card-mine', t('tdMyTasks'), d ? dbDueHtml(d, 'M') : note('dbLoading'), allTasks);
   if (home.calConfigured && dbNextMeeting()) {
     const e = dbNextMeeting();
     cards.push(tdCard('prep', t('tdPrepFor').replace('{title}', () => e.title || t('hmUntitled')), dbPrepHtml('M')));
@@ -275,6 +272,7 @@ function tdRender() {
   }
   const cards = document.getElementById('td-cards');
   if (cards) cards.innerHTML = tdCardsHtml();
+  if (tdBasic() && typeof studioBasicFill === 'function') studioBasicFill();
   const untx = document.getElementById('td-untx');
   if (untx) untx.innerHTML = (DB.untx || []).length ? dbUntxHtml() : '';
   // the cards rise one after another as «Сегодня» opens (not at a redraw): a card drawn again while they rise goes
@@ -318,6 +316,14 @@ setInterval(() => {
   if (day !== _tdDay) { _tdDay = day; tdLoad(); return; }
   dbLoadWork().then(() => { if (state.appView === 'home') tdRender(); });
 }, 60000);
+
+// «Основное» / «Всё» changed: today's day (a day stepped to stays «Всё»'s), the cards of that interface
+window.addEventListener('vx-ui-level', () => {
+  if (tdBasic()) TD.cal.anchor = null;
+  if (state.appView !== 'home') return;
+  renderHome();
+  if (tdSpan() !== 'day') tdCalLoad();
+});
 
 registerView('home', {
   show: () => {

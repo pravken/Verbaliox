@@ -248,7 +248,9 @@ function animateHeadIcon(view) {
 // buttons change height at 1180 px, and the bar stayed where the button had been)
 function placeRailIndicator(still) {
   const rail = document.getElementById('app-rail');
-  const ind = rail && rail.querySelector('.rail-ind'), on = _railOn && document.getElementById(_railOn);
+  const ind = rail && rail.querySelector('.rail-ind');
+  let on = _railOn && document.getElementById(_railOn);
+  if (on && !on.offsetParent) on = document.getElementById('rail-more');  // «Основное»: a section of «Ещё»
   if (!ind) return false;
   if (!on) { ind.style.opacity = '0'; return false; }
   ind.classList.toggle('rail-ind-still', !!still);
@@ -256,6 +258,47 @@ function placeRailIndicator(still) {
   return true;
 }
 window.addEventListener('resize', () => placeRailIndicator(true));
+
+// The interface: «Всё» (every tool) or «Основное» (the main ones: no «Обзор», «Задачи», «Люди», «Словарь» in the rail,
+// they are under «Ещё»; no «Студия» beside «Запись»). The setting ui_level; remembered here too so the window
+// does not show the other interface for a moment while the settings load
+function applyUiLevel(level) {
+  const basic = level === 'basic';
+  document.documentElement.dataset.uiLevel = basic ? 'basic' : 'full';
+  try { localStorage.setItem('verbaliox_ui_level', basic ? 'basic' : 'full'); } catch (e) {}
+  const b = document.getElementById('rail-level');
+  if (b) {
+    b.setAttribute('aria-checked', String(basic));
+    b.title = t(basic ? 'rlTipLevelOn' : 'rlTipLevelOff');
+  }
+  placeRailIndicator(true);
+  if (typeof impPlaceLevel === 'function') impPlaceLevel();  // the import window: the language where the level shows it
+  // the sections drawn by script (the table of «Записи», «Сегодня», the open recording) draw themselves again
+  window.dispatchEvent(new CustomEvent('vx-ui-level', { detail: basic ? 'basic' : 'full' }));
+}
+(() => { let v = null; try { v = localStorage.getItem('verbaliox_ui_level'); } catch (e) {} if (v) applyUiLevel(v); })();
+
+async function toggleUiLevel() {
+  const s = (state.system && state.system.settings) || {};
+  const next = s.ui_level === 'basic' ? 'full' : 'basic';
+  applyUiLevel(next);
+  if (state.system) state.system.settings = { ...s, ui_level: next };
+  const res = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ settings: { ui_level: next } }) }).catch(() => null);
+  if (!res || !res.ok) showError(t('errorGeneric'));
+}
+
+// «Ещё» of «Основное»: the sections it does not show in the rail
+function openRailMore() {
+  const btn = document.getElementById('rail-more');
+  const r = btn.getBoundingClientRect();
+  setTimeout(() => openTextMenuAt([
+    { label: t('rlOverview'), key: 'Ctrl+2', run: () => switchAppView('dashboard') },
+    { label: t('rlTasks'), key: 'Ctrl+4', run: () => switchAppView('tasks') },
+    { label: t('rlPeople'), key: 'Ctrl+5', run: () => openContacts() },
+    { label: t('dictionary'), run: () => openDictionary() },
+  ], r.right + 6, r.top, { owner: btn }), 0);
+}
 
 // The highlight of the chosen tab in a group moves to it (chosen with the user): one element under the
 // tabs, placed on the chosen one; none chosen in the group (a recording open, under the app's views), it fades
@@ -330,10 +373,12 @@ let _tasksCountAt = 0;
 async function refreshTasksCount(force) {
   if (!force && Date.now() - _tasksCountAt < 10000) return;
   _tasksCountAt = Date.now();
-  const items = await fetch('/api/commitments').then(r => (r.ok ? r.json() : null)).catch(() => null);
-  if (!Array.isArray(items)) return;
-  // the user's own open tasks (the dashboard tracks only those); everyone's while «Это я» is not set
-  const me = String(((state.system || {}).settings || {}).my_name || '').split(',').map(n => n.trim().toLocaleLowerCase()).filter(Boolean);
+  const data = await fetch('/api/tasks').then(r => (r.ok ? r.json() : null)).catch(() => null);
+  if (!data || !Array.isArray(data.tasks)) return;
+  // the user's own open tasks, by the same rule as «Мои» of «Задачи» (the server's «me»: the user's names and the
+  // variants merged into them); everyone's while «Это я» is not set
+  const items = data.tasks.filter(x => x.status === 'open');
+  const me = (data.me || []).map(n => String(n).trim().toLocaleLowerCase()).filter(Boolean);
   const mine = me.length ? items.filter(x => me.includes(String(x.who || '').trim().toLocaleLowerCase())) : items;
   badge('nav-tasks-n', mine.length);
   // what needs the user today stands out (asked by the user: the count was barely seen): overdue or due
@@ -685,7 +730,7 @@ function renderStatusbar() {
   const text = (id) => (document.getElementById(id)?.textContent || '').trim();
   const put = (id, v) => { const el = document.getElementById(id); if (el && el.textContent !== v) el.textContent = v || '—'; };
   const items = state.queue || [];
-  if (typeof renderJobsIsland === 'function') { renderJobsIsland(); renderJobsPop(); }  // the strip's «Очередь» and its window
+  if (typeof renderQueueChip === 'function') { renderQueueChip(); renderQueueDrawer(); }  // the strip's «Обработка» and its drawer
   const q = document.getElementById('sb-queue');
   if (!q) return;
   const run = items.find(x => x.state === 'running');
@@ -707,13 +752,15 @@ function renderStatusbar() {
   q.classList.add('sb-queue-busy');
 }
 
+// The downloads of the status bar open the drawer «Модели» (models_drawer.js)
 function openStatusbarDownloads(e) {
-  if (typeof toggleModelsPop === 'function') toggleModelsPop(e);
+  if (e) e.stopPropagation();
+  if (typeof toggleModelsDrawer === 'function') toggleModelsDrawer();
 }
 
-// The queue of the status bar opens the same window as the strip's «Очередь» (pult.js)
+// The queue of the status bar opens the same drawer as the strip's «Обработка» (queue.js)
 function openStatusbarQueue() {
-  toggleJobsPop('status');
+  toggleQueueDrawer();
 }
 setInterval(() => { if (!document.hidden) renderStatusbar(); }, 2000);
 

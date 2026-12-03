@@ -199,6 +199,7 @@ def init_db() -> None:
             "vad_filter": "true",
             "audio_enhance": "true",
             "clean_fillers": "true",
+            "ui_level": "full",  # «Всё»; «Основное» (basic) is chosen in the rail or the first-run wizard
             "ui_accent": "steel",  # the accent colour (static/js/core.js THEME_ACCENTS); the background stays one
             "ui_scale": "100",  # the interface scale of the page, % (static/js/core.js applyUiScale)
             "record_mic_device": "",
@@ -2422,6 +2423,12 @@ def set_meeting_processing(meeting_id: int, processing: Dict[str, Any]) -> None:
         conn.execute("UPDATE meetings SET processing_json = ? WHERE id = ?", (json.dumps(clean), meeting_id))
         conn.commit()
         conn.close()
+    try:  # chosen again by the user: an analysis cancelled earlier in the queue follows what is chosen now
+        from app import meeting_guard
+
+        meeting_guard.unskip(meeting_id)
+    except Exception:
+        traceback.print_exc()
 
 
 _COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")

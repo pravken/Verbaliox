@@ -151,6 +151,7 @@ def _latest_from_feed(c: Any, beta: bool) -> Optional[Dict[str, Any]]:
         "zip_url": base + zip_name if zip_name else None, "zip_name": zip_name,
         "sums_url": base + "SHA256SUMS.txt", "sig_url": base + "SHA256SUMS.txt.minisig",
         "zip_digest": "",  # GitHub's own digest comes only with the API: SHA256SUMS.txt and its signature still hold
+        "zip_size": 0,  # likewise
     }
 
 
@@ -169,6 +170,7 @@ def _latest_from_api(r: Any, beta: bool) -> Optional[Dict[str, Any]]:
               if str(a.get("browser_download_url") or "").startswith(DOWNLOAD_PREFIX)}
     # GitHub's own SHA-256 of each uploaded file ("sha256:<hex>"), independent of SHA256SUMS.txt
     digests = {a.get("name"): str(a.get("digest") or "") for a in rel.get("assets") or []}
+    sizes = {a.get("name"): int(a.get("size") or 0) for a in rel.get("assets") or [] if isinstance(a.get("size"), int)}
     zip_name = next((n for n in assets if re.fullmatch(r"Verbaliox-v[\w.\-]+\.zip", n or "")), None)
     return {
         "version": str(rel.get("tag_name") or "").lstrip("v"),
@@ -182,6 +184,7 @@ def _latest_from_api(r: Any, beta: bool) -> Optional[Dict[str, Any]]:
         "sums_url": assets.get("SHA256SUMS.txt"),
         "sig_url": assets.get("SHA256SUMS.txt.minisig"),
         "zip_digest": digests.get(zip_name, "").removeprefix("sha256:").lower() if zip_name else "",
+        "zip_size": sizes.get(zip_name, 0) if zip_name else 0,  # the card «Версия X готова к установке» says it
     }
 
 
@@ -241,6 +244,9 @@ def status() -> Dict[str, Any]:
             # an archive of an older release than the one found: offered for download again, not to install
             out["download"] = {**dl, "done": False, "stale": True}
     out["auto"] = auto_enabled()
+    # The card of the page («Скачано → Подпись проверена → …»): a download is done only after the signature of the
+    # release passed (_download); without a key in the program only the checksum is checked, and the card says so
+    out["signature_checked"] = bool(RELEASE_PUBLIC_KEY)
     # A git clone is updated with git: an archive would overwrite the working copy (and its changes)
     out["can_install"] = out["available"] and bool(latest and latest.get("zip_url")) and not out["git_checkout"]
     return out

@@ -88,6 +88,30 @@ _setup_state: Dict[str, Any] = {
     "logs": [],
 }
 _setup_lock = threading.Lock()
+# «Отменить» of the drawer «Модели» (POST /api/models/setup/cancel): the download stops at its next piece
+_setup_cancel = threading.Event()
+CANCELLED_TEXT = "Загрузка отменена"
+
+
+class DownloadCancelled(Exception):
+    """The user cancelled the download: not an error, said as «Загрузка отменена»."""
+
+
+def _raise_if_cancelled() -> None:
+    if _setup_cancel.is_set():
+        raise DownloadCancelled(CANCELLED_TEXT)
+
+
+def cancel_setup() -> Dict[str, Any]:
+    """Stops the download the user started (the settings, the drawer «Модели»). A model downloaded for a recording
+    being processed is stopped with its job, not here: the job would fail halfway."""
+    with _setup_lock:
+        if not _setup_state["active"]:
+            return {"ok": False, "setup_state": dict(_setup_state)}
+        if _setup_state.get("for_job"):
+            raise RuntimeError("Модель скачивается для обработки записи: остановите эту задачу в «Обработке»")
+        _setup_cancel.set()
+    return {"ok": True, "setup_state": dict(_setup_state)}
 
 
 def _log(msg: str) -> None:
@@ -281,27 +305,33 @@ def _download_hf_repo_with_progress(
             _log(f"Загрузка {label}: {fname}...")
 
             tmp_file = dest_file.with_suffix(dest_file.suffix + ".part")
-            with client.stream("GET", url) as resp:
-                resp.raise_for_status()
-                with tmp_file.open("wb") as out_f:
-                    for chunk in resp.iter_bytes(chunk_size=1024 * 256):
-                        out_f.write(chunk)
-                        downloaded_bytes += len(chunk)
-                        dl_mb = round(downloaded_bytes / (1024 * 1024), 1)
-                        ratio = min(1.0, downloaded_bytes / max(1, total_bytes))
-                        pct = base_pct + int(span_pct * ratio)
-                        _setup_state.update(
-                            {
-                                "downloaded_mb": dl_mb,
-                                "progress": min(99, pct),
-                                "status": f"{label}: {dl_mb} МБ из {total_mb} МБ ({int(ratio * 100)}%)",
-                            }
-                        )
-                        if int(ratio * 100) - last_logged_pct >= 20:
-                            last_logged_pct = int(ratio * 100)
-                            _log(f"{label}: скачано {dl_mb} / {total_mb} МБ ({int(ratio * 100)}%)")
-                        if on_progress:
-                            on_progress(dl_mb, total_mb)
+            _raise_if_cancelled()
+            try:
+                with client.stream("GET", url) as resp:
+                    resp.raise_for_status()
+                    with tmp_file.open("wb") as out_f:
+                        for chunk in resp.iter_bytes(chunk_size=1024 * 256):
+                            _raise_if_cancelled()
+                            out_f.write(chunk)
+                            downloaded_bytes += len(chunk)
+                            dl_mb = round(downloaded_bytes / (1024 * 1024), 1)
+                            ratio = min(1.0, downloaded_bytes / max(1, total_bytes))
+                            pct = base_pct + int(span_pct * ratio)
+                            _setup_state.update(
+                                {
+                                    "downloaded_mb": dl_mb,
+                                    "progress": min(99, pct),
+                                    "status": f"{label}: {dl_mb} МБ из {total_mb} МБ ({int(ratio * 100)}%)",
+                                }
+                            )
+                            if int(ratio * 100) - last_logged_pct >= 20:
+                                last_logged_pct = int(ratio * 100)
+                                _log(f"{label}: скачано {dl_mb} / {total_mb} МБ ({int(ratio * 100)}%)")
+                            if on_progress:
+                                on_progress(dl_mb, total_mb)
+            except DownloadCancelled:
+                tmp_file.unlink(missing_ok=True)  # a cancelled piece is not kept: the disk gets its room back
+                raise
 
             if dest_file.exists():
                 dest_file.unlink()
@@ -318,6 +348,7 @@ def start_models_setup(
     with _setup_lock:
         if _setup_state["active"]:
             return dict(_setup_state)
+        _setup_cancel.clear()
         _setup_state.update(
             {
                 "active": True,
@@ -328,6 +359,8 @@ def start_models_setup(
                 "total_mb": 0.0,
                 "error": "",
                 "logs": [],
+                "for_job": False,
+                "cancelled": False,
             }
         )
         _log(f"Запуск установки модели {pretty_name}")
@@ -376,6 +409,9 @@ def start_models_setup(
                     "progress": 100,
                 }
             )
+        except DownloadCancelled:
+            _log(CANCELLED_TEXT)
+            _setup_state.update({"active": False, "status": CANCELLED_TEXT, "error": "", "cancelled": True, "progress": 0})
         except Exception as e:
             _log(f"ОШИБКА: {e}")
             _setup_state.update(
@@ -402,8 +438,10 @@ def ensure_whisper_model(model_id: str, on_progress: Optional[Callable[[float, f
     while True:
         with _setup_lock:
             if not _setup_state["active"]:
+                _setup_cancel.clear()
                 _setup_state.update({"active": True, "model_id": model_id, "status": f"Подготовка к скачиванию {item['name']}",
-                                     "progress": 1, "downloaded_mb": 0.0, "total_mb": 0.0, "error": "", "logs": []})
+                                     "progress": 1, "downloaded_mb": 0.0, "total_mb": 0.0, "error": "", "logs": [],
+                                     "for_job": True, "cancelled": False})
                 break
         if check_cancel:
             check_cancel()
