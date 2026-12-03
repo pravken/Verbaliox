@@ -4717,6 +4717,43 @@ button.sc-at:hover { color: var(--accent-text); }
 .kv-mono { font-family: var(--font-mono); font-size: var(--fs-label); }
 .kv-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 @container (max-width: 860px) { .info-grid { grid-template-columns: minmax(0, 1fr); } }
+/* «Как обработана запись» above the cards (infoHistHtml in static/js/app.js): four stages on one line, a picked one
+   shows what was done in it. Every stage has the same width and the same three rows (the dot, the name, the line under
+   it), so a state that changes moves nothing; the box of the details keeps its height from stage to stage */
+.ih { margin-bottom: 12px; }
+.ih-h { justify-content: flex-start; }
+.ih-when { margin-left: auto; font-weight: 400; font-size: var(--fs-caption); color: #8E8E93; }
+.ih-steps { list-style: none; margin: 6px 0 12px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); position: relative; }
+.ih-steps::before { content: ""; position: absolute; left: 12.5%; right: 12.5%; top: 15px; height: 2px; background: rgba(255, 255, 255, 0.14); }
+.ih-step > button { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 4px 6px;
+  border: 0; border-radius: 8px; background: none; color: #8E8E93; font-size: var(--fs-caption); line-height: 1.25; cursor: pointer; }
+.ih-step > button:hover { color: #F5F5F7; background: rgba(255, 255, 255, 0.04); }
+.ih-step > button:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.ih-step > button[aria-selected="true"] { color: #F5F5F7; font-weight: 600; }
+.ih-dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--panel); border: 2px solid rgba(255, 255, 255, 0.18);
+  font-size: 11px; font-weight: 700; color: #fff; }
+.ih-step > button[aria-selected="true"] .ih-dot { box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / .55); }
+.ih-done .ih-dot { background: #30A14E; border-color: #30A14E; }
+.ih-failed .ih-dot { background: #D8473E; border-color: #D8473E; }
+.ih-running .ih-dot { border-color: var(--accent-hi); }
+.ih-running .ih-dot i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-hi); animation: ih-pulse 1.4s ease-in-out infinite; }
+@keyframes ih-pulse { 50% { opacity: .35; } }
+.ih-off .ih-dot { border-style: dashed; }
+.ih-name { white-space: nowrap; }
+.ih-sub { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-label); font-weight: 400; color: #8E8E93; }
+.ih-d { min-height: 226px; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 10px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); }
+.ih-dh { margin: 0; display: flex; align-items: baseline; gap: 10px; font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; }
+.ih-st { font-size: var(--fs-label); font-weight: 500; color: #8E8E93; }
+.ih-st-done { color: #7FD28C; }
+.ih-st-failed { color: #F08A84; }
+.ih-st-running { color: var(--accent-text); }
+.ih-dl { margin: 0; display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 5px 14px; font-size: var(--fs-ui); }
+.ih-dl dt { color: #8E8E93; }
+.ih-dl dd { margin: 0; color: #E5E5EA; overflow-wrap: anywhere; }
+.ih-a { margin-top: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ih-note { font-size: var(--fs-caption); color: #8E8E93; }
+@container (max-width: 640px) { .ih-dl { grid-template-columns: minmax(0, 1fr); gap: 0; } .ih-dl dd { margin-bottom: 6px; } }
+@media (prefers-reduced-motion: reduce) { .ih-running .ih-dot i { animation: none; } }
 
 /* A window opens with motion (asked by the user, as on the try-on page): it fades in and grows a little from where
    it was opened. A panel shown again after «hidden» plays it again; one redrawn while open does not */

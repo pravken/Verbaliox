@@ -5541,6 +5541,43 @@ await step('the interface «Основное» and back', async () => {
   await until(() => document.documentElement.dataset.uiLevel === 'full' && !!document.getElementById('rail-tasks').offsetParent, 'not back to «Всё»');
 });
 
+// «Сведения» as the processing history (both interfaces): «Звук ✓ → Текст ✓ → Голоса ✓ → Итоги ✓» from the recording's
+// own data; a stage clicked shows what was done in it and «Переделать этот этап» opens the action the program has for it.
+// The box of the details keeps its height from stage to stage (measured), the stages keep their places
+await step('details: the processing history', async () => {
+  await page.evaluate(() => { openMeeting(state.meetings[0].id); });
+  await until(() => state.activeMeeting && (state.activeMeeting.segments || []).length > 0, 'the recording did not open');
+  for (const level of ['full', 'basic']) {
+    await page.evaluate(l => applyUiLevel(l), level);
+    await page.evaluate(() => openRecordTab('info'));
+    await until(() => document.querySelectorAll('#info-content .ih-steps [role="tab"]').length === 4, `${level}: no chain of four stages`);
+    const chain = await page.$$eval('#info-content .ih-step', els => els.map(e => `${e.querySelector('[data-stage]').dataset.stage}:${e.className.replace('ih-step ', '')}`));
+    expect(chain.join() === 'sound:ih-done,text:ih-done,voices:ih-done,summary:ih-done', `${level}: the chain ${chain}`);
+    const sub = await page.textContent('#info-content [data-stage="text"] .ih-sub');
+    expect(/GigaAM/.test(sub), `${level}: the text stage does not name its model: ${sub}`);
+    const boxes = [];
+    for (let i = 0; i < 4; i++) {
+      await page.click(`#ih-tab-${i}`);
+      boxes.push(await page.evaluate(() => { const d = document.getElementById('ih-detail').getBoundingClientRect();
+        const s = document.getElementById('ih-tab-0').getBoundingClientRect(); return `${Math.round(d.height)}/${Math.round(s.x)}`; }));
+    }
+    expect(new Set(boxes).size === 1, `${level}: the details or the stages moved: ${boxes}`);
+    expect(await page.getAttribute('#ih-tab-3', 'aria-selected') === 'true', `${level}: the stage clicked is not the one picked`);
+    expect((await page.textContent('#ih-detail')).includes(await page.evaluate(() => t('ihSections'))), `${level}: the summary stage does not list its sections`);
+    await page.click('#ih-tab-2');
+    expect((await page.textContent('#ih-detail')).includes('Мария'), `${level}: the voices stage does not name the speakers`);
+    await page.click('#ih-redo');
+    await until(() => !!document.getElementById('sp-resplit-dlg'), `${level}: «Переделать этот этап» of the voices did not open the split by voices`);
+    await page.evaluate(() => document.getElementById('sp-resplit-dlg')?.remove());
+    await page.click('#ih-tab-1');
+    await page.click('#ih-redo');
+    await until(() => !!document.getElementById('recog-dlg'), `${level}: «Переделать этот этап» of the text did not open the recognition`);
+    await page.click('#recog-dlg button[data-a="no"]');
+    await until(() => !document.getElementById('recog-dlg'), 'the recognition dialog did not close');
+  }
+  await page.evaluate(() => { applyUiLevel('full'); openRecordTab('transcript'); });
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));
