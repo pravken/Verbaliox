@@ -3,6 +3,14 @@
 // message missing here is shown as it is. tests/test_static_ui.py checks that every message of
 // app/ is here.
 const SERVER_TEXT_EN = {
+  "Анализ...": "Analysis...",
+  "Анализ: подготовка раздела...": "Analysis: preparing the section...",
+  "Анализ: с прошлой встречи...": "Analysis: since the last meeting...",
+  "Поиск задач...": "Finding tasks...",
+  "Проверка анализа...": "Checking the analysis...",
+  "Название по содержанию...": "Title from the content...",
+  "Анализ для заметки Obsidian...": "Analysis for the Obsidian note...",
+  "Запись обрабатывается: дождитесь окончания задачи в очереди": "The recording is being processed: wait for its task in the queue to end",
   "Дополнительные итоги записи...": "Additional summary of the recording...",
   "Режим не найден": "The mode was not found",
   "Режим: недопустимое значение": "Mode: value not allowed",

@@ -743,7 +743,7 @@ function renderStatusbar() {
   const pct = run ? (m.progress ?? run.progress ?? 0) : 0;
   const more = items.length - (run ? 1 : 0);
   q.textContent = run
-    ? `${queueKindLabel(run)} · ${pct}% — «${run.title}»${more ? ` · ${t('sbQueueMore').replace('{n}', () => more)}` : ''}`
+    ? `${queueKindLabel(run)}${run.hand ? '' : ` · ${pct}%`} — «${run.title}»${more ? ` · ${t('sbQueueMore').replace('{n}', () => more)}` : ''}`
     : state.queuePaused ? t('sbQueuePaused').replace('{n}', () => items.length)
     : holdPause() ? t('sbQueuePause').replace('{time}', () => holdClock()).replace('{n}', () => items.length)
     : state.queueMeeting ? t('sbQueueMeeting').replace('{n}', () => items.length)

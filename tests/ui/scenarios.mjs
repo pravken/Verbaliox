@@ -3621,19 +3621,34 @@ await step('queue chip', async () => {
   await page.evaluate(() => document.getElementById('q-btn').click());
   await sleep(300);
   expect(await page.isVisible('#q-pop'), 'the chip does not open the drawer');
-  // the job ends: «Готово» for a moment, then the chip goes; the drawer stays, saying the queue is empty
+  // the job ends: «Готово» for a moment, then the chip says nothing is in work (it stays: the queue opens at any time,
+  // asked by the user); the drawer stays, saying so, with its pause
   await page.evaluate(() => { state.queue = []; renderQueueChip(); renderQueueDrawer(); });
   expect(/q-done/.test(await page.getAttribute('#q-btn', 'class')), 'no «Готово»');
   // «Готово» stays 2.6 s (queue.js doneTimer): up to 5 s on a slow runner
-  await until(() => document.getElementById('q-btn').classList.contains('hidden'), 'the chip stayed', 5000);
+  await until(() => document.getElementById('q-btn').classList.contains('q-idle'), 'the chip stayed at «Готово»', 5000);
+  expect(await page.isVisible('#q-btn'), 'no chip with nothing in work');
   expect(await page.isVisible('#q-pop .qd-empty'), 'the drawer does not say the queue is empty');
+  const idle = await page.evaluate(() => ({ chip: document.querySelector('#q-btn .q-long').textContent.trim(),
+    empty: document.querySelector('#q-pop .qd-empty b').textContent.trim(), pause: !!document.querySelector('#q-pop #qd-pause') }));
+  expect(idle.chip === 'Нет задач' && idle.empty === 'Ничего нет в работе' && idle.pause, `nothing in work: ${JSON.stringify(idle)}`);
   await page.evaluate(() => closeQueueDrawer());
+  await page.click('#q-btn');
+  await sleep(300);
+  expect(await page.isVisible('#q-pop .qd-empty'), 'the chip with nothing in work does not open the queue');
+  await page.evaluate(() => { state.queuePaused = true; renderQueueChip(); renderQueueDrawer(); });
+  const paused = await page.evaluate(() => [document.querySelector('#q-btn .q-long').textContent.trim(), document.getElementById('qd-pause').checked]);
+  expect(paused[0] === 'Пауза' && paused[1], `paused with nothing in work: ${JSON.stringify(paused)}`);
+  await page.evaluate(() => { state.queuePaused = false; renderQueueChip(); closeQueueDrawer(); });
+  // what a job made by hand makes is its row's name (app/transcriber.run_section_job)
+  const names = await page.evaluate(() => ['analysis', 'tasks', 'title', 'check', undefined].map(what => queueKindLabel({ kind: 'analysis', hand: !!what, what })));
+  expect(JSON.stringify(names) === JSON.stringify(['Анализ', 'Поиск задач', 'Название по содержанию', 'Проверка анализа', 'Анализ после встречи']), `the names of the analysis rows: ${names}`);
   // cancelled: no «Готово»
   await page.evaluate(() => { const m = state.meetings[0]; state.queue = [{ id: m.id, state: 'running', kind: 'analysis', title: m.title, progress: 3, position: 1 }]; renderQueueChip(); queueCancelled(); renderQueueChip(); state.queue = []; renderQueueChip(); });
-  expect(!(await page.isVisible('#q-btn')), '«Готово» after a cancel');
+  expect(/q-idle/.test(await page.getAttribute('#q-btn', 'class')), '«Готово» after a cancel');
   // never visible: no «Готово»
   await page.evaluate(() => { state.queue = []; renderQueueChip(); });
-  expect(!(await page.isVisible('#q-btn')), '«Готово» with nothing before');
+  expect(/q-idle/.test(await page.getAttribute('#q-btn', 'class')), '«Готово» with nothing before');
 });
 
 // «Не мешать на встречах»: the queue's window tells a meeting going on from the pause after it, the pause counts
@@ -5303,7 +5318,8 @@ await step('queue window analysis row', async () => {
         const r = b.getBoundingClientRect(), range = document.createRange();
         range.selectNodeContents(b);
         const tr = range.getBoundingClientRect();
-        return { w: Math.round(r.width), mid: Math.round(r.left + r.width / 2), text: Math.round(tr.left + tr.width / 2), label: b.textContent.trim(), off: b.disabled, tip: b.title };
+        // the width unrounded: the row is shared in 1/64 px, two halves may round to two whole pixels
+        return { w: Math.round(r.width * 100) / 100, mid: Math.round(r.left + r.width / 2), text: Math.round(tr.left + tr.width / 2), label: b.textContent.trim(), off: b.disabled, tip: b.title };
       });
       return { title: box.querySelector('.qd-n').textContent.trim(), steps: [...box.querySelectorAll('.qd-steps li')].map(li => `${li.textContent.replace('✓', '').trim()}:${li.className}`),
         meta: box.querySelector('.qd-stage').textContent.trim(), skip, stop };
@@ -5312,7 +5328,7 @@ await step('queue window analysis row', async () => {
     expect(now.steps.join() === 'Звук:done,Текст:on,Голоса:,Итоги:', `the steps: ${now.steps}`);
     expect(now.meta.endsWith('40%'), `the progress: ${now.meta}`);
     expect(now.skip.label === 'Без итогов' && !now.skip.off && now.skip.tip === 'Отменить только анализ: расшифровка продолжится', `«Без итогов»: ${JSON.stringify(now.skip)}`);
-    expect(now.stop.label === 'Остановить' && now.skip.w === now.stop.w && Math.abs(now.stop.mid - now.stop.text) <= 1 && Math.abs(now.skip.mid - now.skip.text) <= 1,
+    expect(now.stop.label === 'Остановить' && Math.abs(now.skip.w - now.stop.w) < 0.5 && Math.abs(now.stop.mid - now.stop.text) <= 1 && Math.abs(now.skip.mid - now.skip.text) <= 1,
       `the two buttons are not of one width with their words centred: ${JSON.stringify(now)}`);
     // «Дальше»: the other recording and its analysis, each with its ✕ at the same place; the running one's analysis is not listed
     const rows = await page.$$eval('#q-pop .qd-next .qd-row', els => els.map(e => ({ kind: e.dataset.kind, val: e.querySelector('.qd-val').textContent.trim(),
@@ -6000,11 +6016,11 @@ await step('processing chip and drawer', async () => {
       await page.evaluate((l) => applyUiLevel(l), level);
       queue = [];
       await page.evaluate(() => { qd.chip = ''; return loadQueue(); });
-      await until(() => document.getElementById('q-btn').classList.contains('hidden'), `${level}: the chip shows with nothing running`);
+      await until(() => document.getElementById('q-btn').classList.contains('q-idle'), `${level}: the chip shows a job with nothing running`);
       const before = [await box('#strip-import'), await box('#tb-rec')];
       queue = running;
       await page.evaluate(() => loadQueue());
-      await until(() => !document.getElementById('q-btn').classList.contains('hidden'), `${level}: no chip while a job runs`);
+      await until(() => document.getElementById('q-btn').classList.contains('q-run'), `${level}: no chip while a job runs`);
       const after = [await box('#strip-import'), await box('#tb-rec')];
       expect(JSON.stringify(before) === JSON.stringify(after), `${level}: «Импорт» or «Запись» moved with the chip: ${JSON.stringify([before, after])}`);
       const chip = await box('#q-btn'), split = await box('.imp-split'), bell = await box('#tb-bell-slot');

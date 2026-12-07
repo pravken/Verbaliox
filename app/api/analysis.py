@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from app.database import edit_meeting, get_meeting, update_meeting_fields
 from app.ollama_client import generate_meeting_summary
 from app.text_utils import realign_words
+from app.api import in_queue
 
 from fastapi import APIRouter
 
@@ -17,6 +18,13 @@ from app.main import (  # noqa: E402 - shared helpers live in app/main.py
 )
 
 router = APIRouter()
+
+
+def _cancelled(meeting_id: int) -> bool:
+    """«Отменить» in the queue broke the model's request off: the job ends as cancelled, not as an error."""
+    from app.transcriber import _cancel_wanted
+
+    return _cancel_wanted(meeting_id)
 
 # --- Series of recurring meetings (app/series.py) ---
 @router.get("/api/series")
@@ -170,12 +178,20 @@ def api_since_last(meeting_id: int, payload: SinceLastPayload) -> Dict[str, Any]
     m = get_meeting(meeting_id)
     if not m:
         raise HTTPException(status_code=404, detail="Встреча не найдена")
-    try:
-        md = since_last_time(meeting_id, payload.model or None, _analysis_lang(meeting_id, m, payload.lang))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=503, detail=str(e)[:300])
+    lang = _analysis_lang(meeting_id, m, payload.lang)
+
+    def work(stage):
+        stage("Анализ: с прошлой встречи...")
+        try:
+            return since_last_time(meeting_id, payload.model or None, lang)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            if _cancelled(meeting_id):
+                raise
+            raise HTTPException(status_code=503, detail=str(e)[:300])
+
+    md = in_queue(meeting_id, work)
     from app.database import merge_summaries
 
     sums = merge_summaries(meeting_id, {"since_last": md})
@@ -814,10 +830,16 @@ def api_analysis_check(meeting_id: int) -> Dict[str, Any]:
     m = get_meeting(meeting_id)
     if not m:
         raise HTTPException(status_code=404, detail="Встреча не найдена")
-    try:
-        return {"suggestions": check_with_model(m)}
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    def work(stage):
+        stage("Проверка анализа...")
+        try:
+            return {"suggestions": check_with_model(get_meeting(meeting_id) or m)}
+        except Exception as e:
+            if _cancelled(meeting_id):
+                raise
+            raise HTTPException(status_code=400, detail=str(e))
+
+    return in_queue(meeting_id, work, "check")
 
 class DictionaryLearnPayload(BaseModel):
     pairs: List[Dict[str, Any]] = []  # {"wrong", "right"} (and "sure" as the edit gave it)
@@ -861,20 +883,23 @@ class CommitmentExtractPayload(BaseModel):
 @router.post("/api/meetings/{meeting_id}/commitments")
 def api_extract_commitments(meeting_id: int, payload: CommitmentExtractPayload) -> List[Dict[str, Any]]:
     from app import commitments
-    from app.transcriber import is_job_active
 
-    if is_job_active(meeting_id):
-        # The recording is being recognized (or merged, translated): its text is not final, and the analysis
-        # model loaded beside the speech models took the video card from both — «Сохранить и обновить задачи»
-        # on the MFU during recognition ran 13 minutes and the computer hung (reported by the user with the
-        # log). The page asks again once the job ends; the job's own analysis reads the MFU as it is then
-        raise HTTPException(status_code=409, detail="Запись обрабатывается: задачи обновятся после окончания обработки")
-    try:
-        items = commitments.extract(meeting_id, payload.model or None)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=503, detail=str(e)[:300])
+    # A job of the queue (one model at a time). The recording being recognized (or merged, translated): its text is
+    # not final, and the analysis model loaded beside the speech models took the video card from both — «Сохранить и
+    # обновить задачи» on the MFU during recognition ran 13 minutes and the computer hung (reported by the user with
+    # the log). The page asks again once the job ends; the job's own analysis reads the MFU as it is then
+    def work(stage):
+        stage("Поиск задач...")
+        try:
+            return commitments.extract(meeting_id, payload.model or None)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            if _cancelled(meeting_id):
+                raise
+            raise HTTPException(status_code=503, detail=str(e)[:300])
+
+    items = in_queue(meeting_id, work, "tasks", busy="Запись обрабатывается: задачи обновятся после окончания обработки")
     from app.analysis_chain import sync_next_steps
 
     try:  # a task found now is in the overview's «Следующие шаги» too
@@ -1051,27 +1076,14 @@ def _roster(m: Dict[str, Any]) -> List[str]:
 @router.post("/api/meetings/{meeting_id}/summary")
 def api_generate_summary(meeting_id: int, payload: SummaryRequestPayload) -> Dict[str, Any]:
     from app.diarizer import unload_diarizer
-    from app.features import note_for as features_note_for
-    from app.meeting_context import note_for_summary as meeting_context_note
     from app.hardware import clear_vram
 
     m = get_meeting(meeting_id)
     if not m:
         raise HTTPException(status_code=404, detail="Встреча не найдена")
 
-    segments = m.get("segments") or []
-    speakers = m.get("speakers") or {}
-    if not segments:
+    if not (m.get("segments") or []):
         raise HTTPException(status_code=400, detail="Нет текста записи для анализа")
-
-    # Free any cached speech models from VRAM before invoking local LLM, unless a transcription is
-    # using them right now (it would only load them again)
-    from app.transcriber import running_job_kind
-
-    if running_job_kind() != "transcribe":
-        unload_diarizer()
-        clear_vram()
-
     answer_lang = _analysis_lang(meeting_id, m, payload.lang)
     template_prompt = ""
     if payload.template.startswith("tpl:"):
@@ -1081,6 +1093,31 @@ def api_generate_summary(meeting_id: int, payload: SummaryRequestPayload) -> Dic
         if not tpl:
             raise HTTPException(status_code=404, detail="Шаблон не найден")
         template_prompt = tpl["prompt"]
+
+    def work(stage):
+        # the job of the queue holds the video card: the speech models it cached go before the analysis model
+        unload_diarizer()
+        clear_vram()
+        stage("Анализ: подготовка раздела...")
+        return _make_section(meeting_id, payload, answer_lang, template_prompt, stage)
+
+    out = in_queue(meeting_id, work)
+    from app.obsidian import refresh_if_exported
+
+    # the job over, the recording is «completed» again: every section made goes into the note too, the answers to
+    # questions included
+    refresh_if_exported(meeting_id)
+    return {**out, **analysis_lang_info(get_meeting(meeting_id) or m)}
+
+
+def _make_section(meeting_id: int, payload: "SummaryRequestPayload", answer_lang: str, template_prompt: str,
+                  stage) -> Dict[str, Any]:
+    from app.features import note_for as features_note_for
+    from app.meeting_context import note_for_summary as meeting_context_note
+
+    m = get_meeting(meeting_id) or {}  # as it is when its turn comes
+    segments = m.get("segments") or []
+    speakers = m.get("speakers") or {}
     try:
         from app import analysis_chain
 
@@ -1092,7 +1129,7 @@ def api_generate_summary(meeting_id: int, payload: SummaryRequestPayload) -> Dic
             # takes them; they are found only when there are none yet (found by an audit)
             has_tasks = any(t.get("status") != "deleted" for t in commitments.for_meetings([meeting_id]))
             result_md = analysis_chain.run(meeting_id, payload.model or None, answer_lang,
-                                           find_tasks=not has_tasks)
+                                           find_tasks=not has_tasks, stage=stage)
             in_steps = True
         else:
             in_steps = False
@@ -1122,11 +1159,7 @@ def api_generate_summary(meeting_id: int, payload: SummaryRequestPayload) -> Dic
         from app import meeting_guard
 
         meeting_guard.done(meeting_id)
-    from app.obsidian import refresh_if_exported
-
-    refresh_if_exported(meeting_id)  # every section made goes into the note too, the answers to questions included
-    return {"key": key, "summary": result_md, "summaries": summaries, "lang": answer_lang,
-            **analysis_lang_info(get_meeting(meeting_id) or m)}
+    return {"key": key, "summary": result_md, "summaries": summaries, "lang": answer_lang}
 
 
 @router.post("/api/meetings/{meeting_id}/teams-transcript")

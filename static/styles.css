@@ -5446,6 +5446,9 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .qchip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .qchip.hidden { display: none; }
 .qchip.q-wait { border-color: var(--line); background: var(--elevated); color: var(--hc-dim, #AEAEB2); }
+/* nothing in work: the chip stays (the queue opens at any time), quiet */
+.qchip.q-idle { border-color: var(--line); background: transparent; color: var(--hc-dim, #AEAEB2); }
+.qchip.q-idle:hover, .qchip.q-idle[aria-expanded="true"] { background: var(--elevated); }
 .qchip.q-done { border-color: rgba(48, 209, 88, 0.4); background: rgba(48, 209, 88, 0.1); color: #7EE787; }
 .q-long, .q-short { font-variant-numeric: tabular-nums; }
 .q-long { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
@@ -5502,6 +5505,12 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 @keyframes qd-pulse { 50% { transform: scale(0.55); opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) { .qd-steps .on .qd-dot i { animation: none; } }
 .qd-prog { height: 6px; border-radius: 3px; background: var(--elevated); overflow: hidden; }
+/* a job with no percent of its own (a section made by hand): the bar runs, the stage says how far it is */
+.qd-prog.qd-busy i { width: 35%; animation: qd-busy 1.4s ease-in-out infinite; }
+@keyframes qd-busy { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+.q-ring.q-spin { --p: 28; animation: q-spin 1s linear infinite; }
+@keyframes q-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .qd-prog.qd-busy i, .q-ring.q-spin { animation: none; } }
 .qd-prog i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--accent-lo), var(--accent-hi)); transition: width var(--dur-slow, 300ms) ease; }
 .qd-meta { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-caption); }
 .qd-stage { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -5512,7 +5521,9 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .qd-stop { color: #F08A84; border-color: rgba(229, 83, 75, 0.4); }
 .qd-stop:hover:not(:disabled) { background: rgba(229, 83, 75, 0.12); }
 .qd-list, .qd-next, .qd-done { display: flex; flex-direction: column; }
-.qd-note.qd-empty { padding: 4px 0 2px; }
+.qd-empty { display: flex; flex-direction: column; gap: 4px; padding: 14px 0 6px; line-height: 1.4; }
+.qd-empty b { font-size: var(--fs-body, 13px); font-weight: 600; color: var(--hc, #F5F5F7); }
+.qd-empty span { font-size: var(--fs-caption); color: var(--hc-dim, #AEAEB2); }
 .qd-val { font-variant-numeric: tabular-nums; }
 .qd-skip:disabled { cursor: default; }
 .qd-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 6px; margin: 0 -6px; border-top: 1px solid var(--line); border-radius: 0; }

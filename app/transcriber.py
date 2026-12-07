@@ -355,6 +355,8 @@ def _job_priority(fn: Callable, args: tuple) -> int:
     if fn is _run_dub_job:
         return KIND_PRIORITY["dub"]
     if fn is _run_side_job and len(args) > 2:
+        if args[2] is _section_runner:
+            return -1  # made by hand on the page, its request waits: next after the job running
         return 1 if args[2] in (_resplit_runner, _merge_runner) else 2
     return 2
 
@@ -536,7 +538,7 @@ def cancel_waiting(meeting_id: int) -> bool:
         # a job on a finished transcript (an analysis, a translation, a dub) waiting, e.g. in the economy mode:
         # the recording goes back as it was — a failed or cancelled one does not become «completed», whose
         # sound the retention setting deletes (found in review)
-        if entry["kind"] == "analysis":
+        if entry["kind"] == "analysis" and not entry.get("hand"):
             from app import meeting_guard
 
             meeting_guard.done(meeting_id)  # cancelled by the user: not started again by itself
@@ -868,6 +870,8 @@ def cancel_analysis(meeting_id: int) -> bool:
                 cancel_scope.abort(_running_thread)
     if follow is None and own is None:
         return False
+    if own is not None and own.get("hand"):  # a section made by hand: the automatic analysis is left as it was
+        return cancel_waiting(meeting_id) or request_cancel(meeting_id)
     meeting_guard.skip(meeting_id)
     if follow is not None:
         print(f"[queue] meeting {meeting_id}: the analysis after the transcription was cancelled by the user", flush=True)
@@ -1480,8 +1484,87 @@ def enqueue_analysis_job(meeting_id: int, asked: bool = False) -> bool:
     return True
 
 
+# A section of the analysis the user made or made again on the page («Пересоздать анализ», a question): a job of the
+# queue as the others (asked by the user: it was not in the queue, the recording showed no status nor progress, and
+# it ran beside a transcription on the same video card). Its row is an «Анализ» with «Отменить»; it goes next after
+# the job running (a hand job, not held by a meeting nor by «Фоновая обработка»). The page's request waits for it.
+class SectionBusy(Exception):
+    """The recording has another job in the queue (a transcription, a translation…): the section waits for none."""
+
+
+def _section_runner(meeting_id: int, work: Callable[[Callable[[str], None]], Any], box: Dict[str, Any]) -> str:
+    def stage(text: str) -> None:
+        update_meeting_progress(meeting_id, stage_text=text)
+
+    stage("Анализ...")
+    try:
+        box["result"] = work(stage)
+    except BaseException as e:  # noqa: BLE001 - the page's request gets it
+        if _cancel_wanted(meeting_id):  # broken off by «Отменить»: whatever the model's request raised
+            box["error"] = JobCancelled()
+            raise JobCancelled() from e
+        box["error"] = e
+        raise
+    if _cancel_wanted(meeting_id):
+        box.pop("result", None)
+        box["error"] = JobCancelled()
+        raise JobCancelled()
+    return "Анализ готов"
+
+
+def run_section_job(meeting_id: int, work: Callable[[Callable[[str], None]], Any], what: str = "analysis") -> Any:
+    """Runs work(stage) as a job of the queue and returns what it returned (its error is raised here; JobCancelled
+    when the user cancelled it in the queue, waiting or running). SectionBusy when the recording has a job already.
+    what: the row's name on the page ("analysis", "tasks", "title", "check")."""
+    if threading.current_thread().name.startswith("whisper_worker"):
+        # called from a job of the queue itself (the worker would wait for itself): it is that job's work already
+        return work(lambda text: update_meeting_progress(meeting_id, stage_text=text))
+    box: Dict[str, Any] = {}
+    back = _status_to_return(meeting_id)
+    bare = 0  # looks at the recording taken with no entry of its own (only the moment a job ends: then it is busy)
+    while True:
+        # several sections asked at once (the page allows it): one after another, each its own job; a job of another
+        # kind (a transcription, a translation) is not waited for
+        with _jobs_lock:
+            if meeting_id not in _active_jobs:
+                _active_jobs.add(meeting_id)
+                break
+            mine = [q for q in _queue if q["id"] == meeting_id]
+            bare = 0 if mine else bare + 1
+            if (mine and not all(q.get("hand") for q in mine)) or bare > 10:
+                raise SectionBusy()
+        time.sleep(0.2)
+        back = _status_to_return(meeting_id)
+    with _jobs_lock:
+        _cancel_requested.discard(meeting_id)
+        token = _queue_add(meeting_id, "analysis", "", back)
+        _queue[-1].update({"hand": True, "prio": -1, "what": what})
+    update_meeting_progress(meeting_id, status="summarizing", progress=0, stage_text="Анализ в очереди...",
+                            error_message="", return_status=back)
+    _submit_job(token, _run_side_job, meeting_id, back, _section_runner, work, box)
+    _publish_queue_changed()
+    # the request ends with the job: its entry gone (the recording's status given back) and the recording free for the
+    # next one; taken out of the queue while it waited (cancel_waiting), the job never ran
+    while True:
+        with _jobs_lock:
+            if not any(q.get("n") == token for q in _queue):
+                break
+        time.sleep(0.1)
+    for _ in range(30):  # the job lets the recording go right after its entry
+        with _jobs_lock:
+            if meeting_id not in _active_jobs or not box:
+                break
+        time.sleep(0.1)
+    if "error" in box:
+        raise box["error"]
+    if "result" not in box:
+        raise JobCancelled()
+    return box["result"]
+
+
 # runner -> (name for error messages, text after a cancel)
 _SIDE_JOB_NAMES = {
+    _section_runner: ("анализ", "Анализ отменён"),
     _analysis_runner: ("анализ", "Анализ отменён"),
     _complete_runner: ("дополнение заметки", "Дополнение заметки отменено"),
     _resplit_runner: ("разделение участников", "Разделение участников отменено"),

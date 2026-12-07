@@ -684,11 +684,21 @@ def api_generate_title(meeting_id: int) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="Встреча не найдена")
     from app.analysis_lang import resolve as analysis_lang
 
+    from app.api import in_queue
+    from app.transcriber import _cancel_wanted
+
     lang = analysis_lang(m)  # the language of the recording's analysis, as the title made after a transcription
-    try:
-        title = generate_meeting_title(m.get("segments") or [], m.get("speakers") or {}, answer_lang=lang)
-    except (LlmError, RuntimeError, ValueError) as e:
-        raise HTTPException(status_code=400, detail=str(e)[:300])
+
+    def work(stage):  # a job of the queue (one model at a time)
+        stage("Название по содержанию...")
+        try:
+            return generate_meeting_title(m.get("segments") or [], m.get("speakers") or {}, answer_lang=lang)
+        except (LlmError, RuntimeError, ValueError) as e:
+            if _cancel_wanted(meeting_id):
+                raise
+            raise HTTPException(status_code=400, detail=str(e)[:300])
+
+    title = in_queue(meeting_id, work, "title")
     update_meeting_fields(meeting_id, title=title[:300], title_is_default=0, title_source="user")  # asked by the user
     rename_recording_file(meeting_id)
     refresh_if_exported(meeting_id)

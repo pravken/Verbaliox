@@ -222,12 +222,15 @@ async function cancelWholeQueue() {
   loadQueue();
 }
 
+const QUEUE_WHAT = { analysis: 'queueKindSection', tasks: 'queueKindTasks', title: 'queueKindTitle', check: 'queueKindCheck' };
 function queueKindLabel(q) {
   const lang = (q.lang || '').toUpperCase();
   if (q.kind === 'dub') return `${t('queueKindDub')} → ${lang}`;
   if (q.kind === 'translate') return `${t('queueKindTranslate')} → ${lang}`;
   if (q.kind === 'burn_subs') return `${t('queueKindBurnSubs')} (${lang})`;
   if (q.kind === 'cut') return t('queueKindCut');
+  // a section, the tasks, a title or a check made by hand (app/transcriber.run_section_job): what it makes
+  if (q.kind === 'analysis' && QUEUE_WHAT[q.what]) return t(QUEUE_WHAT[q.what]);
   if (q.kind === 'analysis') return t(q.follows ? 'queueKindAnalysisNext' : 'queueKindAnalysis');  // after its transcription
   if (q.kind === 'complete') return t('queueKindComplete');
   return t('queueKindTranscribe');
