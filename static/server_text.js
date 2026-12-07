@@ -364,6 +364,7 @@ const SERVER_TEXT_EN = {
   "Этот язык не поддерживается для дубляжа": "This language is not supported for dubbing",
   "Язык перевода совпадает с языком записи": "The translation language is the language of the recording",
   "захват системного звука не начался": "the system sound capture did not start",
+  "нет устройства вывода звука": "no sound output device",
   "итоги и название пропущены (отмена)": "summary and title skipped (cancelled)",
   "анализ — после окончания встречи": "analysis after the meeting ends",
   "анализ — после паузы": "analysis after the pause",

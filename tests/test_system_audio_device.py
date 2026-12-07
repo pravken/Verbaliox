@@ -1,5 +1,5 @@
-"""The computer's sound follows the output device Windows uses: a headset plugged in mid-call moved
-the call's sound to it, and the loopback of the old device recorded silence (app/system_audio.py)."""
+"""The computer's sound is recorded from every output device at once (app/system_audio.py): a headset plugged in
+mid-call, or a call played on a device that is not Windows' default, is in the recording."""
 import tests  # noqa: F401 - keeps the real user data out of reach (see tests/__init__.py)
 import sys
 import tempfile
@@ -30,6 +30,8 @@ class _Rec:
         self.dev.closed += 1
 
     def record(self, numframes):
+        while self.dev.silent and not self.dev.gone:  # nothing plays: Windows gives the loopback nothing
+            time.sleep(0.05)
         time.sleep(numframes / 48000)
         if self.dev.gone:
             raise RuntimeError("device unplugged")
@@ -41,57 +43,99 @@ class _Dev:
         self.id, self.name, self.value = id_, f"Device {id_}", value
         self.opened = self.closed = 0
         self.gone = False
+        self.silent = False
 
     def recorder(self, **kw):
         return _Rec(self)
 
 
+def _fake(default, others):
+    """soundcard with `default` (a _Dev) as Windows' default output and `others` (a list, may change) besides."""
+    def default_speaker():
+        if default["dev"] is None:
+            raise RuntimeError("no device")
+        return default["dev"]
+    every = lambda: [d for d in [default["dev"], *others] if d is not None]  # noqa: E731
+    return types.SimpleNamespace(default_speaker=default_speaker, all_speakers=every,
+                                 get_microphone=lambda id, include_loopback: {d.id: d for d in every()}[id])
+
+
+def _record(fake, steps, check=0.2):
+    """Records with the fake soundcard; `steps`: (seconds to wait, what to change then). The samples and rate."""
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, {"soundcard": fake}), \
+            mock.patch.object(system_audio, "DEVICE_CHECK_SEC", check):
+        cap = system_audio.SystemCapture(Path(tmp) / "sys.wav")
+        cap.start()
+        for wait, change in steps:
+            time.sleep(wait)
+            if change:
+                change()
+        cap.stop()
+        data, sr = sf.read(str(cap.path), dtype="float32")
+    return cap, data, sr
+
+
 @unittest.skipIf(system_audio is None, "app dependencies not installed")
-class DeviceChangeTest(unittest.TestCase):
-    def test_the_recording_moves_to_the_new_output_device(self):
-        speakers, mics = _Dev("A", 0.1), {}
-        current = {"dev": speakers}
-        b = _Dev("B", 0.5)
-        devices = {"A": speakers, "B": b}
-        fake = types.SimpleNamespace(default_speaker=lambda: current["dev"],
-                                     get_microphone=lambda id, include_loopback: devices[id])
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, {"soundcard": fake}), \
-                mock.patch.object(system_audio, "DEVICE_CHECK_SEC", 0.2):
-            cap = system_audio.SystemCapture(Path(tmp) / "sys.wav")
-            cap.start()
-            time.sleep(0.6)
-            current["dev"] = b  # a headset plugged in
-            time.sleep(0.8)
-            cap.stop()
-            data, sr = sf.read(str(cap.path), dtype="float32")
-        self.assertEqual(cap.switches, 1)
-        self.assertGreater(b.opened, 0)
-        self.assertEqual(speakers.closed, 1)
-        self.assertAlmostEqual(float(data[0, 0]), 0.1, places=3)
-        self.assertAlmostEqual(float(data[-1, 0]), 0.5, places=3)  # the new device's sound at the end
-        self.assertAlmostEqual(len(data) / sr, 1.4, delta=0.35)  # kept to the clock across the move
+class DevicesTest(unittest.TestCase):
+    """Found in a user's log: the call played in the headphones while Windows' default output was a digital
+    output, and only that one was recorded: the other person was missing from the recording. Every output
+    device is recorded now, mixed."""
 
-    def test_an_unplugged_device_gives_silence_until_another_comes(self):
-        a = _Dev("A", 0.2)
-        current = {"dev": a}
-        fake = types.SimpleNamespace(default_speaker=lambda: current["dev"],
-                                     get_microphone=lambda id, include_loopback: {"A": a}[id])
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, {"soundcard": fake}), \
-                mock.patch.object(system_audio, "DEVICE_CHECK_SEC", 0.2):
-            cap = system_audio.SystemCapture(Path(tmp) / "sys.wav")
-            cap.start()
-            time.sleep(0.4)
-            a.gone = True
-
-            def none():
-                raise RuntimeError("no device")
-            fake.default_speaker = none
-            time.sleep(1.5)  # the failed read waits 0.5 s, then silence comes at the clock's pace
-            cap.stop()
-            data, sr = sf.read(str(cap.path), dtype="float32")
+    def test_every_output_device_is_mixed(self):
+        a, b = _Dev("A", 0.1), _Dev("B", 0.25)
+        cap, data, sr = _record(_fake({"dev": a}, [b]), [(1.0, None)])
         self.assertEqual(cap.error, "")
+        mid = data[len(data) // 2, 0]
+        self.assertAlmostEqual(float(mid), 0.35, places=2)  # both heard
+        self.assertAlmostEqual(len(data) / sr, 1.0, delta=0.35)  # kept to the clock
+
+    def test_a_device_plugged_in_joins_the_recording(self):
+        a, b = _Dev("A", 0.1), _Dev("B", 0.5)
+        others = []
+        cap, data, sr = _record(_fake({"dev": a}, others), [(0.6, lambda: others.append(b)), (0.9, None)])
+        self.assertEqual(cap.switches, 1)
+        self.assertAlmostEqual(float(data[int(0.2 * sr), 0]), 0.1, places=3)
+        self.assertAlmostEqual(float(data[-int(0.3 * sr), 0]), 0.6, places=2)  # the new device's sound joined
+        self.assertAlmostEqual(len(data) / sr, 1.5, delta=0.35)
+
+    def test_an_unplugged_device_leaves_silence_and_the_recording_goes_on(self):
+        a = _Dev("A", 0.2)
+        default = {"dev": a}
+
+        def unplug():
+            a.gone = True
+            default["dev"] = None
+        cap, data, sr = _record(_fake(default, []), [(0.4, unplug), (1.5, None)])
+        self.assertEqual(cap.error, "")
+        self.assertAlmostEqual(float(data[int(0.2 * sr), 0]), 0.2, places=3)
         self.assertAlmostEqual(float(data[-1, 0]), 0.0)
         self.assertGreater(len(data) / sr, 1.5)
+        self.assertGreater(a.closed, 0)
+
+    def test_a_silent_device_does_not_hold_the_others(self):
+        """A device nothing plays to: its loopback waits for sound. The other devices are written meanwhile."""
+        a, quiet = _Dev("A", 0.3), _Dev("Q", 0.9)
+        quiet.silent = True
+        cap, data, sr = _record(_fake({"dev": quiet}, [a]), [(1.0, None)])
+        self.assertAlmostEqual(float(data[len(data) // 2, 0]), 0.3, places=3)
+        self.assertAlmostEqual(len(data) / sr, 1.0, delta=0.35)
+
+    def test_a_virtual_cable_is_recorded_only_as_the_default(self):
+        fake = types.SimpleNamespace(
+            default_speaker=lambda: types.SimpleNamespace(id="R", name="Realtek Speakers"),
+            all_speakers=lambda: [types.SimpleNamespace(id="R", name="Realtek Speakers"),
+                                  types.SimpleNamespace(id="V", name="CABLE Input (VB-Audio Virtual Cable)")])
+        self.assertEqual(system_audio.SystemCapture._outputs(fake), {"R": "Realtek Speakers"})
+        fake.default_speaker = lambda: types.SimpleNamespace(id="V", name="VoiceMeeter Input")
+        self.assertEqual(list(system_audio.SystemCapture._outputs(fake)), ["V", "R"])
+
+    def test_no_output_device_at_all_fails_the_start(self):
+        fake = _fake({"dev": None}, [])
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, {"soundcard": fake}):
+            cap = system_audio.SystemCapture(Path(tmp) / "sys.wav")
+            with self.assertRaises(RuntimeError):
+                cap.start()
+            self.assertFalse(cap.path.exists())
 
 
 @unittest.skipIf(system_audio is None, "app dependencies not installed")
