@@ -1606,8 +1606,12 @@ async function bulkTitlesFromCalendar() {
   await loadMeetingsList();
   libRefreshActiveIn(state.multi);
   const named = (data.named || []).length, missing = (data.missing || []).length;
-  showToast(t(missing ? 'bulkCalTitleSome' : 'bulkCalTitleDone').replace('{n}', () => named).replace('{m}', () => missing),
-    null, named ? (missing ? 'warning' : 'success') : 'warning');
+  // why the rest were not named (asked by a user: «0 named» said nothing of the reason)
+  const whyKeys = { none: 'bulkCalWhyNone', voices: 'bulkCalWhyVoices', no_date: 'bulkCalWhyNoDate', dictation: 'bulkCalWhyDictation' };
+  const why = Object.entries(data.reasons || {}).filter(([k, n]) => whyKeys[k] && n)
+    .map(([k, n]) => t(whyKeys[k]).replace('{n}', () => n)).join('; ');
+  showToast(t(missing ? 'bulkCalTitleSome' : 'bulkCalTitleDone').replace('{n}', () => named).replace('{m}', () => missing)
+    + (missing && why ? ` (${why})` : ''), null, named ? (missing ? 'warning' : 'success') : 'warning');
 }
 
 // A bulk action (not a deletion) that failed for some recordings: how many, and the reason of the first one

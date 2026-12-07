@@ -34,10 +34,14 @@ def _keys(name: str) -> Set[str]:
 
 
 def _my_keys() -> Set[str]:
+    """The words of the user's own names: «Это я» (my_name) and the calendar's owner (Outlook leaves the user
+    out of the invitees, so the user's own voice must not count as a stranger to the meeting)."""
     try:
+        from app.database import get_all_settings
         from app.people import my_names
 
-        return set().union(*[_keys(n) for n in my_names()]) if my_names() else set()
+        names = my_names() + [str(get_all_settings().get("calendar_me") or "").strip()]
+        return set().union(*[_keys(n) for n in names if n])
     except Exception:
         return set()
 

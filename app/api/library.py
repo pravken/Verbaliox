@@ -733,15 +733,23 @@ def api_titles_from_calendar(payload: CalendarTitlesPayload) -> Dict[str, Any]:
             raise HTTPException(status_code=400, detail=str(e)[:300])
     named: List[int] = []
     missing: List[int] = []
+    reasons: Dict[str, int] = {}
     for m in found:
-        if not calendar_ics.title_from_calendar(m["id"], evs=evs, many=True):
+        why: List[str] = []
+        if not calendar_ics.title_from_calendar(m["id"], evs=evs, many=True, why=why):
             missing.append(m["id"])
+            reason = why[0] if why else "none"
+            reasons[reason] = reasons.get(reason, 0) + 1
+            print(f"[calendar] meeting {m['id']}: not named by the calendar ({reason}, "
+                  f"recorded {m.get('recorded_at') or '-'})", flush=True)
             continue
         named.append(m["id"])
         if m.get("status") in FINISHED_STATUSES:  # a file being processed keeps its name until the processing ends
             rename_recording_file(m["id"])
         refresh_if_exported(m["id"])
-    return {"named": named, "missing": missing}
+    if evs is not None:
+        print(f"[calendar] titles by the calendar: {len(named)} of {len(found)}, {len(evs)} events read", flush=True)
+    return {"named": named, "missing": missing, "reasons": reasons}
 
 
 @router.post("/api/meetings/{meeting_id}/title/calendar")

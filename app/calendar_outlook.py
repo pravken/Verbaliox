@@ -74,7 +74,7 @@ foreach ($a in $found) {
   } catch { continue }
   if ($out.Count -ge __MAX__) { break }
 }
-ConvertTo-Json -InputObject @($out) -Depth 4 -Compress
+ConvertTo-Json -InputObject ([pscustomobject]@{ me = [string]$me; items = @($out) }) -Depth 5 -Compress
 """
 
 
@@ -199,11 +199,41 @@ def fetch(days_back: int = DAYS_BACK, days_ahead: int = DAYS_AHEAD, limit: int =
                            else "Outlook не ответил за 5 минут (возможно, ждёт выбора профиля или пароля)")
     if res.returncode != 0:
         raise RuntimeError("Outlook: " + ((res.stderr or res.stdout or "").strip().splitlines() or ["ошибка"])[-1][:200])
+    _remember_me(owner(res.stdout))
     return parse(res.stdout)
 
 
+def _read(text: str) -> Any:
+    return json.loads((text or "").strip() or "[]")
+
+
+def owner(text: str) -> str:
+    """The name of the calendar's owner (Outlook's current user): the script leaves it out of the invitees."""
+    try:
+        data = _read(text)
+    except ValueError:
+        return ""
+    return str(data.get("me") or "").strip()[:200] if isinstance(data, dict) and "items" in data else ""
+
+
+def _remember_me(name: str) -> None:
+    """The owner's name kept (setting calendar_me): the user's own voice is no stranger to the meeting
+    (app/calendar_match.py), whether or not «Это я» (my_name) is filled in."""
+    if not name:
+        return
+    try:
+        from app.database import get_all_settings, update_settings
+
+        if (get_all_settings().get("calendar_me") or "") != name:
+            update_settings({"calendar_me": name})
+    except Exception as e:  # the calendar is read all the same
+        print(f"[calendar] the owner's name not kept: {e}", flush=True)
+
+
 def parse(text: str) -> List[Dict[str, Any]]:
-    data = json.loads((text or "").strip() or "[]")
+    data = _read(text)
+    if isinstance(data, dict) and "items" in data:  # {me, items}; before 0.9.11 the list alone
+        data = data.get("items") or []
     if isinstance(data, dict):  # PowerShell 5 gives one object instead of a list of one
         data = [data]
     out = []

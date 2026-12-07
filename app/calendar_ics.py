@@ -763,37 +763,55 @@ def pick(found: List[Dict[str, Any]], title: str = "", names: Optional[List[str]
     return next((x for x in judged if x[1] == "yes"), None) or next((x for x in judged if x[1] == "unknown"), judged[0])
 
 
-def title_from_calendar(meeting_id: int, evs: Optional[List[Dict[str, Any]]] = None, many: bool = False) -> str:
+def title_from_calendar(meeting_id: int, evs: Optional[List[Dict[str, Any]]] = None, many: bool = False,
+                        why: Optional[List[str]] = None) -> str:
     """«Назвать по календарю» (asked by the user): the title of the meeting the recording was made in, whatever its
     title now. The event kept with the recording first (the calendar may no longer hold it: Outlook is read a day
     back), else the calendar's meeting at the recording's start: of `evs` when given (events_between, read once
     for many recordings), of the calendar read otherwise; of meetings at once, the one whose people are heard.
     many: one of many recordings renamed at once, so only a sure one: not a dictation, not a file of an unknown
     date (the time it was added is no meeting's), not a call the voices told apart from the meeting.
-    Returns the title given, "" when none is found."""
+    Returns the title given, "" when none is found; `why` gets the reason then: "dictation", "no_date", "voices"
+    (the people heard are not the invitees) or "none" (no meeting at that time)."""
     import json
 
+    from app import calendar_match
     from app.database import get_meeting, update_meeting_fields
+
+    def miss(reason: str) -> str:
+        if why is not None:
+            why.append(reason)
+        return ""
 
     m = get_meeting(meeting_id)
     if not m:
-        return ""
+        return miss("none")
     try:
         cal = json.loads(m.get("calendar_json") or "{}")
     except ValueError:
         cal = {}
     cal = cal if isinstance(cal, dict) else {}
-    if many and (m.get("source") == "dictation" or cal.get("match") is False):
-        return ""
+    if many and m.get("source") == "dictation":
+        return miss("dictation")
+    speakers = m.get("speakers") or {}
+    names = [str(v.get("name") or "") for v in speakers.values() if isinstance(v, dict)] if isinstance(speakers, dict) else []
     title = str(cal.get("title") or "").strip()
+    if many and title and cal.get("match") is False:
+        # judged a call apart from the meeting when it was recorded: judged again, the same way, by what is known
+        # now (the voices named since, the user's own name: Outlook leaves the user out of the invitees)
+        stored = {"title": title, "attendees": cal.get("attendees") or [], "online": cal.get("online")}
+        if calendar_match.verdict(stored, str(cal.get("recorded_title") or ""), names, str(cal.get("call_app") or "")) == "no":
+            return miss("voices")
     at = recorded_at(m, added=not many)
-    if not title and at is not None and (evs is not None or _source()):
-        speakers = m.get("speakers") or {}
-        names = [str(v.get("name") or "") for v in speakers.values() if isinstance(v, dict)] if isinstance(speakers, dict) else []
+    if not title and at is None:
+        return miss("no_date")
+    if not title and (evs is not None or _source()):
         got = pick(current_meetings(at, evs=evs), names=names)
-        title = (got[0].get("title") or "").strip() if got and not (many and got[1] == "no") else ""
+        if got and many and got[1] == "no":
+            return miss("voices")
+        title = (got[0].get("title") or "").strip() if got else ""
     if not title:
-        return ""
+        return miss("none")
     update_meeting_fields(meeting_id, title=title[:300], title_is_default=0, title_source="calendar")
     return title[:300]
 
