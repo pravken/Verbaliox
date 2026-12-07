@@ -20,6 +20,33 @@ class OutlookScriptTest(unittest.TestCase):
         self.assertLess(loop.index("try {"), loop.index("$a.AllDayEvent"))
         self.assertIn("} catch { continue }", loop)
 
+    def test_the_dates_of_the_filter_are_checked(self):
+        """Found in a user's log: ToString('g') gave month/day while Outlook read day/month, and the calendar found
+        meetings only on the days that read the same both ways. The region's own format goes first, the others
+        follow until what Outlook gives lies in the span, and nothing outside the span is kept."""
+        s = calendar_outlook._SCRIPT
+        self.assertNotIn("$from = (Get-Date).Date.AddDays(-__BACK__).ToString('g')", s)
+        self.assertLess(s.index("sShortDate"), s.index("@('g', $cur)"))
+        self.assertIn("'dd.MM.yyyy HH:mm'", s)
+        self.assertIn("'MM/dd/yyyy hh:mm tt', $inv", s)
+        loop = s[s.index("foreach ($a in $found) {"):s.index("ConvertTo-Json")]
+        self.assertLess(loop.index("if ($s -lt $fromD -or $s -gt $toD) { continue }"), loop.index("$out += "))
+        self.assertIn("$inRange * 5 -ge $seen * 4", loop)
+        self.assertIn("items = @($best)", s)
+
+    def test_the_format_used_is_logged_once(self):
+        import contextlib
+        import io
+        import json
+
+        calendar_outlook._last_format = None
+        text = json.dumps({"me": "", "fmt": "dd.MM.yyyy H:mm", "items": []})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            calendar_outlook._note_format(text)
+            calendar_outlook._note_format(text)
+        self.assertEqual(buf.getvalue().count("dd.MM.yyyy H:mm"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
