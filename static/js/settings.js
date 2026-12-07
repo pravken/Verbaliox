@@ -3250,7 +3250,7 @@ const SETTINGS_RESET = {
     ['set-auto-chapters', 'auto_chapters', 'check'],
     ['set-semantic', 'semantic_search', 'check']],
   calendar: [['set-workday-start', 'work_day_start', 'value'], ['set-workday-end', 'work_day_end', 'value'],
-    ['set-meet-notify-before', 'meet_notify_before', 'value'], ['set-worktime-track', 'worktime_track', 'check'], ['set-apps-track', 'apps_track', 'check'], ['set-work-remind', 'work_remind_hours', 'value'], ['set-holiday-country', 'holiday_country', 'value'], ['set-holiday-subdiv', 'holiday_subdiv', 'value']],
+    ['set-meet-notify-before', 'meet_notify_before', 'value'], ['set-calendar-title', 'calendar_title', 'check'], ['set-worktime-track', 'worktime_track', 'check'], ['set-apps-track', 'apps_track', 'check'], ['set-work-remind', 'work_remind_hours', 'value'], ['set-holiday-country', 'holiday_country', 'value'], ['set-holiday-subdiv', 'holiday_subdiv', 'value']],
   hotkeys: [['set-record-hotkey', 'record_hotkey', 'value'], ['set-dictation-hotkey', 'dictation_hotkey', 'value'],
     ['set-translate-hotkey', 'dictation_translate_hotkey', 'value'], ['set-dictation-language', 'dictation_language', 'value'],
     ['set-dictation-save', 'dictation_save', 'check']],
@@ -3266,7 +3266,7 @@ const SETTINGS_DEFAULTS = {
   auto_summary: 'true', analysis_after_meetings: 'true', auto_title: 'true', analysis_lang: 'auto', summary_grounding: 'true', analysis_chain: 'true', auto_commitments: 'true', auto_chapters: 'true', semantic_search: 'false', dictionary_fuzzy: 'true', feature_suggest: 'true',
   live_translate_model_quality: '', live_translate_model_fast: '',
   work_day_start: '09:00', work_day_end: '18:00', meet_auto_all: 'false', meet_ask_inperson: 'true',  // as the controls show them
-  holiday_country: '', holiday_subdiv: '', meet_notify: 'true', meet_notify_before: '300', worktime_track: 'true', apps_track: 'false', work_remind_hours: '8',
+  holiday_country: '', holiday_subdiv: '', meet_notify: 'true', meet_notify_before: '300', calendar_title: 'true', worktime_track: 'true', apps_track: 'false', work_remind_hours: '8',
   record_hotkey: 'Ctrl+Alt+R', dictation_hotkey: 'Ctrl+Alt+D', dictation_translate_hotkey: 'Ctrl+Alt+T', dictation_language: 'auto',
   dictation_save: 'true',
   file_name_template: '{date} {title}', date_folders: 'off',
@@ -3395,6 +3395,8 @@ function fillWorkdaySettings(s) {
   const nb = document.getElementById('set-meet-notify-before');
   if (nb) nb.value = s.meet_notify === 'false' ? 'off'
     : [...nb.options].some(o => o.value === String(s.meet_notify_before)) ? String(s.meet_notify_before) : '300';
+  const ct = document.getElementById('set-calendar-title');
+  if (ct) ct.checked = s.calendar_title !== 'false';
   const wt = document.getElementById('set-worktime-track');
   if (wt) wt.checked = s.worktime_track !== 'false';
   const at = document.getElementById('set-apps-track');
@@ -3776,6 +3778,7 @@ function workdaySettingsPayload() {
     meet_notify: String(document.getElementById('set-meet-notify-before')?.value !== 'off'),
     // «Выключены» keeps the time chosen before
     meet_notify_before: meetNotifyBefore(),
+    calendar_title: String(document.getElementById('set-calendar-title')?.checked !== false),
     worktime_track: String(document.getElementById('set-worktime-track')?.checked !== false),
     // only from the switch itself: turned on from «Главная», it is not turned off by a page without the switch
     ...(document.getElementById('set-apps-track') ? { apps_track: String(document.getElementById('set-apps-track').checked) } : {}),

@@ -591,6 +591,13 @@ await step('recording menu submenus', async () => {
     openRecordingContextMenu({ clientX: cx, clientY: cy, preventDefault() {}, stopPropagation() {} }, 1);
   }, [x, y]);
   await open(300, 120); await sleep(300);
+  // «Назвать по календарю» only with a calendar connected (or a recording that keeps its meeting)
+  expect(await page.evaluate(() => document.getElementById('ctx-cal-title-item').classList.contains('hidden')), '«Назвать по календарю» without a calendar');
+  await page.evaluate(() => { state.system = { ...(state.system || {}), settings: { ...(state.system?.settings || {}), calendar_ics: 'cal.ics' } }; });
+  await open(300, 120); await sleep(150);
+  expect(await page.evaluate(() => !document.getElementById('ctx-cal-title-item').classList.contains('hidden')), 'no «Назвать по календарю» with a calendar');
+  await page.evaluate(() => { delete state.system.settings.calendar_ics; });
+  await open(300, 120); await sleep(300);
   const rows = await page.evaluate(() => [...document.querySelectorAll('#recording-context-menu > button')]
     .filter(b => !b.classList.contains('hidden')).map(b => b.dataset.click || b.dataset.submenu));
   expect(JSON.stringify(rows) === JSON.stringify(['ctxOpenInfo', 'ctxRenameRecording', 'ctxMoveToFolder', 'openSeriesMenu',

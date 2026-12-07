@@ -23,6 +23,17 @@ DAYS_BACK = 1
 DAYS_AHEAD = 14
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
+
+def _response(v: object) -> str:
+    """Outlook's ResponseStatus as a word: 1 organizer and 3 accepted → "accepted", 2 → "tentative", 4 → "declined",
+    0 / 5 (an invitation not answered, or an appointment of one's own) → ""."""
+    try:
+        n = int(v)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return ""
+    return {1: "accepted", 3: "accepted", 2: "tentative", 4: "declined"}.get(n, "")
+
+
 # Outlook's Restrict wants the dates in the user's own short format, which PowerShell's ToString('g') gives.
 # MeetingStatus 5 / 7: the meeting was cancelled (by the organizer / received cancelled).
 # Sorted by start before IncludeRecurrences, as Outlook's documentation asks: the other way round the occurrences
@@ -58,6 +69,7 @@ foreach ($a in $found) {
     location = [string]$a.Location
     join = ([regex]::Match(([string]$a.Location + ' ' + [string]$a.Body), 'https://(teams\.microsoft\.com/l/meetup-join|teams\.microsoft\.com/meet|teams\.live\.com/meet|([\w-]+\.)?zoom\.us/[jw]/|meet\.google\.com/|[\w-]+\.webex\.com/)[^\s<>]*')).Value  # no double quote here: the script is a command-line argument
     attendees = @($people)
+    response = [int]$a.ResponseStatus
   }
   } catch { continue }
   if ($out.Count -ge 300) { break }
@@ -205,7 +217,7 @@ def parse(text: str) -> List[Dict[str, Any]]:
             attendees = [attendees]
         out.append({"uid": str(it.get("uid") or ""), "title": str(it.get("title") or "").strip(), "start": start,
                     "end": end if end > start else start, "attendees": [str(a) for a in attendees if str(a).strip()],
-                    "rrule": "", "exdates": [], "all_day": False, "status": "",
+                    "rrule": "", "exdates": [], "all_day": False, "status": "", "response": _response(it.get("response")),
                     "location": str(it.get("location") or "")[:200], "join": join,
                     "online": bool(join) or "://" in str(it.get("location") or "")})
     return out

@@ -164,6 +164,9 @@ class OutlookCalendarTest(unittest.TestCase):
         many = '[' + one + ',{"uid":"B","title":"X","start":"bad","end":"bad","attendees":[]}]'
         self.assertEqual(len(calendar_outlook.parse(many)), 1)
         self.assertEqual(calendar_outlook.parse(""), [])
+        # the user's answer to the invitation (Outlook's ResponseStatus): not answered is not declined
+        got = [calendar_outlook.parse(one.replace('}', f',"response":{n}}}'))[0]["response"] for n in (0, 1, 2, 3, 4, 5)]
+        self.assertEqual(got, ["", "accepted", "tentative", "accepted", "declined", ""])
 
     def test_outlook_source_feeds_the_calendar(self):
         from app import calendar_outlook

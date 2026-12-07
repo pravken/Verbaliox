@@ -2022,13 +2022,18 @@ def _after_transcription(
             update_meeting_progress(meeting_id, progress=94, stage_text="Название записи по содержанию...")
             try:
                 title = generate_meeting_title(segments, speakers, answer_lang=analysis_lang_for(meeting_id, lang, settings))
-                if title:
-                    update_meeting_fields(meeting_id, title=title, title_is_default=0)
+                if title and (get_meeting(meeting_id) or {}).get("title_is_default"):  # the calendar's may have come meanwhile
+                    update_meeting_fields(meeting_id, title=title, title_is_default=0, title_source="ai")
                     from app.naming import rename_recording_file
 
                     rename_recording_file(meeting_id)
             except Exception as e:
                 print(f"[title] meeting {meeting_id}: {e}", flush=True)
+    elif meeting.get("title_source") == "calendar":
+        # the title of the calendar came while the recording was processed: its file is named after it now
+        from app.naming import rename_recording_file
+
+        rename_recording_file(meeting_id)
     try:  # a recurring meeting joins the series of the earlier ones (app/series.py)
         from app import series
 

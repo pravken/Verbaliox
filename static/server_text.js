@@ -97,6 +97,7 @@ const SERVER_TEXT_EN = {
   "Встраивание субтитров отменено": "Subtitle burn-in cancelled",
   "Встраивание субтитров: подготовка...": "Burning subtitles: preparing...",
   "Встреча не найдена": "Recording not found",
+  "Встреча в календаре не найдена": "No calendar meeting found for this recording",
   "Выберите другого участника": "Choose another participant",
   "Выберите расшифрованную запись": "Choose a transcribed recording",
   "Выберите серию или человека": "Choose a series or a person",

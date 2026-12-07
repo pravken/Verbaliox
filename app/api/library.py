@@ -689,10 +689,29 @@ def api_generate_title(meeting_id: int) -> Dict[str, Any]:
         title = generate_meeting_title(m.get("segments") or [], m.get("speakers") or {}, answer_lang=lang)
     except (LlmError, RuntimeError, ValueError) as e:
         raise HTTPException(status_code=400, detail=str(e)[:300])
-    update_meeting_fields(meeting_id, title=title[:300], title_is_default=0)
+    update_meeting_fields(meeting_id, title=title[:300], title_is_default=0, title_source="user")  # asked by the user
     rename_recording_file(meeting_id)
     refresh_if_exported(meeting_id)
     return get_meeting(meeting_id)
+
+@router.post("/api/meetings/{meeting_id}/title/calendar")
+def api_title_from_calendar(meeting_id: int) -> Dict[str, Any]:
+    """«Назвать по календарю»: the title of the calendar meeting the recording was made in."""
+    from app import calendar_ics
+    from app.naming import rename_recording_file
+    from app.obsidian import refresh_if_exported
+    from app.transcriber import FINISHED_STATUSES
+
+    m = get_meeting(meeting_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="Встреча не найдена")
+    if not calendar_ics.title_from_calendar(meeting_id):
+        raise HTTPException(status_code=400, detail="Встреча в календаре не найдена")
+    if m.get("status") in FINISHED_STATUSES:  # a file being processed keeps its name until the processing ends
+        rename_recording_file(meeting_id)
+    refresh_if_exported(meeting_id)
+    return get_meeting(meeting_id)
+
 
 @router.patch("/api/meetings/{meeting_id}/title")
 def api_rename_meeting(meeting_id: int, payload: MeetingTitlePayload) -> Dict[str, Any]:
@@ -703,8 +722,8 @@ def api_rename_meeting(meeting_id: int, payload: MeetingTitlePayload) -> Dict[st
     title = payload.title.strip()
     if not title:
         raise HTTPException(status_code=400, detail="Название не может быть пустым")
-    # A title the user gave is never replaced by one made from the content
-    update_meeting_fields(meeting_id, title=title[:300], title_is_default=0)
+    # A title the user gave is never replaced by one made from the content, nor by the calendar's
+    update_meeting_fields(meeting_id, title=title[:300], title_is_default=0, title_source="user")
     from app.naming import rename_recording_file
 
     rename_recording_file(meeting_id)

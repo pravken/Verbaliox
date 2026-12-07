@@ -390,6 +390,8 @@ function openRecordingContextMenu(e, meetingId) {
   document.getElementById('ctx-restore-item').classList.toggle('hidden', !hasBackup);
   document.getElementById('ctx-translate-item').classList.toggle('hidden',
     !(state.activeMeeting && state.activeMeeting.id === m.id && document.documentElement.dataset.uiLevel === 'basic'));
+  // «Назвать по календарю» with a calendar connected, or a recording that keeps its meeting
+  document.getElementById('ctx-cal-title-item').classList.toggle('hidden', !(state.system?.settings?.calendar_ics || m.calendar_json));
   document.getElementById('ctx-series-name').textContent = ((state.series || []).find(s => s.id === m.series_id) || {}).name || '';
   const menu = document.getElementById('recording-context-menu');
   menu.classList.remove('hidden');
@@ -761,6 +763,23 @@ async function ctxRenameRecording() {
     state.activeMeeting.title = newTitle.trim();
     document.getElementById('meeting-title-input').value = newTitle.trim();
   }
+}
+
+// «Назвать по календарю»: the title of the calendar meeting the recording was made in (app/calendar_ics.py)
+async function ctxTitleFromCalendar() {
+  hideContextMenu();
+  const id = state.contextMeetingId;
+  if (!id) return;
+  const res = await fetch(`/api/meetings/${id}/title/calendar`, { method: 'POST' }).catch(() => null);
+  const data = res ? await readJson(res) : {};
+  if (!res || !res.ok) { showError(res ? errorText(data, res) : t('errorGeneric')); return; }
+  await loadMeetingsList();
+  if (state.activeMeeting && state.activeMeeting.id === id) {
+    state.activeMeeting.title = data.title;
+    const input = document.getElementById('meeting-title-input');
+    if (input) input.value = data.title;
+  }
+  showToast(t('uiCalendarTitleDone').replace('{title}', () => data.title));
 }
 
 // «Распознать заново…» of the recording's menu: the one dialog of recognition (static/js/workspace.js openRecogDialog)
