@@ -1515,7 +1515,8 @@ def enqueue_analysis_job(meeting_id: int, asked: bool = False) -> bool:
 # it ran beside a transcription on the same video card). Its row is an «Анализ» with «Отменить»; it goes next after
 # the job running (a hand job, not held by a meeting nor by «Фоновая обработка»). The page's request waits for it.
 class SectionBusy(Exception):
-    """The recording has another job in the queue (a transcription, a translation…): the section waits for none."""
+    """The recording has another job in the queue (a transcription, a translation…): the section waits for none.
+    With a text: why the queue takes no job now (paused, «Только запись»), said to the user."""
 
 
 def _section_runner(meeting_id: int, work: Callable[[Callable[[str], None]], Any], box: Dict[str, Any]) -> str:
@@ -1545,6 +1546,13 @@ def run_section_job(meeting_id: int, work: Callable[[Callable[[str], None]], Any
     if threading.current_thread().name.startswith("whisper_worker"):
         # called from a job of the queue itself (the worker would wait for itself): it is that job's work already
         return work(lambda text: update_meeting_progress(meeting_id, stage_text=text))
+    # the queue takes no job now: said at once, not a request held for the whole pause (found in a review)
+    from app import economy
+
+    if _paused[0]:
+        raise SectionBusy("Очередь на паузе: продолжите её, чтобы выполнить задачу")
+    if economy.on():
+        raise SectionBusy("Режим «Только запись»: задачи модели выполнятся после его окончания")
     box: Dict[str, Any] = {}
     back = _status_to_return(meeting_id)
     bare = 0  # looks at the recording taken with no entry of its own (only the moment a job ends: then it is busy)

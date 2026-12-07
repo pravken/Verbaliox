@@ -412,8 +412,8 @@ def api_export_obsidian(meeting_id: int) -> Dict[str, Any]:
 
     try:
         path = export_queued(meeting_id)
-    except SectionBusy:
-        raise HTTPException(status_code=409, detail="Запись обрабатывается: дождитесь окончания задачи в очереди")
+    except SectionBusy as e:
+        raise HTTPException(status_code=409, detail=str(e) or "Запись обрабатывается: дождитесь окончания задачи в очереди")
     except JobCancelled:
         raise HTTPException(status_code=409, detail="Анализ отменён")
     except LookupError as e:

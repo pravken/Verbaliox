@@ -14,7 +14,7 @@ def in_queue(meeting_id: int, work: Callable[[Callable[[str], None]], Any], what
 
     try:
         return run_section_job(meeting_id, work, what)
-    except SectionBusy:
-        raise HTTPException(status_code=409, detail=busy or "Запись обрабатывается: дождитесь окончания задачи в очереди")
+    except SectionBusy as e:
+        raise HTTPException(status_code=409, detail=str(e) or busy or "Запись обрабатывается: дождитесь окончания задачи в очереди")
     except JobCancelled:
         raise HTTPException(status_code=409, detail="Анализ отменён")

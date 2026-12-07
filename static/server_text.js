@@ -365,6 +365,8 @@ const SERVER_TEXT_EN = {
   "Язык перевода совпадает с языком записи": "The translation language is the language of the recording",
   "захват системного звука не начался": "the system sound capture did not start",
   "нет устройства вывода звука": "no sound output device",
+  "Очередь на паузе: продолжите её, чтобы выполнить задачу": "The queue is paused: resume it to run the task",
+  "Режим «Только запись»: задачи модели выполнятся после его окончания": "«Recording only» mode: model tasks run after it ends",
   "итоги и название пропущены (отмена)": "summary and title skipped (cancelled)",
   "анализ — после окончания встречи": "analysis after the meeting ends",
   "анализ — после паузы": "analysis after the pause",

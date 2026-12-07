@@ -768,6 +768,17 @@ def _needs_model(m: Dict[str, Any], settings: Dict[str, str]) -> bool:
     return any(not summaries.get(k) for k in wanted)
 
 
+def _model_ready(settings: Dict[str, str]) -> bool:
+    """An analysis model to make the overview with: without one the note is written at once, as it is (it went
+    through the queue first, only to fail there: found in a review)."""
+    try:
+        from app import llm
+
+        return llm.available(settings)
+    except Exception:
+        return False
+
+
 def export_queued(meeting_id: int) -> Path:
     """«Сохранить в Obsidian» by hand: what the model makes for the note first (the overview, the tasks) is a job of
     the queue, shown there with «Отменить» (app/transcriber.run_section_job); then the note is written. Raises
@@ -776,7 +787,7 @@ def export_queued(meeting_id: int) -> Path:
 
     settings = _settings()
     m = get_meeting(meeting_id) or {}
-    if m.get("status") == "completed" and _needs_model(m, settings):
+    if m.get("status") == "completed" and _needs_model(m, settings) and _model_ready(settings):
         from app.transcriber import run_section_job
 
         def work(stage):

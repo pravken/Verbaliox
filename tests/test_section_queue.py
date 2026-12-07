@@ -89,11 +89,18 @@ class SectionQueueTest(unittest.TestCase):
         self.assertEqual(transcriber.queue_snapshot(), [])
 
     def test_cancelled_while_it_waits_the_request_ends_and_the_automatic_analysis_is_left_as_it_was(self):
-        transcriber.pause_queue(True)
+        # the queue busy with another recording's job: this one waits behind it
+        other = create_meeting("Другая", "b.m4a", "/tmp/b.m4a", language="ru")["id"]
+        update_meeting_progress(other, status="completed", progress=100)
+        ahead = threading.Thread(target=lambda: transcriber.run_section_job(other, lambda stage: self.gate.wait(5)))
+        ahead.start()
+        _until(lambda: any(q["id"] == other and q.get("started_at") for q in transcriber.queue_snapshot()), "no job ahead")
         th, out = self._start(f"/api/meetings/{self.mid}/summary", template="protocol")
-        _until(lambda: transcriber.queue_snapshot(), "the section is not in the queue")
+        _until(lambda: any(q["id"] == self.mid for q in transcriber.queue_snapshot()), "the section is not in the queue")
         self.assertEqual(self.c.post(f"/api/queue/{self.mid}/analysis/cancel").status_code, 200)
         th.join(5)
+        self.gate.set()
+        ahead.join(5)
         self.assertEqual((out[0].status_code, out[0].json()["detail"]), (409, "Анализ отменён"))
         self.assertFalse(meeting_guard.skipped(self.mid))
         self.assertEqual(get_meeting(self.mid)["status"], "completed")
@@ -154,11 +161,36 @@ class SectionQueueTest(unittest.TestCase):
             seen.append((generate, [(q["kind"], q["what"]) for q in transcriber.queue_snapshot()]))
 
         with mock.patch.object(obsidian, "_settings", return_value={"obsidian_generate": "true", "obsidian_summary": "true"}), \
+                mock.patch.object(obsidian, "_model_ready", return_value=True), \
                 mock.patch.object(obsidian, "_prepare", side_effect=prepare), \
                 mock.patch.object(obsidian, "export_meeting", return_value="note.md") as write:
             self.assertEqual(obsidian.export_queued(self.mid), "note.md")
         self.assertEqual(seen, [(True, [("analysis", "analysis")])])
         write.assert_called_once_with(self.mid, generate=False)
+
+    def test_without_an_analysis_model_the_note_is_written_at_once(self):
+        """Found in a review: the note went through the queue first (waiting behind a long transcription) only to
+        find there was no model to make the overview with."""
+        from app import obsidian
+
+        with mock.patch.object(obsidian, "_settings", return_value={"obsidian_generate": "true", "obsidian_summary": "true"}), \
+                mock.patch.object(obsidian, "_model_ready", return_value=False), \
+                mock.patch.object(transcriber, "run_section_job") as queued, \
+                mock.patch.object(obsidian, "export_meeting", return_value="note.md"):
+            self.assertEqual(obsidian.export_queued(self.mid), "note.md")
+        queued.assert_not_called()
+
+    def test_a_paused_queue_says_so_at_once(self):
+        """Found in a review: a section asked while the queue was paused held its request for the whole pause."""
+        transcriber.pause_queue(True)
+        r = self.c.post(f"/api/meetings/{self.mid}/title/generate")
+        self.assertEqual((r.status_code, r.json()["detail"]), (409, "Очередь на паузе: продолжите её, чтобы выполнить задачу"))
+        transcriber.pause_queue(False)
+        with mock.patch("app.economy.on", return_value=True):
+            r = self.c.post(f"/api/meetings/{self.mid}/commitments", json={})
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("Только запись", r.json()["detail"])
+        self.assertEqual(get_meeting(self.mid)["status"], "completed")
 
     def test_called_from_a_job_of_the_queue_it_runs_there(self):
         """A job of the queue that needs it (the worker would wait for itself) runs the work in its own turn."""
