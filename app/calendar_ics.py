@@ -647,10 +647,11 @@ def events_between(start: datetime, end: datetime) -> List[Dict[str, Any]]:
     from app import calendar_outlook
 
     today = datetime.now().date()
-    back = (today - start.date()).days + 1
+    back = (today - start.date()).days
     ahead = max(1, (end.date() - today).days + 1)
     if back <= calendar_outlook.DAYS_BACK and ahead <= calendar_outlook.DAYS_AHEAD:
-        return events()
+        return events()  # the calendar read already holds it (a span from yesterday read it all again: a review)
+    back += 1
     with _fetch_lock:  # one read of Outlook at a time
         return calendar_outlook.fetch(days_back=min(max(back, 1), 366), days_ahead=ahead, limit=5000, timeout=300)
 

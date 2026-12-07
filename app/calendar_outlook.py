@@ -67,9 +67,13 @@ $fmts += ,@('MM/dd/yyyy hh:mm tt', $inv)
 $fmts += ,@('yyyy-MM-dd HH:mm', $inv)
 $best = @()
 $used = ''
+$tried = @{}
 foreach ($f in $fmts) {
+  $filter = "[Start] >= '" + $fromD.ToString($f[0], $f[1]) + "' AND [Start] <= '" + $toD.ToString($f[0], $f[1]) + "'"
+  if ($tried.ContainsKey($filter)) { continue }
+  $tried[$filter] = 1
   try {
-    $found = $items.Restrict("[Start] >= '" + $fromD.ToString($f[0], $f[1]) + "' AND [Start] <= '" + $toD.ToString($f[0], $f[1]) + "'")
+    $found = $items.Restrict($filter)
   } catch { continue }
   $out = @()
   $seen = 0
@@ -90,8 +94,8 @@ foreach ($a in $found) {
   $out += [pscustomobject]@{
     uid = [string]$a.GlobalAppointmentID
     title = [string]$a.Subject
-    start = $s.ToString('yyyy-MM-ddTHH:mm:ss')
-    end = $a.End.ToString('yyyy-MM-ddTHH:mm:ss')
+    start = $s.ToString('yyyy-MM-ddTHH:mm:ss', $inv)
+    end = $a.End.ToString('yyyy-MM-ddTHH:mm:ss', $inv)
     location = [string]$a.Location
     join = ([regex]::Match(([string]$a.Location + ' ' + [string]$a.Body), 'https://(teams\.microsoft\.com/l/meetup-join|teams\.microsoft\.com/meet|teams\.live\.com/meet|([\w-]+\.)?zoom\.us/[jw]/|meet\.google\.com/|[\w-]+\.webex\.com/)[^\s<>]*')).Value  # no double quote here: the script is a command-line argument
     attendees = @($people)
@@ -101,9 +105,10 @@ foreach ($a in $found) {
   if ($out.Count -ge __MAX__) { break }
 }
   if ($out.Count -gt $best.Count) { $best = $out; $used = $f[0] }
-  # the dates read as meant: what Outlook gave lies in the span (read the other way round, day and month
-  # swapped, it gave other months)
-  if ($inRange -gt 0 -and $inRange * 5 -ge $seen * 4) { break }
+  # the dates read as meant: what Outlook gave lies in the span (read the other way round, day and month swapped,
+  # it gave other months). On a long span a bound misread inside it gives only a part, all in the span: the formats
+  # are all tried there, the fullest kept (found in a review)
+  if (__LONG__ -eq 0 -and $inRange -gt 0 -and $inRange * 5 -ge $seen * 4) { break }
 }
 ConvertTo-Json -InputObject ([pscustomobject]@{ me = [string]$me; fmt = [string]$used; items = @($best) }) -Depth 5 -Compress
 """
@@ -217,7 +222,7 @@ def fetch(days_back: int = DAYS_BACK, days_ahead: int = DAYS_AHEAD, limit: int =
         raise RuntimeError(NO_PROFILE)
     before = _outlook_pids()
     script = (_SCRIPT.replace("__BACK__", str(int(days_back))).replace("__AHEAD__", str(int(days_ahead)))
-              .replace("__MAX__", str(int(limit))))
+              .replace("__MAX__", str(int(limit))).replace("__LONG__", "1" if days_back + days_ahead > 31 else "0"))
     from app.paths import powershell_exe
 
     try:
