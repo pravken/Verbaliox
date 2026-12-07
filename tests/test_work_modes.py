@@ -254,6 +254,30 @@ class WorkModesTest(unittest.TestCase):
         self.assertEqual(work_modes.pick("rec", now=at(19, 2))["id"], "rec")
         self.assertEqual(work_modes.refresh(at(19, 3), [])["id"], "rec")
 
+    def test_a_call_ended_before_its_slot_keeps_the_meetings_mode_for_its_processing(self):
+        """Found in a review: the call ended 14:40, its mix was done 14:45, the transcription ran past 15:00; at the
+        end of the slot nothing was recording or mixing, and the summary took the settings of the mode after it."""
+        from app import app_status
+        from app.database import create_meeting, update_meeting_progress
+
+        work_modes.ensure()
+        work_modes.update("sum", {"rules": {"title": ["Демо"]}})
+        work_modes.pick("off")
+        tue = datetime(2026, 12, 1)
+        at = lambda h, m=0: (tue + timedelta(hours=h, minutes=m)).timestamp()  # noqa: E731
+        demo = _meeting("Демо", tue + timedelta(hours=14))
+        ui = dict(app_status._ui)
+        self.addCleanup(lambda: (app_status._ui.clear(), app_status._ui.update(ui)))
+        app_status._ui.update(recording=False, since=0.0)
+        self.assertEqual(work_modes.refresh(at(14, 10), [demo])["id"], "sum")
+        mid = create_meeting("Демо", "d.wav", "", source="recording",
+                             recorded_at=(tue + timedelta(hours=14, minutes=5)).strftime("%Y-%m-%d %H:%M:%S"))["id"]
+        update_meeting_progress(mid, status="transcribing")
+        self.addCleanup(update_meeting_progress, mid, status="completed")
+        self.assertEqual(work_modes.refresh(at(15, 1), [demo])["id"], "sum")  # its transcription goes on
+        update_meeting_progress(mid, status="completed")
+        self.assertEqual(work_modes.refresh(at(15, 20), [demo])["id"], "off")
+
     def test_picking_a_mode_tells_the_page(self):
         work_modes.ensure()
         with mock.patch("app.events.publish") as pub:

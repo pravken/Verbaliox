@@ -393,7 +393,8 @@ def rule_in_force(modes: List[Dict[str, Any]], now: datetime, meetings: List[Dic
                 found.append((e["start"], m, e))
     if found:
         _s, m, e = min(found, key=lambda x: x[0])
-        return {"id": m["id"], "reason": "meeting", "title": e.get("title") or "", "until": e["end"].timestamp()}
+        return {"id": m["id"], "reason": "meeting", "title": e.get("title") or "", "until": e["end"].timestamp(),
+                "since": e["start"].timestamp()}
     for m in modes:
         for rule in (m.get("rules") or {}).get("schedule") or []:
             w = schedule_window(rule, now)
@@ -444,9 +445,37 @@ def _meeting_work_goes_on(kept: Dict[str, Any], mode: Optional[Dict[str, Any]]) 
         return False
     from app.database import get_meeting
 
-    working = ("queued", "extracting_audio", "transcribing", "diarizing", "summarizing")
-    _state["kept_ids"] = {i for i in ids if (get_meeting(i) or {}).get("status") in working}
+    _state["kept_ids"] = {i for i in ids if (get_meeting(i) or {}).get("status") in _WORKING}
     return bool(_state["kept_ids"])
+
+
+_WORKING = ("queued", "extracting_audio", "transcribing", "diarizing", "summarizing")
+
+
+def _recorded_during(rule: Dict[str, Any]) -> set:
+    """The recordings begun during the meeting (from 10 minutes before it) whose processing goes on."""
+    since = float(rule.get("since") or 0)
+    if not since:
+        return set()
+    from app.database import _db_lock, get_connection
+
+    try:
+        with _db_lock:
+            conn = get_connection()
+            rows = conn.execute(f"SELECT id, recorded_at, created_at FROM meetings WHERE status IN ({','.join('?' * len(_WORKING))})"
+                                f" AND source != 'dictation'", _WORKING).fetchall()
+            conn.close()
+    except Exception:
+        return set()
+    found = set()
+    for mid, rec, made in rows:
+        try:
+            at = datetime.fromisoformat(str(rec or made or "").replace("Z", "")).timestamp()
+        except ValueError:
+            continue
+        if since - 600 <= at <= float(rule.get("until") or 0):
+            found.add(int(mid))
+    return found
 
 
 def _keep_meeting(eff: Dict[str, Any], now: float, settings: Dict[str, str],
@@ -462,13 +491,23 @@ def _keep_meeting(eff: Dict[str, Any], now: float, settings: Dict[str, str],
         mode = by_id(load(settings), prev["id"])
         return bool(mode) and now - float(prev.get("until") or 0) < KEEP_MAX_SEC and _meeting_work_goes_on(prev, mode)
 
+    if eff["reason"] == "meeting":
+        # the recordings mixed while the meeting's rule is in force are its own: kept in mind now, as a call that ended
+        # before the slot has its mix done before the rule ends (found in a review: at the end of the slot nothing was
+        # recording or mixing, the transcription was under way, and the mode after the meeting made its summary)
+        from app import app_status
+
+        if not (prev and prev.get("reason") == "meeting" and prev.get("until") == eff.get("until")
+                and prev.get("title") == eff.get("title")):
+            _state["kept_ids"] = set()  # another meeting
+        _state["kept_ids"].update(app_status.mixing)
     if eff.get("kept"):
         if goes_on():
             return eff
         _state["kept"], _state["kept_ids"] = None, set()
         eff = effective(now, settings, meetings)
     elif prev and prev.get("reason") == "meeting" and eff["reason"] in ("hand", "schedule") and eff["id"] != prev["id"]:
-        _state["kept_ids"] = set()
+        _state["kept_ids"].update(_recorded_during(prev))  # a mix shorter than the look between two refreshes
         if goes_on():
             _state["kept"] = {**prev, "kept": True}
             print(f"[modes] «{prev['id']}» kept after its meeting: its recording goes on", flush=True)
