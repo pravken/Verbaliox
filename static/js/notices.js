@@ -181,7 +181,9 @@ function renderUpdateCards() {
   const slot = document.getElementById('upd-card-set');
   if (slot) {
     const html = updCardHtml(info);
-    if (slot.innerHTML !== html) slot.innerHTML = html;
+    // compared with the HTML made last, not with the page's own (it writes «disabled» as «disabled=""»): the card was
+    // drawn again at every look at the update, its buttons losing focus and hover (found in a review)
+    if (slot.dataset.html !== html) { slot.innerHTML = html; slot.dataset.html = html; }
     slot.classList.toggle('hidden', !html);
   }
   renderNoticeBell();
