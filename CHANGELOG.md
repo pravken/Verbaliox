@@ -34,6 +34,7 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 
 - The package filelock is updated to 4.3.1: it closes the vulnerabilities found in 4.2.4 (the app and the dubbing
   environment).
+- DOMPurify, which cleans the text shown on the page, is updated to 3.5.1 (GHSA-hrxw-jjj6-2g2j).
 
 ## 0.9.10
 
@@ -62,6 +63,7 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 ### Безопасность
 
 - Пакет filelock обновлён до 4.3.1: закрыты уязвимости, найденные в 4.2.4 (программа и окружение дубляжа).
+- DOMPurify, очищающая текст на странице, обновлена до 3.5.1 (GHSA-hrxw-jjj6-2g2j).
 
 ## 0.9.9 — English
 
