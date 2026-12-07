@@ -6,6 +6,65 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 Описание каждой версии берётся отсюда в страницу релиза (раздел с её номером): сначала английский, затем
 русский. Бета-версии (`vX.Y.Z-beta.N`) показывают раздел своей будущей версии.
 
+## 0.9.10 — English
+
+### Titles from the calendar
+
+- **A recording made during a calendar meeting takes the meeting's title**, tags included, even when the analysis model
+  titled it first. A title typed by hand is kept. The setting «Name recordings after the calendar meeting» is in
+  Settings → Calendar (on by default).
+- **«Name from calendar»** in the menu of a recording renames one already named; for several selected recordings, the
+  calendar is read once for all of them (Outlook up to a year back). Dictations, files of an unknown date and calls the
+  voices told apart from the meeting are left as they are.
+- **Meetings at the same time** (invitations not all answered): the meeting whose participants are heard is chosen, then
+  an accepted one before one not answered, a declined one last.
+- The recording's file and its note in the Obsidian vault follow the new title.
+
+### Pause of the processing
+
+- **«Pause» stops the transcription running at once** and frees the memory: the text recognized so far stays, the speech
+  models are unloaded, and the recording comes back first in the queue. **«Resume»** recognizes only the rest of the
+  sound. The automatic analysis is broken off and done after the pause.
+
+### Interface
+
+- The shadow of the menus is short and close; «Delete» in the menu of several recordings is red.
+
+### Security
+
+- The package filelock is updated to 4.3.1: it closes the vulnerabilities found in 4.2.4 (the app and the dubbing
+  environment).
+- DOMPurify, which cleans the text shown on the page, is updated to 3.5.1 (GHSA-hrxw-jjj6-2g2j).
+
+## 0.9.10
+
+### Названия из календаря
+
+- **Запись, сделанная во время встречи из календаря, получает название встречи** вместе с тегами, даже если модель
+  анализа успела назвать её раньше. Название, введённое вручную, сохраняется. Настройка «Называть записи по встрече из
+  календаря» — в «Настройки → Календарь» (по умолчанию включена).
+- **«Назвать по календарю»** в меню записи переименовывает уже названную запись; для нескольких выделенных записей
+  календарь читается один раз (Outlook — до года назад). Диктовки, файлы с неизвестной датой записи и звонки, которые по
+  голосам не совпали со встречей, не переименовываются.
+- **Встречи в одно время** (приглашения приняты не все): выбирается встреча, участников которой слышно в записи, затем
+  принятая раньше неотвеченной, отклонённая — последней.
+- Файл записи и её заметка в хранилище Obsidian переименовываются вслед за названием.
+
+### Пауза обработки
+
+- **«Пауза» сразу останавливает текущую расшифровку** и освобождает память: распознанный текст сохраняется, модели
+  распознавания выгружаются, запись встаёт первой в очереди. **«Продолжить»** распознаёт только оставшуюся часть
+  записи. Автоматический анализ прерывается и выполняется после паузы.
+
+### Интерфейс
+
+- Тень у меню стала короткой и аккуратной; «Удалить запись» в меню нескольких записей — красная.
+
+### Безопасность
+
+- Пакет filelock обновлён до 4.3.1: закрыты уязвимости, найденные в 4.2.4 (программа и окружение дубляжа).
+- DOMPurify, очищающая текст на странице, обновлена до 3.5.1 (GHSA-hrxw-jjj6-2g2j).
+
 ## 0.9.9 — English
 
 ### Interfaces «Essentials» and «Everything»

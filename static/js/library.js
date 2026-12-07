@@ -137,7 +137,8 @@ const ETA_WINDOW_SEC = 240;
 const ETA_MIN_POINTS = 3;
 
 function jobTiming(q, pct) {
-  if (!q || !q.started_at) return null;
+  // on «Пауза» the job running stands still (app/transcriber._hold_if_paused): no time left to tell
+  if (!q || !q.started_at || (typeof state !== 'undefined' && state.queuePaused)) return null;
   const now = Date.now() / 1000;
   const elapsed = Math.max(0, now - q.started_at);
   let hist = _progressHistory[q.id];
@@ -268,7 +269,7 @@ function renderQueuePanel() {
         class="group px-2 py-1.5 rounded-md cursor-pointer hover:bg-white/5 ${running ? 'bg-apple-blue/10' : ''}">
         <div class="flex items-center justify-between gap-2">
           <span class="flex items-center gap-1.5 min-w-0">
-            ${running && !q.cancelling ? '<span class="live-dot"></span>' : ''}
+            ${running && !q.cancelling && !paused ? '<span class="live-dot"></span>' : ''}
             <span class="text-[12px] font-medium text-white truncate">${escapeHtml(q.title)}</span>
           </span>
           <button ${pageCall('click', 'stopThen', [{ $: 'event' }, cancel.fn, Number(q.id) || 0])} title="${escapeHtml(cancel.tip)}"
@@ -1586,6 +1587,24 @@ async function bulkAutoTitles() {
   libRefreshActiveIn(state.multi);
   if (failed) showError(bulkFailedText(failed, why));
   else showToast(t('bulkAutoTitleDone'));
+}
+
+// Titles of the calendar's meetings the recordings were made in (asked by the user: recordings named before the
+// calendar title came first). The calendar is read once for all of them (Outlook: up to minutes for a long span)
+async function bulkTitlesFromCalendar() {
+  const ids = libSelectedInOrder().map(m => m.id);
+  if (!ids.length) return;
+  showToast(t('bulkCalTitleWorking'), null, 'status');
+  const res = await fetch('/api/meetings/title/calendar', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }),
+  }).catch(() => null);
+  const data = res ? await readJson(res) : {};
+  if (!res || !res.ok) { showError(res ? errorText(data, res) : t('errorGeneric')); return; }
+  await loadMeetingsList();
+  libRefreshActiveIn(state.multi);
+  const named = (data.named || []).length, missing = (data.missing || []).length;
+  showToast(t(missing ? 'bulkCalTitleSome' : 'bulkCalTitleDone').replace('{n}', () => named).replace('{m}', () => missing),
+    null, named ? (missing ? 'warning' : 'success') : 'warning');
 }
 
 // A bulk action (not a deletion) that failed for some recordings: how many, and the reason of the first one

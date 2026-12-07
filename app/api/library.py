@@ -689,10 +689,69 @@ def api_generate_title(meeting_id: int) -> Dict[str, Any]:
         title = generate_meeting_title(m.get("segments") or [], m.get("speakers") or {}, answer_lang=lang)
     except (LlmError, RuntimeError, ValueError) as e:
         raise HTTPException(status_code=400, detail=str(e)[:300])
-    update_meeting_fields(meeting_id, title=title[:300], title_is_default=0)
+    update_meeting_fields(meeting_id, title=title[:300], title_is_default=0, title_source="user")  # asked by the user
     rename_recording_file(meeting_id)
     refresh_if_exported(meeting_id)
     return get_meeting(meeting_id)
+
+class CalendarTitlesPayload(BaseModel):
+    ids: List[int] = []
+
+
+@router.post("/api/meetings/title/calendar")
+def api_titles_from_calendar(payload: CalendarTitlesPayload) -> Dict[str, Any]:
+    """«Назвать по календарю» for many recordings (the titles of old ones, asked by the user): the calendar is read
+    once for their span (Outlook is read a day back otherwise). named / missing: the ids given a title / not found."""
+    from app import calendar_ics
+    from app.naming import rename_recording_file
+    from app.obsidian import refresh_if_exported
+    from app.transcriber import FINISHED_STATUSES
+
+    found = [m for m in (get_meeting(i) for i in dict.fromkeys(payload.ids[:5000])) if m]
+    if not found:
+        raise HTTPException(status_code=404, detail="Встреча не найдена")
+    if not calendar_ics._source() and not any((m.get("calendar_json") or "") not in ("", "{}") for m in found):
+        raise HTTPException(status_code=400, detail="Календарь не подключён")
+    ats = [a for a in (calendar_ics.recorded_at(m, added=False) for m in found) if a is not None]
+    evs = None
+    if ats and calendar_ics._source():
+        from datetime import timedelta
+
+        try:
+            evs = calendar_ics.events_between(min(ats) - timedelta(days=1), max(ats) + timedelta(days=1))
+        except RuntimeError as e:
+            raise HTTPException(status_code=400, detail=str(e)[:300])
+    named: List[int] = []
+    missing: List[int] = []
+    for m in found:
+        if not calendar_ics.title_from_calendar(m["id"], evs=evs, many=True):
+            missing.append(m["id"])
+            continue
+        named.append(m["id"])
+        if m.get("status") in FINISHED_STATUSES:  # a file being processed keeps its name until the processing ends
+            rename_recording_file(m["id"])
+        refresh_if_exported(m["id"])
+    return {"named": named, "missing": missing}
+
+
+@router.post("/api/meetings/{meeting_id}/title/calendar")
+def api_title_from_calendar(meeting_id: int) -> Dict[str, Any]:
+    """«Назвать по календарю»: the title of the calendar meeting the recording was made in."""
+    from app import calendar_ics
+    from app.naming import rename_recording_file
+    from app.obsidian import refresh_if_exported
+    from app.transcriber import FINISHED_STATUSES
+
+    m = get_meeting(meeting_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="Встреча не найдена")
+    if not calendar_ics.title_from_calendar(meeting_id):
+        raise HTTPException(status_code=400, detail="Встреча в календаре не найдена")
+    if m.get("status") in FINISHED_STATUSES:  # a file being processed keeps its name until the processing ends
+        rename_recording_file(meeting_id)
+    refresh_if_exported(meeting_id)
+    return get_meeting(meeting_id)
+
 
 @router.patch("/api/meetings/{meeting_id}/title")
 def api_rename_meeting(meeting_id: int, payload: MeetingTitlePayload) -> Dict[str, Any]:
@@ -703,8 +762,8 @@ def api_rename_meeting(meeting_id: int, payload: MeetingTitlePayload) -> Dict[st
     title = payload.title.strip()
     if not title:
         raise HTTPException(status_code=400, detail="Название не может быть пустым")
-    # A title the user gave is never replaced by one made from the content
-    update_meeting_fields(meeting_id, title=title[:300], title_is_default=0)
+    # A title the user gave is never replaced by one made from the content, nor by the calendar's
+    update_meeting_fields(meeting_id, title=title[:300], title_is_default=0, title_source="user")
     from app.naming import rename_recording_file
 
     rename_recording_file(meeting_id)

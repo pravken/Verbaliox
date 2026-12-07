@@ -154,7 +154,8 @@ def recheck(meeting_id: int, speakers: Dict[str, Any]) -> str:
         fields: Dict[str, Any] = {"calendar_json": json.dumps({**cal, "sure": True, "match": False}, ensure_ascii=False)}
         if (m.get("title") or "") == (cal.get("title") or "")[:300]:  # not renamed by the user meanwhile
             named = call_title(names, "en" if (m.get("language") or "") == "en" else "ru")
-            fields.update(title=named or cal.get("recorded_title") or "Запись", title_is_default=0 if named else 1)
+            fields.update(title=named or cal.get("recorded_title") or "Запись", title_is_default=0 if named else 1,
+                          title_source="")
         notes = m.get("user_notes") or ""
         if _CAL_HEAD_RE.search(notes):
             fields["user_notes"] = _CAL_HEAD_RE.sub("", notes, count=1).strip()

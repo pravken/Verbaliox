@@ -635,22 +635,56 @@ def status() -> Dict[str, Any]:
         return {"source": _cache["source"], "error": _cache["error"], "count": len(_cache["events"])}
 
 
-def window(start: datetime, end: datetime, cached: bool = False) -> List[Dict[str, Any]]:
+def events_between(start: datetime, end: datetime) -> List[Dict[str, Any]]:
+    """The calendar's events for a span reaching past what is read usually (the titles of old recordings, asked
+    by the user): a file or a link holds the past already; Outlook is read for the span, once, at most a year back
+    (calendar_outlook reads a day back usually). Raises RuntimeError when Outlook cannot be read."""
+    source = _source()
+    if not source:
+        return []
+    if source.lower() != "outlook":
+        return events()
+    from app import calendar_outlook
+
+    today = datetime.now().date()
+    back = (today - start.date()).days + 1
+    ahead = max(1, (end.date() - today).days + 1)
+    if back <= calendar_outlook.DAYS_BACK and ahead <= calendar_outlook.DAYS_AHEAD:
+        return events()
+    with _fetch_lock:  # one read of Outlook at a time
+        return calendar_outlook.fetch(days_back=min(max(back, 1), 366), days_ahead=ahead, limit=5000, timeout=300)
+
+
+def window(start: datetime, end: datetime, cached: bool = False,
+           evs: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """The occurrences between start and end: of the calendar read, or of `evs` (events_between)."""
     out: List[Dict[str, Any]] = []
-    for ev in events(cached=cached):
+    for ev in (events(cached=cached) if evs is None else evs):
         if ev["all_day"]:
             continue
         out.extend(occurrences(ev, start, end))
     return sorted(out, key=lambda e: e["start"])
 
 
-def current_meeting(at: Optional[datetime] = None, cached: bool = False) -> Optional[Dict[str, Any]]:
-    """The meeting going on now (or starting within 10 minutes): the shortest one if several. cached: by the
-    calendar read already, without reading it now (events)."""
+# Several meetings at once (invitations come often and are not all answered): the accepted ones first, then the
+# ones not answered, a declined one last; among equals the shortest
+_RESPONSE_RANK = {"accepted": 0, "": 1, "tentative": 1, "declined": 2}
+
+
+def current_meetings(at: Optional[datetime] = None, cached: bool = False,
+                     evs: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """The meetings going on at `at` (or starting within 10 minutes), the likeliest first (_RESPONSE_RANK)."""
     at = at or datetime.now()
-    found = [e for e in window(at - timedelta(hours=12), at + timedelta(minutes=10), cached=cached)
+    found = [e for e in window(at - timedelta(hours=12), at + timedelta(minutes=10), cached=cached, evs=evs)
              if e["start"] - timedelta(minutes=10) <= at < e["end"] and is_meeting(e)]
-    return min(found, key=lambda e: e["end"] - e["start"]) if found else None
+    return sorted(found, key=lambda e: (_RESPONSE_RANK.get(e.get("response") or "", 1), e["end"] - e["start"]))
+
+
+def current_meeting(at: Optional[datetime] = None, cached: bool = False) -> Optional[Dict[str, Any]]:
+    """The meeting going on now (or starting within 10 minutes): the likeliest one if several (current_meetings).
+    cached: by the calendar read already, without reading it now (events)."""
+    found = current_meetings(at, cached)
+    return found[0] if found else None
 
 
 def upcoming(hours: int = 36, limit: int = 8) -> List[Dict[str, Any]]:
@@ -696,6 +730,74 @@ def day(start: datetime, end: datetime) -> List[Dict[str, Any]]:
             for e in window(start, end)]
 
 
+def takes_calendar_title(m: Dict[str, Any]) -> bool:
+    """The recording may be named after its calendar meeting (the setting calendar_title, on by default): its title
+    is the default one, or one made from its content (title_source 'ai'). The calendar is read in the background
+    after the stop and may answer after a short recording was named by its content (found by a user: English
+    meeting titles with the tags of features became Russian titles without them). A title the user typed stays."""
+    from app.database import get_all_settings
+
+    if (get_all_settings().get("calendar_title") or "true").lower() == "false":
+        return False
+    return bool(m.get("title_is_default")) or m.get("title_source") == "ai"
+
+
+def recorded_at(m: Dict[str, Any], added: bool = True) -> Optional[datetime]:
+    """When a recording began (its start, else when it was added unless `added` is False), local time without a zone."""
+    try:
+        at = datetime.fromisoformat(str(m.get("recorded_at") or (m.get("created_at") if added else "") or "").replace("Z", ""))
+    except ValueError:
+        return None
+    return at if at.tzinfo is None else at.astimezone().replace(tzinfo=None)
+
+
+def pick(found: List[Dict[str, Any]], title: str = "", names: Optional[List[str]] = None,
+         call_app: str = "") -> Optional[Tuple[Dict[str, Any], str]]:
+    """Of the meetings at once (current_meetings), the one the recording is (its people, its title), else the
+    likeliest one; with the verdict of app/calendar_match.py. None without meetings."""
+    from app import calendar_match
+
+    if not found:
+        return None
+    judged = [(e, calendar_match.verdict(e, title, names or [], call_app)) for e in found]
+    return next((x for x in judged if x[1] == "yes"), None) or next((x for x in judged if x[1] == "unknown"), judged[0])
+
+
+def title_from_calendar(meeting_id: int, evs: Optional[List[Dict[str, Any]]] = None, many: bool = False) -> str:
+    """«Назвать по календарю» (asked by the user): the title of the meeting the recording was made in, whatever its
+    title now. The event kept with the recording first (the calendar may no longer hold it: Outlook is read a day
+    back), else the calendar's meeting at the recording's start: of `evs` when given (events_between, read once
+    for many recordings), of the calendar read otherwise; of meetings at once, the one whose people are heard.
+    many: one of many recordings renamed at once, so only a sure one: not a dictation, not a file of an unknown
+    date (the time it was added is no meeting's), not a call the voices told apart from the meeting.
+    Returns the title given, "" when none is found."""
+    import json
+
+    from app.database import get_meeting, update_meeting_fields
+
+    m = get_meeting(meeting_id)
+    if not m:
+        return ""
+    try:
+        cal = json.loads(m.get("calendar_json") or "{}")
+    except ValueError:
+        cal = {}
+    cal = cal if isinstance(cal, dict) else {}
+    if many and (m.get("source") == "dictation" or cal.get("match") is False):
+        return ""
+    title = str(cal.get("title") or "").strip()
+    at = recorded_at(m, added=not many)
+    if not title and at is not None and (evs is not None or _source()):
+        speakers = m.get("speakers") or {}
+        names = [str(v.get("name") or "") for v in speakers.values() if isinstance(v, dict)] if isinstance(speakers, dict) else []
+        got = pick(current_meetings(at, evs=evs), names=names)
+        title = (got[0].get("title") or "").strip() if got and not (many and got[1] == "no") else ""
+    if not title:
+        return ""
+    update_meeting_fields(meeting_id, title=title[:300], title_is_default=0, title_source="calendar")
+    return title[:300]
+
+
 def apply_to_recording(meeting_id: int, started_at: Optional[datetime] = None, title: str = "",
                        names: Optional[List[str]] = None, call_app: str = "") -> bool:
     """A recording made during a calendar meeting: its title and participants come from the event, when
@@ -708,12 +810,12 @@ def apply_to_recording(meeting_id: int, started_at: Optional[datetime] = None, t
 
     if not _source():
         return False
-    ev = current_meeting(started_at)
+    found = current_meetings(started_at)
     m = get_meeting(meeting_id)
-    if not ev or not m:
+    if not found or not m:
         return False
     names = names or []
-    verdict = calendar_match.verdict(ev, title, names, call_app)
+    ev, verdict = pick(found, title, names, call_app)  # type: ignore[misc]  # several at once: the one the recording is
     print(f"[calendar] meeting {meeting_id} during a calendar event: {verdict}", flush=True)
     fields: Dict[str, Any] = {"calendar_json": json.dumps({
         "title": ev["title"], "attendees": ev["attendees"][:30], "online": bool(ev.get("online")), "call_app": call_app,
@@ -723,15 +825,24 @@ def apply_to_recording(meeting_id: int, started_at: Optional[datetime] = None, t
         from app.ollama_client import is_generic_title
 
         if named and m.get("title_is_default") and is_generic_title(m.get("title") or ""):
-            fields.update(title=named[:300], title_is_default=0)  # without names: named by its content later
+            fields.update(title=named[:300], title_is_default=0, title_source="")  # without names: by its content later
         update_meeting_fields(meeting_id, **fields)
         return False
-    if ev["title"] and m.get("title_is_default"):
-        fields.update(title=ev["title"][:300], title_is_default=0)
+    if ev["title"] and takes_calendar_title(m):
+        fields.update(title=ev["title"][:300], title_is_default=0, title_source="calendar")
     if ev["attendees"]:
         head = ("Участники по календарю: " if (m.get("language") or "ru") != "en" else "Participants (calendar): ") + ", ".join(ev["attendees"][:30])
         notes = (m.get("user_notes") or "").strip()
         if head not in notes:
             fields["user_notes"] = (head + ("\n" + notes if notes else ""))[:50000]
     update_meeting_fields(meeting_id, **fields)
+    if "title" in fields:
+        from app.transcriber import FINISHED_STATUSES
+
+        if m.get("status") in FINISHED_STATUSES:  # processed already (its file named after the model's title)
+            from app.naming import rename_recording_file
+            from app.obsidian import refresh_if_exported
+
+            rename_recording_file(meeting_id)
+            refresh_if_exported(meeting_id)  # its note in the vault too (renamed, not copied)
     return len(fields) > 1  # the title or the participants written, not the record of the match alone

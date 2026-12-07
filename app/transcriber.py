@@ -348,6 +348,8 @@ def window_holds() -> str:
 
 
 def _job_priority(fn: Callable, args: tuple) -> int:
+    if fn is _run_job and args and args[0] in _resume:
+        return -1  # sent back by «Пауза»: first when the queue goes on
     if fn is _run_job or getattr(fn, "__name__", "") == "_preload_whisper":
         return KIND_PRIORITY["transcribe"]
     if fn is _run_dub_job:
@@ -366,13 +368,33 @@ def wake_queue() -> None:
     _executor.wake()
 
 
-# «Пауза» of the whole queue (asked by the user: many files waiting, one button for all): the job running
-# finishes, the next ones wait until «Продолжить». Not kept over a restart: the app starts working.
+# «Пауза» of the whole queue (asked by the user: many files waiting, one button for all): the next ones wait
+# until «Продолжить», and the job running stops at its next checkpoint: it used to finish first, and a user who
+# wanted the computer back cancelled it instead and was left with half a transcript that looked done.
+# A transcription (its preparation, the recognition, the split by voices) leaves the worker and its models are
+# let go, the memory too (asked by the user); it comes back first in the queue and goes on from where it was:
+# the text recognized so far is kept (_resume) and only the rest of the sound is recognized (_PausedAway).
+# The automatic analysis is broken off and done after the pause; other jobs (a dub, a translation, the
+# precise mode's other models) wait where they are (_hold_if_paused). Not kept over a restart.
 _paused = [False]
+_resumed = threading.Event()
+_resumed.set()
+PAUSED_STAGE = "Пауза: продолжится с того же места"
+# the transcriptions a pause sends back to the queue: "away" while the job running may go (_process_meeting_job)
+_pause_away: Set[int] = set()
+# what a transcription sent back had done: {"model", "segments", "until": seconds recognized, "complete", "lang"}
+_resume: Dict[int, Dict[str, Any]] = {}
+# the phrases recognized so far by the transcription running (the list the recognition appends to)
+_asr_partial: Dict[int, List[Dict[str, Any]]] = {}
 
 
 def pause_queue(paused: bool) -> bool:
     _paused[0] = bool(paused)
+    if paused:
+        _resumed.clear()
+        _pause_analysis()
+    else:
+        _resumed.set()
     print(f"[queue] {'paused' if paused else 'resumed'}", flush=True)
     _executor.wake()
     _publish_queue_changed()
@@ -381,6 +403,36 @@ def pause_queue(paused: bool) -> bool:
 
 def queue_paused() -> bool:
     return _paused[0]
+
+
+def _pause_analysis() -> None:
+    """«Пауза» during the automatic analysis of a transcription: broken off as a meeting breaks it off
+    (app/meeting_guard), marked to be done later, and the analysis models leave the memory."""
+    from app import meeting_guard
+
+    with meeting_guard._lock:
+        if not meeting_guard._running:
+            return
+    broken = meeting_guard._break_off()
+    print(f"[queue] the analysis of {broken} broken off by the pause; done after it", flush=True)
+
+    def unload() -> None:
+        time.sleep(1.0)  # the request broken off ends first
+        meeting_guard._unload_models()
+
+    threading.Thread(target=unload, daemon=True, name="pause_unload").start()
+
+
+def _let_models_go() -> None:
+    """The job sent back by a pause: its speech models leave the memory (live captions keep theirs)."""
+    try:
+        from app import idle_unload
+
+        gone = idle_unload.release_speech_models()
+        clear_vram()
+        print(f"[queue] paused: released {gone}", flush=True)
+    except Exception:
+        traceback.print_exc()
 
 
 def cancel_all() -> Dict[str, int]:
@@ -408,6 +460,11 @@ _analysis_cancelled: Set[int] = set()
 
 class JobCancelled(Exception):
     pass
+
+
+class _PausedAway(JobCancelled):
+    """«Пауза» during a transcription: the job leaves the worker and comes back first in the queue. A kind of
+    cancel for the code inside the job (it stops the same way); caught first where it ends (_process_meeting_job)."""
 
 
 def is_job_active(meeting_id: int) -> bool:
@@ -470,7 +527,11 @@ def cancel_waiting(meeting_id: int) -> bool:
     from app.database import update_meeting_progress
 
     if entry["kind"] == "transcribe":
-        update_meeting_progress(meeting_id, status="cancelled", progress=0, stage_text="Обработка отменена", error_message="")
+        # sent back by a pause: what it recognized before stays on screen, as after a cancel of a job running
+        resumed = _resume.pop(meeting_id, None) is not None
+        partial = resumed and _index_partial(meeting_id)
+        update_meeting_progress(meeting_id, status="cancelled", progress=0, error_message="",
+                                stage_text="Обработка отменена" + (": показана часть, распознанная до отмены" if partial else ""))
     else:
         # a job on a finished transcript (an analysis, a translation, a dub) waiting, e.g. in the economy mode:
         # the recording goes back as it was — a failed or cancelled one does not become «completed», whose
@@ -512,7 +573,9 @@ def _queue_add(meeting_id: int, kind: str, lang: Optional[str] = None, back: str
     back: the status a job on a finished transcript gives the recording back (see FINISHED_STATUSES)."""
     n = next(_queue_seq)
     _queue.append({"id": meeting_id, "kind": kind, "lang": lang, "queued_at": time.time(), "started_at": None,
-                   "prio": KIND_PRIORITY.get(kind, 2), "n": n, "back": back})
+                   # sent back by «Пауза»: shown and run first (_job_priority)
+                   "prio": -1 if kind == "transcribe" and meeting_id in _resume else KIND_PRIORITY.get(kind, 2),
+                   "n": n, "back": back})
     return n
 
 
@@ -671,6 +734,33 @@ def _check_cancel(meeting_id: int) -> None:
     with _jobs_lock:
         if meeting_id in _cancel_requested:
             raise JobCancelled()
+        running = _running_id == meeting_id
+    if running and _paused[0]:
+        if meeting_id in _pause_away:
+            raise _PausedAway()
+        _hold_if_paused(meeting_id)
+
+
+def _hold_if_paused(meeting_id: int) -> None:
+    """«Пауза» with this job running: it waits here (the processor and the disk are free, its models stay
+    loaded) until «Продолжить», and goes on from where it was; «Отменить» meanwhile stops it."""
+    m = get_meeting(meeting_id) or {}
+    stage = m.get("stage_text") or ""
+    print(f"[queue] meeting {meeting_id}: paused while running", flush=True)
+    update_meeting_progress(meeting_id, stage_text=PAUSED_STAGE)
+    _publish_queue_changed()
+    try:
+        while not _resumed.wait(0.5):
+            with _jobs_lock:
+                if meeting_id in _cancel_requested:
+                    raise JobCancelled()
+    finally:
+        if (get_meeting(meeting_id) or {}).get("stage_text") == PAUSED_STAGE:
+            update_meeting_progress(meeting_id, stage_text=stage)
+    print(f"[queue] meeting {meeting_id}: goes on", flush=True)
+    with _jobs_lock:
+        if meeting_id in _cancel_requested:
+            raise JobCancelled()
 
 
 def clean_meeting_transcript(meeting_id: int) -> Dict[str, Any]:
@@ -817,10 +907,13 @@ def _run_job(meeting_id: int, token: Optional[int] = None) -> None:
         return
     _queue_start(meeting_id)
     again = False
+    paused = False
     try:
         _process_meeting_job(meeting_id)
     except _WaitsForCaptions:
         again = True
+    except _PausedAway:
+        again = paused = True
     finally:
         _queue_finish(meeting_id)
         with _jobs_lock:
@@ -834,9 +927,17 @@ def _run_job(meeting_id: int, token: Optional[int] = None) -> None:
             _forced_captions.discard(meeting_id)
             queue_empty = not _active_jobs
         if again:
-            print(f"[queue] meeting {meeting_id}: the video card failed; queued again to wait for the live captions "
-                  f"(their model would be loaded twice on the processor)", flush=True)
-            enqueue_meeting_job(meeting_id, manual=meeting_id in _manual)
+            if paused:
+                print(f"[queue] meeting {meeting_id}: paused; back in the queue, goes on from where it was", flush=True)
+                _let_models_go()
+            else:
+                print(f"[queue] meeting {meeting_id}: the video card failed; queued again to wait for the live captions "
+                      f"(their model would be loaded twice on the processor)", flush=True)
+            if paused:
+                enqueue_meeting_job(meeting_id, manual=meeting_id in _manual,
+                                    progress={"status": "queued", "stage_text": PAUSED_STAGE})
+            else:
+                enqueue_meeting_job(meeting_id, manual=meeting_id in _manual)
             return  # exports wait for the transcript
         if queue_empty:
             try:  # a driver failing here (after sleep) must not skip the exports below
@@ -1769,7 +1870,8 @@ class _PartialTranscript:
         # A recording transcribed again keeps its transcript (edits, speaker names) until the new
         # one is complete: a cancel or a failure must not leave only a fragment of it
         m = get_meeting(meeting_id) or {}
-        self.enabled = not (m.get("segments") or [])
+        # the text on screen is the part recognized before a pause: it goes on growing
+        self.enabled = not (m.get("segments") or []) or meeting_id in _partial_shown
 
     def push(self, raw_segments: List[Dict[str, Any]], force: bool = False) -> None:
         # Longer transcripts are saved less often: each save writes the whole text so far
@@ -1786,11 +1888,26 @@ class _PartialTranscript:
         events.publish({"type": "segments", "id": self.meeting_id})
 
 
+def _rest_of_sound(wav_path: Path, offset: float) -> Path:
+    """The sound after `offset` seconds in a file of its own (a transcription going on after a pause)."""
+    import soundfile as sf
+
+    rest = wav_path.with_name(wav_path.stem + "_rest.wav")
+    with sf.SoundFile(str(wav_path)) as src:
+        src.seek(min(src.frames, int(offset * src.samplerate)))
+        data = src.read(dtype="float32")
+        sr = src.samplerate
+    sf.write(str(rest), data, sr, subtype="PCM_16")
+    return rest
+
+
 def _collect_segments(meeting_id: int, segments_iter, total_dur: float,
-                      report: Optional[Callable[[float], None]] = None) -> List[Dict[str, Any]]:
+                      report: Optional[Callable[[float], None]] = None, out: Optional[List[Dict[str, Any]]] = None,
+                      offset: float = 0.0) -> List[Dict[str, Any]]:
     """report(ratio): progress of another model's pass (the precise mode) instead of the job's own
-    progress and the text shown while it is recognized."""
-    raw_segments: List[Dict[str, Any]] = []
+    progress and the text shown while it is recognized. out: the list the phrases go to (the text recognized
+    before a pause already in it); offset: where the sound recognized begins in the recording (after a pause)."""
+    raw_segments: List[Dict[str, Any]] = out if out is not None else []
     partial = None if report else _PartialTranscript(meeting_id)
     for seg in segments_iter:
         _check_cancel(meeting_id)
@@ -1807,8 +1924,8 @@ def _collect_segments(meeting_id: int, segments_iter, total_dur: float,
             for w in seg.words:
                 words_list.append(
                     {
-                        "start": round(float(w.start), 2),
-                        "end": round(float(w.end), 2),
+                        "start": round(float(w.start) + offset, 2),
+                        "end": round(float(w.end) + offset, 2),
                         "word": w.word,
                         "prob": round(float(getattr(w, "probability", 1.0)), 2),
                     }
@@ -1816,14 +1933,14 @@ def _collect_segments(meeting_id: int, segments_iter, total_dur: float,
 
         raw_segments.append(
             {
-                "start": round(float(seg.start), 2),
-                "end": round(float(seg.end), 2),
+                "start": round(float(seg.start) + offset, 2),
+                "end": round(float(seg.end) + offset, 2),
                 "text": text,
                 "words": words_list,
             }
         )
 
-        ratio = min(1.0, float(seg.end) / total_dur)
+        ratio = min(1.0, (float(seg.end) + offset) / total_dur)
         if report:
             report(ratio)
             continue
@@ -1834,7 +1951,7 @@ def _collect_segments(meeting_id: int, segments_iter, total_dur: float,
             meeting_id,
             progress=pct,
             stage_text=(
-                f"Транскрибация{_asr_label(meeting_id)}: {format_timestamp(seg.end)} из {format_timestamp(total_dur)} "
+                f"Транскрибация{_asr_label(meeting_id)}: {format_timestamp(seg.end + offset)} из {format_timestamp(total_dur)} "
                 f"({int(ratio * 100)}%)"
             ),
         )
@@ -2022,13 +2139,18 @@ def _after_transcription(
             update_meeting_progress(meeting_id, progress=94, stage_text="Название записи по содержанию...")
             try:
                 title = generate_meeting_title(segments, speakers, answer_lang=analysis_lang_for(meeting_id, lang, settings))
-                if title:
-                    update_meeting_fields(meeting_id, title=title, title_is_default=0)
+                if title and (get_meeting(meeting_id) or {}).get("title_is_default"):  # the calendar's may have come meanwhile
+                    update_meeting_fields(meeting_id, title=title, title_is_default=0, title_source="ai")
                     from app.naming import rename_recording_file
 
                     rename_recording_file(meeting_id)
             except Exception as e:
                 print(f"[title] meeting {meeting_id}: {e}", flush=True)
+    elif meeting.get("title_source") == "calendar":
+        # the title of the calendar came while the recording was processed: its file is named after it now
+        from app.naming import rename_recording_file
+
+        rename_recording_file(meeting_id)
     try:  # a recurring meeting joins the series of the earlier ones (app/series.py)
         from app import series
 
@@ -2443,6 +2565,9 @@ def _process_meeting_job(meeting_id: int) -> None:
         )
         return
 
+    _pause_away.add(meeting_id)  # «Пауза» sends it back to the queue until its transcript is saved
+    asr_result: Optional[Dict[str, Any]] = None  # the recognition done, kept by a pause during the split by voices
+    asr_model = ""
     try:
         # 1. Extract 16kHz mono WAV + Studio Voice Denoising & Loudness Normalization
         # What is done to the sound and the text: chosen for this recording, else the settings
@@ -2463,8 +2588,9 @@ def _process_meeting_job(meeting_id: int) -> None:
 
         wav_path = AUDIO_DIR / f"meeting_{meeting_id}.wav"
         _check_cancel(meeting_id)  # cancelled while waiting: do not spend minutes extracting audio
-        extract_audio_16k_mono(media_path, wav_path, denoise=denoise, loudnorm=loudnorm,
-                               check_cancel=lambda: _check_cancel(meeting_id))
+        if not (meeting_id in _resume and wav_path.is_file()):  # after a pause: the sound prepared before it
+            extract_audio_16k_mono(media_path, wav_path, denoise=denoise, loudnorm=loudnorm,
+                                   check_cancel=lambda: _check_cancel(meeting_id))
         duration = get_media_duration(wav_path) or get_media_duration(media_path)
         # the speech model gets the memory an analysis model held (GigaAM / Parakeet with the speaker
         # model take about 3 GB, Whisper more)
@@ -2545,6 +2671,8 @@ def _process_meeting_job(meeting_id: int) -> None:
         marks_named = 0
         mixed = lang_setting == "mixed"
         if reuse_main:
+            _pause_away.discard(meeting_id)
+            _resume.pop(meeting_id, None)
             merged_segments = [dict(x) for x in shown]
             speakers_meta = dict(meeting.get("speakers") or {})
             # the language heard: the page's re-run writes its choice («auto») over it, so a real one
@@ -2556,8 +2684,23 @@ def _process_meeting_job(meeting_id: int) -> None:
             update_meeting_progress(meeting_id, status="transcribing", progress=66,
                                     stage_text=f"Точный режим: расшифровка {pretty_whisper} уже есть — берётся она")
         else:
+            # sent back by a pause: the text recognized before it is kept, only the rest of the sound is recognized
+            prev = _resume.pop(meeting_id, None)
+            if prev and prev.get("model") != model_name:
+                prev = None  # another model chosen meanwhile: from the start
+            done_before: List[Dict[str, Any]] = [dict(x) for x in prev["segments"]] if prev else []
+            offset = float(prev.get("until") or 0.0) if prev and not prev.get("complete") else 0.0
+            asr_model = model_name
+            if prev:
+                print(f"[queue] meeting {meeting_id}: goes on after a pause from {format_timestamp(offset)}"
+                      + (" (recognized already)" if prev.get("complete") else ""), flush=True)
             onnx_engine = asr_onnx.is_onnx_model(model_name)
-            if onnx_engine:
+            if prev and prev.get("complete"):
+                raw_segments = done_before
+                detected_lang = prev.get("lang") or language or "ru"
+                whisper_model = None
+                reused = False
+            elif onnx_engine:
                 # GigaAM / Parakeet on ONNX Runtime (app/asr_onnx.py): on the GPU when its build is installed
                 # and there is room (app/onnx_gpu.py), else on the CPU
                 if mixed and len(asr_onnx.ONNX_MODELS[model_name]["languages"]) == 1:
@@ -2598,7 +2741,8 @@ def _process_meeting_job(meeting_id: int) -> None:
                                             stage_text=f"Транскрибация — {onnx_name}{where['gpu']}: {format_timestamp(ratio * total_dur)} из {format_timestamp(total_dur)}")
 
                 partial = _PartialTranscript(meeting_id)
-                onnx_done: List[Dict[str, Any]] = []
+                onnx_done: List[Dict[str, Any]] = done_before
+                _asr_partial[meeting_id] = onnx_done
 
                 def _onnx_progress_and_partial(ratio: float) -> None:
                     _onnx_progress(ratio)
@@ -2607,7 +2751,7 @@ def _process_meeting_job(meeting_id: int) -> None:
                 try:
                     raw_segments = asr_onnx.transcribe(model_name, wav_path, total_dur, _onnx_progress_and_partial,
                                                        lambda: _check_cancel(meeting_id), out=onnx_done, gpu=use_gpu,
-                                                       leveling=processing.get("leveling", True))
+                                                       leveling=processing.get("leveling", True), offset=offset)
                 except JobCancelled:
                     raise
                 except Exception:
@@ -2625,12 +2769,12 @@ def _process_meeting_job(meeting_id: int) -> None:
                         update_meeting_progress(meeting_id, status="queued", progress=0,
                                                 stage_text="В очереди на распознавание")
                         raise _WaitsForCaptions()
-                    onnx_done.clear()
+                    del onnx_done[len(prev["segments"]) if prev else 0:]  # what was before a pause stays
                     where["gpu"] = " на процессоре"
                     update_meeting_progress(meeting_id, stage_text="Сбой видеокарты — распознавание на процессоре")
                     raw_segments = asr_onnx.transcribe(model_name, wav_path, total_dur, _onnx_progress_and_partial,
                                                        lambda: _check_cancel(meeting_id), out=onnx_done,
-                                                       leveling=processing.get("leveling", True))
+                                                       leveling=processing.get("leveling", True), offset=offset)
                 text_all = " ".join(s["text"] for s in raw_segments)
                 detected_lang = language or asr_onnx.guess_language(text_all)
                 whisper_model = None
@@ -2677,11 +2821,17 @@ def _process_meeting_job(meeting_id: int) -> None:
                     + (" (модель уже загружена)" if reused else ""),
                 )
                 total_dur = max(1.0, float(duration or 1.0))
-                decode = dict(duration=total_dur, language=language, hotwords=hotwords, vad_enabled=vad_enabled, multilingual=mixed)
+                # after a pause: the rest of the sound in a file of its own, its times shifted back (_collect_segments)
+                asr_wav = _rest_of_sound(wav_path, offset) if offset > 0 else wav_path
+                decode = dict(duration=max(1.0, total_dur - offset), language=language, hotwords=hotwords,
+                              vad_enabled=vad_enabled, multilingual=mixed)
+                whisper_done: List[Dict[str, Any]] = done_before
+                _asr_partial[meeting_id] = whisper_done
+                kept = len(whisper_done)
 
                 try:
-                    segments_iter, info = _start_transcription(whisper_model, wav_path, batch_size=batch_size, **decode)
-                    raw_segments = _collect_segments(meeting_id, segments_iter, total_dur)
+                    segments_iter, info = _start_transcription(whisper_model, asr_wav, batch_size=batch_size, **decode)
+                    raw_segments = _collect_segments(meeting_id, segments_iter, total_dur, out=whisper_done, offset=offset)
                 except JobCancelled:
                     raise
                 except Exception as batch_err:
@@ -2693,11 +2843,19 @@ def _process_meeting_job(meeting_id: int) -> None:
                     update_meeting_progress(
                         meeting_id, progress=16, stage_text=f"Распознавание речи — {pretty_whisper} (обычный режим)"
                     )
-                    segments_iter, info = _start_transcription(whisper_model, wav_path, batch_size=0, **decode)
-                    raw_segments = _collect_segments(meeting_id, segments_iter, total_dur)
+                    del whisper_done[kept:]
+                    segments_iter, info = _start_transcription(whisper_model, asr_wav, batch_size=0, **decode)
+                    raw_segments = _collect_segments(meeting_id, segments_iter, total_dur, out=whisper_done, offset=offset)
+                finally:
+                    if asr_wav != wav_path:
+                        asr_wav.unlink(missing_ok=True)
 
                 detected_lang = getattr(info, "language", None) or (language or "ru")
 
+            # a pause from now on keeps the whole recognition: after it only the split by voices is done again
+            asr_result = {"model": model_name, "segments": [dict(x) for x in raw_segments], "complete": True,
+                          "lang": detected_lang}
+            _asr_partial.pop(meeting_id, None)
             # The dictionary for every model: Whisper only took it as a hint, GigaAM and Parakeet not at all
             raw_segments = vocab.fix_segments(raw_segments)
 
@@ -2771,6 +2929,9 @@ def _process_meeting_job(meeting_id: int) -> None:
             from app.database import update_meeting_fields as _fields
 
             _fields(meeting_id, transcript_made_with=made_with_now)
+            # the transcript is saved: a pause from now on waits where it is (the precise mode) or breaks off the
+            # analysis (pause_queue), it does not send the job back
+            _pause_away.discard(meeting_id)
 
             clear_vram()
 
@@ -2837,7 +2998,7 @@ def _process_meeting_job(meeting_id: int) -> None:
             _after_transcription(meeting_id, merged_segments, speakers_meta, detected_lang, settings,
                                  with_llm=not deferred and not no_analysis)
         if deferred:
-            notes = ["анализ — после окончания встречи", *notes]
+            notes = ["анализ — после паузы" if _paused[0] else "анализ — после окончания встречи", *notes]
         elif no_analysis and not skipped:
             notes = ["анализ отменён", *notes]
         if ensemble_note:
@@ -2866,7 +3027,21 @@ def _process_meeting_job(meeting_id: int) -> None:
 
     except _WaitsForCaptions:
         raise
+    except _PausedAway:
+        whisper_model = None
+        done = _asr_partial.get(meeting_id) or []
+        if asr_result:
+            _resume[meeting_id] = asr_result
+        elif done and asr_model:
+            _resume[meeting_id] = {"model": asr_model, "segments": [dict(x) for x in done],
+                                   "until": float(done[-1]["end"])}
+        print(f"[queue] meeting {meeting_id}: paused"
+              + (f" after {format_timestamp(_resume[meeting_id].get('until') or 0)} recognized" if meeting_id in _resume
+                 and not _resume[meeting_id].get("complete") else " with its recognition done" if asr_result else ""),
+              flush=True)
+        raise
     except JobCancelled:
+        _resume.pop(meeting_id, None)
         whisper_model = None
         release_whisper_model()
         try:  # a cancel inside the splitting by voices left its model loaded
@@ -2887,6 +3062,7 @@ def _process_meeting_job(meeting_id: int) -> None:
         release_whisper_model()
         tb = traceback.format_exc()
         print(tb, flush=True)  # the details stay in the log; the recording keeps what the user can read
+        _resume.pop(meeting_id, None)
         _index_partial(meeting_id)
         update_meeting_progress(
             meeting_id,
@@ -2894,3 +3070,6 @@ def _process_meeting_job(meeting_id: int) -> None:
             stage_text=f"Ошибка: {str(e)[:140]}",
             error_message=str(e)[:600],
         )
+    finally:
+        _pause_away.discard(meeting_id)
+        _asr_partial.pop(meeting_id, None)

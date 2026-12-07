@@ -818,7 +818,7 @@ function updateProcessingBanner(m) {
   document.getElementById('workspace-retry-btn').classList.toggle('hidden', isBusy);
   const bar = document.getElementById('workspace-progress-bar');
   const q = (state.queue || []).find(x => x.id === m.id);
-  const running = isBusy && q && q.state === 'running';
+  const running = isBusy && q && q.state === 'running' && !state.queuePaused;  // on «Пауза» it stands still
   bar.classList.toggle('progress-live', !!running);
   document.getElementById('workspace-live-dot').classList.toggle('hidden', !running);
   document.getElementById('workspace-progress-time').textContent = running ? formatTiming(jobTiming(q, m.progress || 0)) : '';

@@ -1010,11 +1010,20 @@ def split_sentences_text(start: float, end: float, text: str) -> List[Tuple[floa
     return out
 
 
+def _shifted(seg: Dict[str, Any], offset: float) -> Dict[str, Any]:
+    """A phrase of the sound after `offset`, with the times of the whole recording."""
+    return {**seg, "start": round(seg["start"] + offset, 2), "end": round(seg["end"] + offset, 2),
+            "words": [{**w, "start": round(w["start"] + offset, 2), "end": round(w["end"] + offset, 2)}
+                      for w in seg.get("words") or []]}
+
+
 def transcribe(model_id: str, wav_path: Path, total_dur: float, on_progress: Callable[[float], None],
                check_cancel: Callable[[], None], out: Optional[List[Dict[str, Any]]] = None,
-               gpu: bool = False, leveling: bool = True) -> List[Dict[str, Any]]:
+               gpu: bool = False, leveling: bool = True, offset: float = 0.0) -> List[Dict[str, Any]]:
     """Segments like faster-whisper's: [{start, end, text, words: [{word, start, end, prob}]}].
-    `out` (optional) receives them as they come, for showing the text while it is recognized."""
+    `out` (optional) receives them as they come, for showing the text while it is recognized.
+    offset: the sound before it was recognized already (a transcription paused, app/transcriber._resume):
+    only the rest is, with the times of the whole recording."""
     import contextlib
 
     from app.cpu_priority import below_normal_thread
@@ -1022,12 +1031,12 @@ def transcribe(model_id: str, wav_path: Path, total_dur: float, on_progress: Cal
     asr = _load(model_id, gpu)
     # on the processor the job's thread runs «below normal»: the call app and the page first (app/cpu_priority.py)
     with contextlib.nullcontext() if gpu else below_normal_thread():
-        return _transcribe_with(asr, wav_path, total_dur, on_progress, check_cancel, out, leveling)
+        return _transcribe_with(asr, wav_path, total_dur, on_progress, check_cancel, out, leveling, offset)
 
 
 def _transcribe_with(asr: Any, wav_path: Path, total_dur: float, on_progress: Callable[[float], None],
                      check_cancel: Callable[[], None], out: Optional[List[Dict[str, Any]]],
-                     leveling: bool) -> List[Dict[str, Any]]:
+                     leveling: bool, offset: float = 0.0) -> List[Dict[str, Any]]:
     import soundfile as sf
 
     audio, sr = sf.read(str(wav_path), dtype="float32")  # 16 kHz mono (app/audio_utils.py)
@@ -1037,6 +1046,8 @@ def _transcribe_with(asr: Any, wav_path: Path, total_dur: float, on_progress: Ca
     # kept beside the levelled copy for the whole recognition (two copies of a three-hour recording: 1.4 GB)
     if leveling:
         audio = level(audio, sr)
+    if offset > 0:
+        audio = audio[int(offset * sr):]  # levelled as a whole first: the same gain as before the pause
     results: Iterator[Any] = asr.recognize(audio, sample_rate=sr)
     segments: List[Dict[str, Any]] = out if out is not None else []
     for res in results:
@@ -1048,7 +1059,10 @@ def _transcribe_with(asr: Any, wav_path: Path, total_dur: float, on_progress: Ca
         start, end = float(res.start), float(res.end)
         words = _clean_words(words_from_text(raw, res.tokens, res.timestamps, start, end)) if res.tokens and res.timestamps else []
         seg = {"start": round(start, 2), "end": round(end, 2), "text": text, "words": words}
-        segments.extend(split_sentences_words(seg) if words else
-                        [{"start": a, "end": b, "text": t, "words": []} for a, b, t in split_sentences_text(start, end, text)])
-        on_progress(min(1.0, end / max(1.0, total_dur)))
+        parts = (split_sentences_words(seg) if words else
+                 [{"start": a, "end": b, "text": t, "words": []} for a, b, t in split_sentences_text(start, end, text)])
+        if offset > 0:
+            parts = [_shifted(x, offset) for x in parts]
+        segments.extend(parts)
+        on_progress(min(1.0, (end + offset) / max(1.0, total_dur)))
     return segments

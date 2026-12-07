@@ -259,6 +259,7 @@ def init_db() -> None:
             "update_auto": "true",  # download updates by themselves, install on exit (app/updater.py)
             "update_beta": "false",  # offer beta versions (pre-releases) too: for testing before a release
             "calendar_ics": "",  # an .ics file or link: titles and participants of recordings (app/calendar_ics.py)
+            "calendar_title": "true",  # a recording made during a calendar meeting takes its title (apply_to_recording)
             "obsidian_summary": "true",
             "obsidian_tasks": "true",
             "obsidian_chapters": "true",
@@ -508,6 +509,10 @@ _MEETING_EXTRA_COLUMNS = {
     # (made in the program), 'link' (the site's date), 'added' (none: the date added); '' — not known yet (app/media_date.py)
     "recorded_from": "TEXT DEFAULT ''",
     "title_is_default": "INTEGER DEFAULT 0",  # 1: the title came from a file name and may be replaced
+    # who gave the title: 'ai' (made from the content by itself), 'calendar' (the meeting of the calendar), 'user'
+    # (typed, or asked for by the user), '' (a file name, a call's people, before this column). A title from the
+    # content gives way to the calendar's (app/calendar_ics.apply_to_recording), a user's title never does
+    "title_source": "TEXT DEFAULT ''",
     "obsidian_path": "TEXT DEFAULT ''",
     "obsidian_hash": "TEXT DEFAULT ''",  # sha256 of the part of the note Verbaliox wrote last
     "pending_exports_json": "TEXT DEFAULT '[]'",
@@ -1610,7 +1615,7 @@ def restore_segments_backup(meeting_id: int) -> bool:
 def update_meeting_fields(meeting_id: int, **fields: Any) -> None:
     allowed = {"title", "model_name", "language", "language_choice", "num_speakers_hint", "folder_id", "title_is_default", "obsidian_path", "obsidian_hash", "user_notes", "mfu",
                "transcript_verified", "audio_path", "transcript_made_with",
-               "series_id", "calendar_json", "attendees_json", "analysis_lang"}
+               "series_id", "calendar_json", "attendees_json", "analysis_lang", "title_source"}
     items = [(k, v) for k, v in fields.items() if k in allowed]
     if not items:
         return

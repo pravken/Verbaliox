@@ -591,6 +591,22 @@ await step('recording menu submenus', async () => {
     openRecordingContextMenu({ clientX: cx, clientY: cy, preventDefault() {}, stopPropagation() {} }, 1);
   }, [x, y]);
   await open(300, 120); await sleep(300);
+  // «Назвать по календарю» only with a calendar connected (or a recording that keeps its meeting)
+  expect(await page.evaluate(() => document.getElementById('ctx-cal-title-item').classList.contains('hidden')), '«Назвать по календарю» without a calendar');
+  await page.evaluate(() => { state.system = { ...(state.system || {}), settings: { ...(state.system?.settings || {}), calendar_ics: 'cal.ics' } }; });
+  await open(300, 120); await sleep(150);
+  expect(await page.evaluate(() => !document.getElementById('ctx-cal-title-item').classList.contains('hidden')), 'no «Назвать по календарю» with a calendar');
+  // the same for several selected recordings (asked by the user: recordings named before, renamed at once)
+  const bulk = () => page.evaluate(() => {
+    openBulkMenu({ clientX: 300, clientY: 120, preventDefault() {}, stopPropagation() {} });
+    const fns = [...document.querySelectorAll('#bulk-menu button[data-fn]')].map(b => b.dataset.fn);
+    document.getElementById('bulk-menu').remove();
+    return fns;
+  });
+  expect((await bulk()).includes('bulkTitlesFromCalendar'), 'no «Назвать по календарю» for the selection with a calendar');
+  await page.evaluate(() => { delete state.system.settings.calendar_ics; });
+  expect(!(await bulk()).includes('bulkTitlesFromCalendar'), '«Назвать по календарю» for the selection without a calendar');
+  await open(300, 120); await sleep(300);
   const rows = await page.evaluate(() => [...document.querySelectorAll('#recording-context-menu > button')]
     .filter(b => !b.classList.contains('hidden')).map(b => b.dataset.click || b.dataset.submenu));
   expect(JSON.stringify(rows) === JSON.stringify(['ctxOpenInfo', 'ctxRenameRecording', 'ctxMoveToFolder', 'openSeriesMenu',
@@ -6030,6 +6046,8 @@ await step('processing chip and drawer', async () => {
     // «Пауза обработки»: the switch pauses the queue and lets it go again
     await page.click('#qd-pause');
     await until(() => state.queuePaused === true && document.getElementById('qd-pause').checked, 'the switch did not pause the queue');
+    // the job running stands still on «Пауза» (app/transcriber._hold_if_paused): no time left is told
+    expect(await page.evaluate(() => jobTiming({ id: -1, started_at: Date.now() / 1000 - 120 }, 40) === null), 'a time left on «Пауза»');
     await page.click('#qd-pause');
     await until(() => state.queuePaused === false && !document.getElementById('qd-pause').checked, 'the switch did not let the queue go');
     if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/processing-drawer.png` });
