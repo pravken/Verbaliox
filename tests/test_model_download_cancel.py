@@ -77,6 +77,36 @@ class WhisperDownloadCancelTest(unittest.TestCase):
         self.assertNotEqual(st["progress"], 100)  # the page says «готова» only at 100
         self.assertFalse(mm.cancel_setup()["ok"])  # nothing runs any more
 
+    def test_a_recording_stopped_during_its_download_is_not_an_error(self):
+        """Found in a review: «Пауза» of the queue (or a cancel of the recording) while its model downloaded left
+        the partial file and showed «Ошибка загрузки» in the drawer «Модели»."""
+        target = Path(tempfile.mkdtemp())
+        info = SimpleNamespace(siblings=[SimpleNamespace(rfilename="model.bin", size=4 << 20)])
+
+        class Stopped(Exception):  # stands for the job's own JobCancelled / _PausedAway
+            pass
+
+        def answer(req):
+            return httpx.Response(200, content=b"x" * (4 << 20))
+
+        def on_progress(done_mb, total_mb):
+            raise Stopped()
+
+        real = httpx.Client
+        item = next(x for x in mm.WHISPER_CATALOG if x["id"] == "large-v3-turbo")
+        with mock.patch.object(mm.huggingface_hub, "HfApi", return_value=mock.Mock(repo_info=mock.Mock(return_value=info))), \
+                mock.patch.object(mm.huggingface_hub, "hf_hub_url", return_value="https://example.invalid/model.bin"), \
+                mock.patch("httpx.Client", side_effect=lambda **kw: real(transport=httpx.MockTransport(answer), **kw)), \
+                mock.patch.object(mm, "is_whisper_model_installed", return_value=False), \
+                mock.patch.object(mm, "_whisper_model_dir", return_value=target):
+            with self.assertRaises(Stopped):
+                mm.ensure_whisper_model(item["id"], on_progress)
+        self.assertFalse((target / "model.bin.part").exists())
+        st = dict(mm._setup_state)
+        self.assertFalse(st["active"])
+        self.assertEqual(st["error"], "")
+        self.assertEqual(st["status"], mm.STOPPED_TEXT)
+
     def test_a_download_for_a_recording_is_not_cancelled_here(self):
         mm._setup_state.update({"active": True, "for_job": True})
         with self.assertRaises(RuntimeError):
