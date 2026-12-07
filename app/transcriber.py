@@ -2039,9 +2039,10 @@ def _rest_of_sound(wav_path: Path, offset: float) -> Path:
     rest = wav_path.with_name(wav_path.stem + "_rest.wav")
     with sf.SoundFile(str(wav_path)) as src:
         src.seek(min(src.frames, int(offset * src.samplerate)))
-        data = src.read(dtype="float32")
-        sr = src.samplerate
-    sf.write(str(rest), data, sr, subtype="PCM_16")
+        # in blocks of a minute: the rest of a long recording read at once took hundreds of megabytes
+        with sf.SoundFile(str(rest), "w", samplerate=src.samplerate, channels=src.channels, subtype="PCM_16") as dst:
+            for block in src.blocks(blocksize=src.samplerate * 60, dtype="int16"):
+                dst.write(block)
     return rest
 
 
