@@ -79,6 +79,53 @@ class EconomyTest(unittest.TestCase):
         time.sleep(0.3)  # the dropped jobs are skipped by the worker when it goes on
         self.assertEqual(transcriber.queue_snapshot(), [])
 
+    def test_pause_stops_the_running_job_where_it_is(self):
+        """Reported by the user: «Пауза» let the transcription running finish, so a user who wanted the computer
+        back cancelled it and did not know whether to start again. Now it waits at its next checkpoint and goes on
+        from there; «Отменить» meanwhile stops it."""
+        from app.database import create_meeting, get_meeting, update_meeting_progress
+
+        mid = create_meeting(title="Длинная встреча", filename="a.wav", media_path="")["id"]
+        update_meeting_progress(mid, status="transcribing", stage_text="Распознавание речи")
+        with transcriber._jobs_lock:
+            transcriber._active_jobs.add(mid)
+        saved = transcriber._running_id
+        transcriber._running_id = mid
+        try:
+            for cancel in (False, True):
+                got = []
+
+                def job():
+                    try:
+                        transcriber._check_cancel(mid)
+                        got.append("went on")
+                    except transcriber.JobCancelled:
+                        got.append("cancelled")
+
+                transcriber.pause_queue(True)
+                th = threading.Thread(target=job)
+                th.start()
+                time.sleep(0.4)
+                self.assertTrue(th.is_alive())  # held where it is
+                self.assertEqual(get_meeting(mid)["stage_text"], transcriber.PAUSED_STAGE)
+                if cancel:
+                    with transcriber._jobs_lock:
+                        transcriber._cancel_requested.add(mid)
+                else:
+                    transcriber.pause_queue(False)
+                th.join(3)
+                self.assertFalse(th.is_alive())
+                self.assertEqual(got, ["cancelled" if cancel else "went on"])
+                self.assertEqual(get_meeting(mid)["stage_text"], "Распознавание речи")
+                transcriber.pause_queue(False)
+        finally:
+            transcriber.pause_queue(False)
+            transcriber._running_id = saved
+            with transcriber._jobs_lock:
+                transcriber._active_jobs.discard(mid)
+                transcriber._cancel_requested.discard(mid)
+        transcriber._check_cancel(mid)  # not the job running: never held
+
     def test_recording_only_for_a_time_ends_by_itself(self):
         """Asked by the user: «Только запись» with a timer."""
         from datetime import datetime

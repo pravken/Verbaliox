@@ -90,7 +90,7 @@ class ProcessMeetingJobTest(unittest.TestCase):
         self.gpu.return_value = True
         calls = []
 
-        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True):
+        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
             calls.append(gpu)
             if gpu:
                 raise RuntimeError("CUDA out of memory")
@@ -102,6 +102,58 @@ class ProcessMeetingJobTest(unittest.TestCase):
         self.assertEqual(m["status"], "completed")
         self.assertEqual([s["text"] for s in m["segments"]], ["новый текст"])
 
+    def test_a_pause_keeps_what_was_recognized_and_goes_on_with_the_rest(self):
+        """Asked by the user: «Пауза» frees the memory. The job leaves with the phrases recognized so far, and on
+        «Продолжить» only the sound after them is recognized; a pause during the split by voices keeps the whole
+        recognition."""
+        from app.database import update_meeting_fields
+
+        update_meeting_fields(self.mid, model_name="gigaam-v3")
+        first = {"start": 0.0, "end": 1.0, "text": "первая часть", "words": []}
+        calls = []
+
+        def paused_half_way(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
+            calls.append(offset)
+            out.append(dict(first))
+            transcriber.pause_queue(True)
+            cancel()  # the next checkpoint: the job goes
+            self.fail("the job did not leave on «Пауза»")
+
+        def the_rest(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
+            calls.append(offset)
+            out.append({"start": 1.2, "end": 2.0, "text": "вторая часть", "words": []})
+            return out
+
+        saved = transcriber._running_id
+        transcriber._running_id = self.mid
+        self.addCleanup(setattr, transcriber, "_running_id", saved)
+        self.addCleanup(transcriber.pause_queue, False)
+        self.addCleanup(transcriber._resume.pop, self.mid, None)
+        with self.assertRaises(transcriber._PausedAway):
+            self._run(paused_half_way)
+        self.assertEqual(transcriber._resume[self.mid]["until"], 1.0)
+        self.assertEqual(get_meeting(self.mid)["segments"][0]["text"], "прежняя правка")  # the transcript before stays
+        transcriber.pause_queue(False)
+        m = self._run(the_rest)
+        self.assertEqual(calls, [0.0, 1.0])
+        self.assertEqual([x["text"] for x in m["segments"]], ["первая часть", "вторая часть"])
+        self.assertEqual(m["status"], "completed")
+        self.assertNotIn(self.mid, transcriber._resume)
+
+        # during the split by voices: recognized already, not again
+        def split_paused(wav_path, raw_segments, **kw):
+            transcriber.pause_queue(True)
+            kw["progress_callback"](70, "Разделение")
+            self.fail("the job did not leave on «Пауза»")
+
+        with mock.patch("app.diarizer.diarize_and_merge_segments", side_effect=split_paused), \
+                self.assertRaises(transcriber._PausedAway):
+            self._run(lambda *a, **k: [dict(first)])
+        self.assertTrue(transcriber._resume[self.mid]["complete"])
+        transcriber.pause_queue(False)
+        m = self._run(lambda *a, **k: self.fail("recognized again after a pause in the split by voices"))
+        self.assertEqual([x["text"] for x in m["segments"]], ["первая часть"])
+
     def test_gpu_failure_during_captions_of_the_same_model_waits_for_them(self):
         # the processor would load a second Parakeet fp32 beside the captions' copy (6 GB): back to the queue instead
         from app import live
@@ -112,7 +164,7 @@ class ProcessMeetingJobTest(unittest.TestCase):
         self.addCleanup(transcriber._gpu_failed.discard, self.mid)
         calls = []
 
-        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True):
+        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
             calls.append(gpu)
             if gpu:
                 raise RuntimeError("CUDA out of memory")
@@ -147,7 +199,7 @@ class ProcessMeetingJobTest(unittest.TestCase):
         transcriber._gpu_failed.discard(self.mid)
 
     def test_cancel_keeps_the_previous_transcript(self):
-        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True):
+        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
             out.append(NEW[0])
             progress(0.5)  # a partial save would replace the old transcript: not for a recording that has one
             raise transcriber.JobCancelled()
@@ -161,7 +213,7 @@ class ProcessMeetingJobTest(unittest.TestCase):
 
         save_meeting_results(self.mid, segments=[], speakers={})  # nothing recognized before
 
-        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True):
+        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
             out.append(NEW[0])
             with mock.patch.object(transcriber, "PARTIAL_EVERY_SEC", 0):
                 progress(0.5)
@@ -173,7 +225,7 @@ class ProcessMeetingJobTest(unittest.TestCase):
         self.assertIn("часть, распознанная до отмены", m["stage_text"])
 
     def test_failure_keeps_the_previous_transcript_and_says_why(self):
-        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True):
+        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
             raise RuntimeError("model file damaged")
 
         m = self._run(transcribe)
@@ -216,7 +268,7 @@ class ProcessMeetingJobTest(unittest.TestCase):
                          {**effective_processing({}), "denoise": False, "leveling": False, "diarization": False})
         seen = {}
 
-        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True):
+        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
             seen["leveling"] = leveling
             return NEW
 
@@ -257,7 +309,7 @@ class AutoModelJobTest(unittest.TestCase):
     def _models_used(self, heard):
         used = []
 
-        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True):
+        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
             used.append(model)
             return NEW
 
@@ -437,7 +489,7 @@ class EnsembleJobTest(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def _transcribe(self, model, wav, dur, progress, cancel, out=None, gpu=False, leveling=True):
+    def _transcribe(self, model, wav, dur, progress, cancel, out=None, gpu=False, leveling=True, offset=0.0):
         text = "попроси клода сделать обзор" if model == "gigaam-v3" else "попроси Claude сделать обзор"
         return [{"start": 0.0, "end": 2.0, "text": text, "words": _words(text)}]
 

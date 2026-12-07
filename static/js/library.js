@@ -137,7 +137,8 @@ const ETA_WINDOW_SEC = 240;
 const ETA_MIN_POINTS = 3;
 
 function jobTiming(q, pct) {
-  if (!q || !q.started_at) return null;
+  // on «Пауза» the job running stands still (app/transcriber._hold_if_paused): no time left to tell
+  if (!q || !q.started_at || (typeof state !== 'undefined' && state.queuePaused)) return null;
   const now = Date.now() / 1000;
   const elapsed = Math.max(0, now - q.started_at);
   let hist = _progressHistory[q.id];
@@ -268,7 +269,7 @@ function renderQueuePanel() {
         class="group px-2 py-1.5 rounded-md cursor-pointer hover:bg-white/5 ${running ? 'bg-apple-blue/10' : ''}">
         <div class="flex items-center justify-between gap-2">
           <span class="flex items-center gap-1.5 min-w-0">
-            ${running && !q.cancelling ? '<span class="live-dot"></span>' : ''}
+            ${running && !q.cancelling && !paused ? '<span class="live-dot"></span>' : ''}
             <span class="text-[12px] font-medium text-white truncate">${escapeHtml(q.title)}</span>
           </span>
           <button ${pageCall('click', 'stopThen', [{ $: 'event' }, cancel.fn, Number(q.id) || 0])} title="${escapeHtml(cancel.tip)}"

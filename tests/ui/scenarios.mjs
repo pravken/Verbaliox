@@ -6046,6 +6046,8 @@ await step('processing chip and drawer', async () => {
     // «Пауза обработки»: the switch pauses the queue and lets it go again
     await page.click('#qd-pause');
     await until(() => state.queuePaused === true && document.getElementById('qd-pause').checked, 'the switch did not pause the queue');
+    // the job running stands still on «Пауза» (app/transcriber._hold_if_paused): no time left is told
+    expect(await page.evaluate(() => jobTiming({ id: -1, started_at: Date.now() / 1000 - 120 }, 40) === null), 'a time left on «Пауза»');
     await page.click('#qd-pause');
     await until(() => state.queuePaused === false && !document.getElementById('qd-pause').checked, 'the switch did not let the queue go');
     if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/processing-drawer.png` });
