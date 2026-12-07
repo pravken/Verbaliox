@@ -790,9 +790,19 @@ async function quickRecord(presetId) {
     switchAppView('studio');  // already recording: back to the studio
     return;
   }
-  await openRecordModal(presetId || defaultRecordPresetId());
-  await wmApplyScreen(!!state.recByMode);  // the work mode's screen (static/js/modes.js)
-  await startLiveRecording();
+  // busy from the first await: a start by the calendar or the red button meanwhile mixed its preset into this one
+  // (found in a review: the window before startLiveRecording set _recStarting was open)
+  if (recordingBusy()) return;
+  _quickRecBusy = true;
+  updateRecordButtonState();
+  try {
+    await openRecordModal(presetId || defaultRecordPresetId());
+    await wmApplyScreen(!!state.recByMode);  // the work mode's screen (static/js/modes.js)
+    await startLiveRecording();
+  } finally {
+    _quickRecBusy = false;
+    updateRecordButtonState();
+  }
 }
 
 // The recording controls live in the studio tab (they used to be a separate window)
