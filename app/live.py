@@ -230,12 +230,14 @@ def _log_dropped(text: str, why: str, figures=()) -> None:
     print(f"[live] not shown ({why}{more}): {t[:80]}{'…' if len(t) > 80 else ''}", flush=True)
 
 
-def _noise(text: str, log: bool = True) -> bool:
+def _noise(text: str, log: bool = True, judged: bool = False) -> bool:
     """The text checks of live_noise_reason for the engines without the model's probabilities (and the window).
-    Drafts (log=False) are heard again each step: only a final line goes to the log."""
+    Drafts (log=False) are heard again each step: only a final line goes to the log. judged: Whisper's worker kept
+    the line by its probabilities already, so a line of silence («Thank you.») is speech here (found in a review:
+    judged again without them, a clearly spoken one was never shown)."""
     from app.text_utils import live_noise_reason
 
-    why = live_noise_reason(text)
+    why = live_noise_reason(text, 0.0 if judged else None)
     if why and log:
         _log_dropped(text, why)
     return bool(why)
@@ -462,15 +464,17 @@ class LiveSession:
             segs = [_Seg(a, b, t) for a, b, t in asr_onnx.recognize_array(onnx_id, window)]
             language = asr_onnx.guess_language(" ".join(x.text for x in segs)) if segs else None
             prob = 1.0 if segs and not self.speech_lang else 0.0
+            judged = False
         else:
             segs, language, prob = _caption_worker().transcribe(window, self.speech_lang, self._sure_lang)
+            judged = True  # by its probabilities, in the worker
         # One caption line per sentence (a phrase without pauses can hold several)
         from app.asr_onnx import _SENT_END, split_sentences_text
 
         from app import vocab
 
         rules = vocab.current()
-        segs = [_Seg(a, b, vocab.fix_text(t, rules)) for x in segs if not _noise(x.text)
+        segs = [_Seg(a, b, vocab.fix_text(t, rules)) for x in segs if not _noise(x.text, judged=judged)
                 for a, b, t in split_sentences_text(x.start, x.end, x.text.strip())]
         if self.speech_lang:
             self.lang = self.speech_lang

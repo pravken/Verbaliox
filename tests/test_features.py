@@ -592,6 +592,27 @@ class LiveCaptionFailureTest(unittest.TestCase):
         self.assertIn("[live] not shown (loop)", out.getvalue())
         self.assertIn("[live] not shown (credits)", out.getvalue())
 
+    def test_a_silence_phrase_the_worker_kept_is_shown(self):
+        """Found in a review: the worker keeps «Thank you.» when Whisper is sure it is speech; judged again without
+        the probabilities it was taken for a line of silence and never shown."""
+        from unittest import mock
+
+        from app import live
+        from app.database import init_db
+
+        init_db()
+
+        class Heard:
+            def transcribe(self, audio, lang, known=None):
+                return [live._Seg(0.0, 1.0, "Thank you."), live._Seg(1.2, 3.0, "Let us start.")], "en", 0.99
+
+        s = live.LiveSession("en", None)
+        s.onnx_model = None
+        with mock.patch.object(live, "_caption_worker", lambda: Heard()):
+            s.add_pcm16((np.zeros(9 * live.SR, dtype="<i2")).tobytes())
+            s.step()
+        self.assertEqual([x["text"] for x in s.lines], ["Thank you.", "Let us start."])
+
     def test_the_language_heard_for_sure_goes_with_the_next_windows(self):
         """With «auto» a window over music can be heard in another language (Korean over a Russian speaker,
         found by the user): the worker gets the language heard for sure before, to hear an unsure window again."""
