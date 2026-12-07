@@ -5,7 +5,8 @@
 // Звук → Текст → Голоса → Итоги, «Без итогов» and «Остановить»), «Импорт» (each file from the first second: its check,
 // its copy, then the steps of its recording), «Дальше» (the waiting jobs), «Готово сегодня» and «Пауза обработки».
 // The reasons the queue waits (a meeting, the pause after it, «Фоновая обработка») are jobsHold in static/js/pult.js.
-const qd = { open: false, html: '', chip: '', chipHtml: '', doneTimer: null, cancelAt: 0, seq: 0, imports: [], scrollImport: false };
+const qd = { open: false, html: '', chip: '', chipHtml: '', doneTimer: null, cancelAt: 0, seq: 0, imports: [], scrollImport: false,
+  seen: new Set(), importFailed: false };  // the recordings of the queue since it was last empty: «Готово» only when none of them failed
 
 const QD_STEPS = ['qdStepAudio', 'qdStepText', 'qdStepVoices', 'qdStepSummary'];
 const QD_STEP_OF = { queued: 0, downloading: 0, extracting_audio: 0, transcribing: 1, diarizing: 2, summarizing: 3 };
@@ -61,7 +62,13 @@ function qdRing(pct) { return `<span class="q-ring" style="--p:${Math.max(0, Mat
 function qdImportStart(list, phase) {
   const rows = list.map(x => ({ id: ++qd.seq, name: x.name || '', size: x.size || 0, phase, pct: 0, mids: [], error: '', at: Date.now() }));
   qd.imports.push(...rows);
-  if (qd.imports.length > 30) qd.imports.splice(0, qd.imports.length - 30);
+  // at most 30 rows: the settled ones go first (found in a review: more than 30 files at once lost the first rows,
+  // still being copied)
+  while (qd.imports.length > 30) {
+    const i = qd.imports.findIndex(qdImportSettled);
+    if (i < 0) break;
+    qd.imports.splice(i, 1);
+  }
   openQueueDrawer(true);
   renderQueueChip();  // the import at once, over a «Готово» of the job before that was still shown
   return rows;
@@ -81,6 +88,7 @@ function qdImportMade(rows, created) {
 }
 function qdImportFailed(rows, text) {
   rows.forEach(row => { row.phase = 'error'; row.error = text || t('errorGeneric'); });
+  qd.importFailed = true;
   qdImportChanged();
 }
 function qdImportDrop(rows) {
@@ -167,7 +175,11 @@ function renderQueueChip() {
   if (items.length || busy.length) {
     clearTimeout(qd.doneTimer);
     qd.doneTimer = null;
+    items.forEach(q => qd.seen.add(q.id));
   }
+  // «Готово» only when what was done went well: not after a failed job, a failed import or a file already there
+  const wentWrong = () => [...qd.seen].some(id => ['failed', 'cancelled'].includes(qdMeeting(id).status))
+    || qd.importFailed;
   if (run) {
     const pct = qdPct(run), mins = run.cancelling ? null : qdLeftMin(run, pct);
     const left = mins == null ? '' : mins < 1 ? t('qChipLeftUnder') : t('qChipLeft').replace('{n}', () => mins);
@@ -190,19 +202,24 @@ function renderQueueChip() {
     long = jobsHoldShort() || t('islandWaiting');
     short = String(items.length);
     tip = jobsHold() || long;
-  } else if (qd.chip && qd.chip !== 'done' && qd.chip !== 'idle' && !qd.doneTimer && Date.now() - qd.cancelAt > 20000) {
+  } else if (qd.chip && qd.chip !== 'done' && qd.chip !== 'idle' && !qd.doneTimer && Date.now() - qd.cancelAt > 20000
+             && !wentWrong()) {
     // the last job ended while the chip was in sight: «Готово» for a moment
     kind = 'done';
     lead = QD_ICON_DONE;
     long = short = t('islandDone');
     tip = long;
     qd.doneTimer = setTimeout(() => { qd.doneTimer = null; qd.chip = ''; renderQueueChip(); }, 2600);
+    qd.seen.clear();
+    qd.importFailed = false;
   } else if (qd.doneTimer) {
     return;  // «Готово» is shown
   } else {
     // nothing in work: the chip stays, so the queue opens at any time (its pause, what was done today; asked by the user)
     const paused = !!state.queuePaused;
     kind = 'idle';
+    qd.seen.clear();
+    qd.importFailed = false;
     lead = paused ? QD_ICON_WAIT : QD_ICON_IDLE;
     long = short = t(paused ? 'qChipPaused' : 'qChipIdle');
     tip = t(paused ? 'qChipPausedTip' : 'qChipIdleTip');

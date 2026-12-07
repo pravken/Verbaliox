@@ -204,7 +204,13 @@ async function loadQueue() {
 async function toggleQueuePause() {
   const res = await fetch('/api/queue/pause', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ paused: !state.queuePaused }) }).catch(() => null);
-  if (!res || !res.ok) { showError(t('errorGeneric')); return; }
+  if (!res || !res.ok) {
+    showError(t('errorGeneric'));
+    // the switch in the drawer goes back (its HTML is the same as before the click: not drawn again otherwise)
+    if (typeof qd !== 'undefined') qd.html = '';
+    renderQueuePanel();
+    return;
+  }
   state.queuePaused = !!(await res.json()).paused;
   renderQueuePanel();
   renderStatusbar();
