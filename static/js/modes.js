@@ -369,14 +369,34 @@ function wmEdit(id) { WM.editing = id; renderModesEditor(); }
 // even when the mode came back the same (a refused change puts the control back)
 function wmDirty() { document.getElementById('wm-body')?.removeAttribute('data-html'); }
 
-async function wmSave(fields) {
-  const id = WM.editing, seq = wmChange();
+// A change is applied to the mode here at once, and the changes are sent one after another: the rules are sent whole,
+// so one built from the mode before the answer to the last one lost it (found in a review: words typed into «По
+// названию», then «+ расписание» clicked, and the words were gone; two fast clicks added one row)
+let _wmSaving = Promise.resolve();
+let _wmPending = 0;  // changes not answered yet: an answer is drawn only when it is the last (it has them all)
+function wmSave(fields) {
+  const m = wmMode(WM.editing), id = WM.editing;
+  if (m) {
+    for (const [k, v] of Object.entries(fields)) {
+      m[k] = k === 'parts' ? { ...(m.parts || {}), ...v } : JSON.parse(JSON.stringify(v));
+    }
+  }
+  _wmPending++;
+  _wmSaving = _wmSaving.then(() => wmPut(id, fields)).catch(() => {}).finally(() => { _wmPending--; });
+  return _wmSaving;
+}
+async function wmPut(id, fields) {
+  const seq = wmChange();
   wmDirty();
   const r = await fetch(`/api/work-modes/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ fields }) }).catch(() => null);
-  if (!r || !r.ok) { showError(r ? errorText(await readJson(r), r) : t('wmSaveFailed')); renderModesEditor(); return; }
+  if (!r || !r.ok) {
+    showError(r ? errorText(await readJson(r), r) : t('wmSaveFailed'));
+    if (_wmPending <= 1) await wmLoad(); else renderModesEditor();  // the modes as saved, not the change applied here
+    return;
+  }
   const data = await r.json();
-  if (seq === WM.changes) wmTake(data);
+  if (seq === WM.changes && _wmPending <= 1) wmTake(data);
   // a meeting's rule changed: the mode of each meeting of «Сегодня» is the server's, read again now (not in 5 minutes:
   // the chip and whether the meeting records by itself follow the rule)
   if (fields.rules && typeof hmLoadEvents === 'function') {
@@ -424,9 +444,9 @@ function wmRules() { const m = wmMode(WM.editing); return JSON.parse(JSON.string
 function wmAddSchedule() {
   const r = wmRules();
   r.schedule.push({ days: [0, 1, 2, 3, 4], from: '13:00', to: '15:00' });
-  wmSave({ rules: r });
+  return wmSave({ rules: r });
 }
-function wmDelSchedule(i) { const r = wmRules(); r.schedule.splice(i, 1); wmSave({ rules: r }); }
+function wmDelSchedule(i) { const r = wmRules(); r.schedule.splice(i, 1); return wmSave({ rules: r }); }
 function wmScheduleDay(i, day) {
   const r = wmRules(), x = r.schedule[i];
   if (!x) return;
@@ -443,7 +463,7 @@ function wmScheduleTime(i, end, value) {
 function wmRuleWords(kind, value) {
   const r = wmRules();
   r[kind] = String(value || '').split(/[,;]/).map(w => w.trim()).filter(Boolean);
-  wmSave({ rules: r });
+  return wmSave({ rules: r });
 }
 
 function wmSelect(id, field, value, options, label) {

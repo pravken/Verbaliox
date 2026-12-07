@@ -4965,11 +4965,18 @@ await step('work modes: the editor keeps up with the server', async () => {
     await wmSave({ rules: { schedule: [], title: ['Демо'], people: [] } });
     await wmSave({ rules: { schedule: [], title: [], people: [] } });
     window.hmLoadEvents = load;
+    // words typed, then «+ расписание» before the answer (found in a review: the words were lost), and two fast clicks
+    wmRuleWords('title', 'Ретро');
+    wmAddSchedule();
+    await wmAddSchedule();
+    const saved = await fetch('/api/work-modes').then(r => r.json()).then(d => d.modes.find(m => m.id === 'rec').rules);
+    const both = saved.title.includes('Ретро') && saved.schedule.length === 2 && wmMode('rec').rules.schedule.length === 2;
+    await wmSave({ rules: { schedule: [], title: [], people: [] } });
     closeModal('modes');
-    return { kept, typing, forced };
+    return { kept, typing, forced, both };
   });
   await page.unroute('**/api/work-modes/rec');
-  expect(got.kept && got.typing && got.forced, `the editor: ${JSON.stringify(got)}`);
+  expect(got.kept && got.typing && got.forced && got.both, `the editor: ${JSON.stringify(got)}`);
 });
 
 // The mode in force by a schedule clicked in the switch becomes the mode picked by hand, kept once the schedule ends
@@ -6264,10 +6271,14 @@ await step('notifications', async () => {
     const rows = await page.$$eval('#nt-new .nt', els => els.map(e => e.textContent));
     expect(/Расшифровка готова: «.+».*Открыть/.test(rows[0]) && /Не удалось обработать «.+».*Повторить/.test(rows[1]), `the rows: ${JSON.stringify(rows)}`);
     if (shots) await page.locator('#nt-pop').screenshot({ path: `${shots}/notifications.png` });
+    // the failed one as the server has it now: no text (one with a text gets the dialog «Распознать заново»)
+    await page.route(`**/api/meetings/${ids[0]}`, route => route.request().method() === 'GET'
+      ? route.fulfill({ json: { id: ids[0], status: 'failed', segments: [], transcript_model: '' } }) : route.fallback());
     await page.click('#nt-new .nt:nth-child(2) .nt-act');
     await until(() => !nt.open, '«Повторить» did not close the drawer');
     await sleep(300);
     expect(retried === 1, `retry asked ${retried} times`);
+    await page.unroute(`**/api/meetings/${ids[0]}`);
     expect(await page.textContent('#tb-bell-n') === '1', 'the retried one is still new');
     await page.click('#tb-bell');
     await until(() => nt.open, 'the bell does not open the drawer again');
@@ -6280,6 +6291,14 @@ await step('notifications', async () => {
     // kept in this browser
     const kept = await page.evaluate(() => { ntLoad(); return [nt.items.length, nt.items.every(x => x.read)]; });
     expect(kept[0] === 2 && kept[1], `the list was not kept: ${kept}`);
+    // a click on the row of the failed one opens the recording, it does not send it again (found in a review)
+    await page.evaluate(() => { window._ntOpenWas = ntOpenMeeting; window._ntOpened = []; ntOpenMeeting = id => window._ntOpened.push(id); });
+    await page.click('#tb-bell');
+    await until(() => nt.open, 'the bell does not open the drawer a third time');
+    await page.locator('#nt-old .nt', { hasText: 'Не удалось обработать' }).click({ position: { x: 8, y: 8 } });
+    await sleep(300);
+    const opened = await page.evaluate(() => { const o = window._ntOpened; ntOpenMeeting = window._ntOpenWas; return o; });
+    expect(retried === 1 && opened.length === 1 && opened[0] === ids[0], `the row: retried ${retried}, opened ${JSON.stringify(opened)}`);
     await page.evaluate(ids => ids.forEach(id => { const m = state.meetings.find(x => x.id === id); if (m) m.status = 'completed'; }), ids);
   } finally {
     await page.unroute('**/api/meetings/*/retry');
