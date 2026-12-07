@@ -2702,6 +2702,7 @@ def _process_meeting_job(meeting_id: int) -> None:
 
     _pause_away.add(meeting_id)  # «Пауза» sends it back to the queue until its transcript is saved
     asr_result: Optional[Dict[str, Any]] = None  # the recognition done, kept by a pause during the split by voices
+    resumed_from: Optional[Dict[str, Any]] = None  # what an earlier pause kept, given back if paused again before more is done
     asr_model = ""
     try:
         # 1. Extract 16kHz mono WAV + Studio Voice Denoising & Loudness Normalization
@@ -2826,6 +2827,7 @@ def _process_meeting_job(meeting_id: int) -> None:
             done_before: List[Dict[str, Any]] = [dict(x) for x in prev["segments"]] if prev else []
             offset = float(prev.get("until") or 0.0) if prev and not prev.get("complete") else 0.0
             asr_model = model_name
+            resumed_from = prev
             if prev:
                 print(f"[queue] meeting {meeting_id}: goes on after a pause from {format_timestamp(offset)}"
                       + (" (recognized already)" if prev.get("complete") else ""), flush=True)
@@ -3170,6 +3172,8 @@ def _process_meeting_job(meeting_id: int) -> None:
         elif done and asr_model:
             _resume[meeting_id] = {"model": asr_model, "segments": [dict(x) for x in done],
                                    "until": float(done[-1]["end"])}
+        elif resumed_from:
+            _resume[meeting_id] = resumed_from  # paused again before anything new was recognized
         print(f"[queue] meeting {meeting_id}: paused"
               + (f" after {format_timestamp(_resume[meeting_id].get('until') or 0)} recognized" if meeting_id in _resume
                  and not _resume[meeting_id].get("complete") else " with its recognition done" if asr_result else ""),

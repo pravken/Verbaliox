@@ -154,6 +154,35 @@ class ProcessMeetingJobTest(unittest.TestCase):
         m = self._run(lambda *a, **k: self.fail("recognized again after a pause in the split by voices"))
         self.assertEqual([x["text"] for x in m["segments"]], ["первая часть"])
 
+    def test_a_second_pause_before_the_rest_starts_keeps_what_was_recognized(self):
+        """Found in a review: «Пауза» pressed again before the recognition of the rest began (the model still
+        downloading) dropped the phrases kept by the first pause; the next run recognized everything again."""
+        first = {"start": 0.0, "end": 1.0, "text": "первая часть", "words": []}
+
+        def paused_half_way(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
+            out.append(dict(first))
+            transcriber.pause_queue(True)
+            cancel()
+            self.fail("the job did not leave on «Пауза»")
+
+        def paused_while_downloading(model, progress):
+            transcriber.pause_queue(True)
+
+        saved = transcriber._running_id
+        transcriber._running_id = self.mid
+        self.addCleanup(setattr, transcriber, "_running_id", saved)
+        self.addCleanup(transcriber.pause_queue, False)
+        self.addCleanup(transcriber._resume.pop, self.mid, None)
+        with self.assertRaises(transcriber._PausedAway):
+            self._run(paused_half_way)
+        transcriber.pause_queue(False)
+        with mock.patch.object(self.asr, "is_installed", return_value=False), \
+                mock.patch.object(self.asr, "ensure_downloaded", side_effect=paused_while_downloading), \
+                self.assertRaises(transcriber._PausedAway):
+            self._run(lambda *a, **k: self.fail("recognized while paused"))
+        self.assertEqual(transcriber._resume[self.mid]["until"], 1.0)
+        self.assertEqual([x["text"] for x in transcriber._resume[self.mid]["segments"]], ["первая часть"])
+
     def test_gpu_failure_during_captions_of_the_same_model_waits_for_them(self):
         # the processor would load a second Parakeet fp32 beside the captions' copy (6 GB): back to the queue instead
         from app import live
