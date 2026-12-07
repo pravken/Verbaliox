@@ -38,7 +38,7 @@ class SectionQueueTest(unittest.TestCase):
                              segments=[{"id": 0, "start": 0, "end": 5, "speaker": "S1", "text": "Сдаём в пятницу"}],
                              language="ru")
         self.mid = m["id"]
-        update_meeting_progress(self.mid, status="completed", progress=100)
+        update_meeting_progress(self.mid, status="completed", progress=100, stage_text="Готово. Участников: 1")
         self.c = TestClient(main.app, base_url="http://127.0.0.1:8790")
         self.c.cookies.set("vs_session_8790", main.SESSION_TOKEN)
         self.gate = threading.Event()
@@ -85,7 +85,8 @@ class SectionQueueTest(unittest.TestCase):
         self.assertEqual(out[0].status_code, 200, out[0].text)
         self.assertIn("Сдаём в пятницу", out[0].json()["summaries"]["protocol"])
         m = get_meeting(self.mid)
-        self.assertEqual((m["status"], m["stage_text"]), ("completed", "Анализ готов"))
+        # the recording's own text back (found in a review: «Анализ готов» took the place of «Готово…» or of a failure)
+        self.assertEqual((m["status"], m["stage_text"], m["progress"]), ("completed", "Готово. Участников: 1", 100))
         self.assertEqual(transcriber.queue_snapshot(), [])
 
     def test_cancelled_while_it_waits_the_request_ends_and_the_automatic_analysis_is_left_as_it_was(self):
@@ -191,6 +192,16 @@ class SectionQueueTest(unittest.TestCase):
         self.assertEqual(r.status_code, 409)
         self.assertIn("Только запись", r.json()["detail"])
         self.assertEqual(get_meeting(self.mid)["status"], "completed")
+
+    def test_a_failed_recording_keeps_its_reason_after_a_task_by_hand(self):
+        update_meeting_progress(self.mid, status="failed", progress=40, stage_text="Ошибка: не хватило памяти",
+                                error_message="не хватило памяти")
+        self.assertEqual(transcriber.run_section_job(self.mid, lambda stage: "ok"), "ok")
+        with self.assertRaises(RuntimeError):
+            transcriber.run_section_job(self.mid, lambda stage: (_ for _ in ()).throw(RuntimeError("модель недоступна")))
+        m = get_meeting(self.mid)
+        self.assertEqual((m["status"], m["stage_text"], m["error_message"], m["progress"]),
+                         ("failed", "Ошибка: не хватило памяти", "не хватило памяти", 40))
 
     def test_called_from_a_job_of_the_queue_it_runs_there(self):
         """A job of the queue that needs it (the worker would wait for itself) runs the work in its own turn."""

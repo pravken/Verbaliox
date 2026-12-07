@@ -1100,21 +1100,35 @@ def _run_side_job(meeting_id: int, back: str, runner, *args, token: Optional[int
     if _skip_dropped(meeting_id, token):  # taken out of the queue while it waited (cancel_waiting)
         return
     _queue_start(meeting_id)
+    # a task asked by hand (a title, a section, a check: run_section_job) tells its outcome to its request: the
+    # recording gets back its own texts, a failure's reason or «Готово…» (found in a review: «Анализ готов» or the
+    # request's error took their place)
+    before = args[-1].get("before") if runner is _section_runner and args and isinstance(args[-1], dict) else None
     try:
         done_text = runner(meeting_id, *args)
-        update_meeting_progress(meeting_id, status=back, progress=100, stage_text=done_text, error_message="")
+        if before is not None:
+            update_meeting_progress(meeting_id, status=back, **before)
+        else:
+            update_meeting_progress(meeting_id, status=back, progress=100, stage_text=done_text, error_message="")
     except JobCancelled:
-        update_meeting_progress(meeting_id, status=back, progress=100, stage_text=_SIDE_JOB_NAMES[runner][1], error_message="")
+        if before is not None:
+            update_meeting_progress(meeting_id, status=back, **before)
+        else:
+            update_meeting_progress(meeting_id, status=back, progress=100, stage_text=_SIDE_JOB_NAMES[runner][1], error_message="")
     except Exception as e:
         tb = traceback.format_exc()
         print(tb, flush=True)  # the details stay in the log; the recording keeps what the user can read
-        update_meeting_progress(
-            meeting_id,
-            status=back,
-            progress=100,
-            stage_text=f"Ошибка ({_SIDE_JOB_NAMES[runner][0]}): {str(e)[:140]}",
-            error_message=str(e)[:600],
-        )
+        if before is not None:
+            update_meeting_progress(meeting_id, status=back, **before)
+        else:
+            why = str(getattr(e, "detail", "") or e)  # an HTTPException's own text, not «503: …»
+            update_meeting_progress(
+                meeting_id,
+                status=back,
+                progress=100,
+                stage_text=f"Ошибка ({_SIDE_JOB_NAMES[runner][0]}): {why[:140]}",
+                error_message=why[:600],
+            )
     finally:
         _queue_finish(meeting_id)
         with _jobs_lock:
@@ -1573,6 +1587,9 @@ def run_section_job(meeting_id: int, work: Callable[[Callable[[str], None]], Any
         _cancel_requested.discard(meeting_id)
         token = _queue_add(meeting_id, "analysis", "", back)
         _queue[-1].update({"hand": True, "prio": -1, "what": what})
+    cur = get_meeting(meeting_id) or {}
+    box["before"] = {"progress": int(cur.get("progress") or 0), "stage_text": cur.get("stage_text") or "",
+                     "error_message": cur.get("error_message") or ""}
     update_meeting_progress(meeting_id, status="summarizing", progress=0, stage_text="Анализ в очереди...",
                             error_message="", return_status=back)
     _submit_job(token, _run_side_job, meeting_id, back, _section_runner, work, box)
