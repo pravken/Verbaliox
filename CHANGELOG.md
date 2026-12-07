@@ -30,6 +30,11 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 
 - The shadow of the menus is short and close; «Delete» in the menu of several recordings is red.
 
+### Security
+
+- The package filelock is updated to 4.3.1: it closes the vulnerabilities found in 4.2.4 (the app and the dubbing
+  environment).
+
 ## 0.9.10
 
 ### Названия из календаря
@@ -53,6 +58,10 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 ### Интерфейс
 
 - Тень у меню стала короткой и аккуратной; «Удалить запись» в меню нескольких записей — красная.
+
+### Безопасность
+
+- Пакет filelock обновлён до 4.3.1: закрыты уязвимости, найденные в 4.2.4 (программа и окружение дубляжа).
 
 ## 0.9.9 — English
 
