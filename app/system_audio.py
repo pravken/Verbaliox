@@ -9,6 +9,7 @@ records the microphone; when recording stops both are mixed into one file (FFmpe
 transcription like any import. Live captions get this sound mixed into the page's microphone audio.
 """
 
+import sys
 import threading
 import time
 import traceback
@@ -69,7 +70,33 @@ def write_silence(out, frames: int) -> None:
 
 # Devices that pass the sound on to another one (a virtual cable, a mixer): the sound they get is played on a real
 # device as well, and recorded from both it came twice, a little apart. Recorded only when Windows plays to them.
-_RELAY_WORDS = ("voicemeeter", "vb-audio", "cable input", "virtual audio")
+_RELAY_WORDS = ("voicemeeter", "vb-audio", "cable input", "virtual audio", "nvidia broadcast", "steelseries sonar",
+                "steam streaming", "krisp", "wave link", "fxsound", "nahimic")
+RESYNC_SEC = 2.0     # a device's track behind the clock all this while ...
+RESYNC_MIN_SEC = 0.05  # ... by at least this much is moved up to it (silence put in)
+RETRY_SEC = 60.0     # a device that could not be opened is tried again after this long
+
+
+def _com_init() -> bool:
+    """COM for this thread (WASAPI): soundcard sets it up only in the thread that imported it, which may be gone."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        return ctypes.windll.ole32.CoInitializeEx(None, 0) in (0, 1)  # S_OK, S_FALSE: to be undone
+    except Exception:
+        return False
+
+
+def _com_done(inited: bool) -> None:
+    if inited:
+        try:
+            import ctypes
+
+            ctypes.windll.ole32.CoUninitialize()
+        except Exception:
+            pass
 WAIT_SEC = 0.3  # the mix is written this far behind the clock: a device's block that comes a little late still joins
 
 
@@ -97,6 +124,7 @@ class _Track:
         import soundcard as sc
 
         rec = None
+        com = _com_init()
         try:
             mic = sc.get_microphone(id=self.id, include_loopback=True)
             rec = mic.recorder(samplerate=SR, channels=2, blocksize=BLOCK)
@@ -104,6 +132,10 @@ class _Track:
             # joined during the recording: its place counts from now, not from the start
             written = max(0, int((time.monotonic() - self.cap._t0) * SR))
             self.opened.set()
+            # A device whose clock runs a little slower than the computer's (USB, Bluetooth, HDMI) falls behind slowly,
+            # with no wait or lost data to show it: past WAIT_SEC its sound was left out for the rest of the recording
+            # (found in a review). Behind all through RESYNC_SEC, the track is moved up to the clock.
+            least_behind, since = None, time.monotonic()
             while not self.cap._stop.is_set():
                 asked = time.monotonic()
                 # Windows marks data it dropped (the app did not read in time): soundcard warns of it; caught
@@ -124,6 +156,13 @@ class _Track:
                 if gap:
                     written += gap
                     self.cap.gaps += 1
+                behind = int((now - self.cap._t0) * SR) - written - len(block)
+                least_behind = behind if least_behind is None else min(least_behind, behind)
+                if now - since >= RESYNC_SEC:
+                    if least_behind > RESYNC_MIN_SEC * SR:
+                        written += least_behind
+                        self.cap.resyncs += 1
+                    least_behind, since = None, now
                 with self.lock:
                     self.items.append((written, block.astype(np.float32, copy=False)))
                     if len(self.items) > 600:  # the mix stopped taking (it cannot): a minute at most
@@ -141,6 +180,7 @@ class _Track:
                     rec.__exit__(None, None, None)
                 except Exception:
                     pass
+            _com_done(com)
 
     def take(self, start: int, mix: np.ndarray) -> bool:
         """Adds what this device played over [start, start + len(mix)) to `mix`; True when it gave any.
@@ -179,7 +219,10 @@ class SystemCapture:
         self.lost = 0             # blocks Windows said it lost data before
         self.dropped = 0          # samples left out: a device's track was ahead of the clock
         self.switches = 0         # output devices that came or went during the recording
+        self.resyncs = 0          # times a device's track was moved up to the clock (its clock slower)
         self._tracks: Dict[str, _Track] = {}
+        self._opening: Dict[str, _Track] = {}  # tracks not opened yet (a device slow to answer)
+        self._failed: Dict[str, float] = {}    # device id -> when it could not be opened
         self._t0 = time.monotonic()
         self._stop = threading.Event()
         self._ready = threading.Event()
@@ -209,6 +252,8 @@ class SystemCapture:
         try:
             d = sc.default_speaker()
             found[str(d.id)] = str(d.name)
+            if _is_relay(str(d.name)):  # it passes the sound on to a real device: that one would give it twice
+                return found
         except Exception:
             pass
         try:
@@ -221,34 +266,43 @@ class SystemCapture:
         return found
 
     def _refresh(self, sc, first: bool = False) -> None:
-        """Tracks for the devices there now: a new one (a headset plugged in) is added, a gone one dropped."""
+        """Tracks for the devices there now: a new one (a headset plugged in) is added, a gone one dropped. A device
+        that could not be opened is tried again after RETRY_SEC, not at every look; the waits for the devices to
+        open share one deadline (start() waits 5 s)."""
         for tid in [k for k, tr in self._tracks.items() if not tr.alive and not tr.items]:  # its last blocks mixed
             self._tracks.pop(tid)
             if not first:
                 self.switches += 1
-        new = []
+        now = time.monotonic()
         for dev_id, name in self._outputs(sc).items():
-            if dev_id in self._tracks:  # a gone one comes back once its old track is dropped
-                continue
+            if dev_id in self._tracks or dev_id in self._opening or now - self._failed.get(dev_id, -RETRY_SEC) < RETRY_SEC:
+                continue  # a gone one comes back once its old track is dropped
             tr = _Track(self, dev_id, name)
             tr.thread.start()
-            new.append(tr)
-        for tr in new:
-            tr.opened.wait(3)
+            self._opening[dev_id] = tr
+        deadline = time.monotonic() + (3.0 if first else 1.0)
+        for dev_id, tr in list(self._opening.items()):
+            tr.opened.wait(max(0.0, deadline - time.monotonic()))
+            if not tr.opened.is_set():
+                continue  # still opening: looked at again next time
+            self._opening.pop(dev_id)
             if tr.alive:
-                self._tracks[tr.id] = tr
+                self._failed.pop(dev_id, None)
+                self._tracks[dev_id] = tr
                 if not first:
                     self.switches += 1
                     print(f"[system audio] an output device came: «{tr.name}»", flush=True)
-            elif first:
-                print(f"[system audio] the output device «{tr.name}» is not recorded: {tr.error}", flush=True)
+            else:
+                if dev_id not in self._failed:
+                    print(f"[system audio] the output device «{tr.name}» is not recorded: {tr.error}", flush=True)
+                self._failed[dev_id] = time.monotonic()
 
     def _mix(self, start: int, frames: int) -> np.ndarray:
         mix = np.zeros((frames, 2), dtype=np.float32)
         gave = False
         for tr in list(self._tracks.values()):
             gave = tr.take(start, mix) or gave
-        if not gave:
+        if not gave or not mix.any():  # no device, or only silence (soundcard gives zeros while nothing plays)
             self.padded += frames
         return np.clip(mix, -1.0, 1.0, out=mix)
 
@@ -272,6 +326,7 @@ class SystemCapture:
         import soundcard as sc
         import soundfile as sf
 
+        com = _com_init()
         try:
             # the time written is counted on the monotonic clock: a change of the system clock (synced, or moved
             # by hand) put hours of silence in, or took the sound away (found in an audit)
@@ -280,6 +335,8 @@ class SystemCapture:
             self._refresh(sc, first=True)
             if not self._tracks:
                 raise RuntimeError("нет устройства вывода звука")
+            if self._stop.is_set():  # start() gave up waiting meanwhile: no file left behind
+                return
             # RF64: a plain WAV ends at 4 GB, about 6 hours of this sound (FFmpeg and soundfile read both)
             with sf.SoundFile(str(self.path), "w", samplerate=SR, channels=2, subtype="PCM_16", format="RF64") as out:
                 self._ready.set()
@@ -300,7 +357,8 @@ class SystemCapture:
             self._ready.set()
         finally:
             self._stop.set()
-            for tr in list(self._tracks.values()):
+            _com_done(com)
+            for tr in [*self._tracks.values(), *self._opening.values()]:
                 tr.thread.join(timeout=0.2)  # a silent device waits for sound: its thread ends when it comes
 
     _live_taken_at = 0.0  # when live captions last took the sound (set on the instance)
@@ -328,7 +386,8 @@ class SystemCapture:
             # what lines the tracks up later: the file against the clock, and the silence in it
             print(f"[system audio] {self.written / SR:.1f} s written over {time.time() - self.started_at:.1f} s, "
                   f"{self.padded / SR:.1f} s of it silence ({self.gaps} pause(s) of a device); Windows lost data {self.lost} time(s), "
-                  f"{self.dropped / SR:.2f} s left out (ahead of the clock), {self.switches} output device(s) came or went", flush=True)
+                  f"{self.dropped / SR:.2f} s left out (ahead of the clock), {self.resyncs} catch-up(s) of a slow device, "
+                  f"{self.switches} output device(s) came or went", flush=True)
 
 
 def start_capture(path: Path) -> SystemCapture:

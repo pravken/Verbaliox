@@ -32,7 +32,7 @@ class _Rec:
     def record(self, numframes):
         while self.dev.silent and not self.dev.gone:  # nothing plays: Windows gives the loopback nothing
             time.sleep(0.05)
-        time.sleep(numframes / 48000)
+        time.sleep(numframes / 48000 * self.dev.slow)
         if self.dev.gone:
             raise RuntimeError("device unplugged")
         return np.full((numframes, 2), self.dev.value, dtype=np.float32)
@@ -44,8 +44,14 @@ class _Dev:
         self.opened = self.closed = 0
         self.gone = False
         self.silent = False
+        self.slow = 1.0  # > 1: the device's clock runs slower than the computer's
+        self.fails = 0   # opened this many times without success
 
     def recorder(self, **kw):
+        if self.fails:
+            self.fails -= 1
+            self.tried = getattr(self, "tried", 0) + 1
+            raise RuntimeError("format not supported")
         return _Rec(self)
 
 
@@ -127,7 +133,33 @@ class DevicesTest(unittest.TestCase):
                                   types.SimpleNamespace(id="V", name="CABLE Input (VB-Audio Virtual Cable)")])
         self.assertEqual(system_audio.SystemCapture._outputs(fake), {"R": "Realtek Speakers"})
         fake.default_speaker = lambda: types.SimpleNamespace(id="V", name="VoiceMeeter Input")
-        self.assertEqual(list(system_audio.SystemCapture._outputs(fake)), ["V", "R"])
+        self.assertEqual(list(system_audio.SystemCapture._outputs(fake)), ["V"])  # the default relay alone
+
+    def test_a_slow_device_is_kept_up_with_the_clock(self):
+        """Found in a review: a device 5% slower fell behind, and past WAIT_SEC its sound was left out for the rest of
+        the recording, with nothing in the log."""
+        a = _Dev("A", 0.3)
+        a.slow = 1.05
+        with mock.patch.object(system_audio, "RESYNC_SEC", 0.5):
+            cap, data, sr = _record(_fake({"dev": a}, []), [(6.0, None)])
+        level = [float(np.abs(data[i * sr:(i + 1) * sr, 0]).mean()) for i in range(len(data) // sr)]
+        self.assertGreater(min(level[1:-1]), 0.25, level)  # heard all through, not muted after a few seconds
+        self.assertGreater(cap.resyncs, 0)
+
+    def test_a_virtual_cable_as_the_default_is_recorded_alone(self):
+        """Its sound plays on the real device as well: recorded from both, it came twice."""
+        cable, real = _Dev("V", 0.2), _Dev("R", 0.2)
+        cable.name = "VoiceMeeter Input"
+        cap, data, sr = _record(_fake({"dev": cable}, [real]), [(0.8, None)])
+        self.assertAlmostEqual(float(data[len(data) // 2, 0]), 0.2, places=3)
+        self.assertEqual(real.opened, 0)
+
+    def test_a_device_that_cannot_be_opened_is_not_tried_at_every_look(self):
+        a, bad = _Dev("A", 0.1), _Dev("B", 0.5)
+        bad.fails = 100
+        cap, data, sr = _record(_fake({"dev": a}, [bad]), [(1.2, None)], check=0.1)
+        self.assertEqual(getattr(bad, "tried", 0), 1)  # once at the start, again only after RETRY_SEC
+        self.assertAlmostEqual(float(data[len(data) // 2, 0]), 0.1, places=3)
 
     def test_no_output_device_at_all_fails_the_start(self):
         fake = _fake({"dev": None}, [])
