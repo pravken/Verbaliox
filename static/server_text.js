@@ -371,6 +371,7 @@ const SERVER_TEXT_EN = {
   "анализ отменён": "analysis cancelled",
   "Анализа этой записи нет в очереди": "The analysis of this recording is not in the queue",
   "Анализ — после окончания встречи": "Analysis after the meeting ends",
+  "Анализ — после паузы": "Analysis after the pause",
   "Нет расшифровки для анализа": "No transcript to analyse",
   "Анализ готов": "Analysis ready",
   "Анализ в очереди...": "Analysis queued...",

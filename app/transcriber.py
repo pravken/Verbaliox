@@ -1401,7 +1401,10 @@ def _analysis_runner(meeting_id: int, asked: bool = False) -> str:
         cancel_scope.reset(threading.get_ident())
         if asked:  # one asked for has no mark of its own yet
             meeting_guard.defer(meeting_id, asked=True)
-        return "Анализ — после окончания встречи"  # still marked: done when the meeting ends
+        # still marked; check() may send it again: after the meeting, or after «Пауза» (broken off by the pause, it was
+        # never sent again until the next meeting ended: found in a review)
+        meeting_guard.came_back(meeting_id)
+        return "Анализ — после паузы" if _paused[0] else "Анализ — после окончания встречи"
     meeting_guard.done(meeting_id)
     notes = _after_transcription(meeting_id, segments, speakers, lang, settings, first=False)
     err = ((get_meeting(meeting_id) or {}).get("summaries") or {}).get("error")
@@ -2602,9 +2605,10 @@ def _analysis_step(meeting_id: int, settings: Dict[str, str], auto_summary: bool
     if auto_summary and not no_analysis and segments:
         if meeting_guard.skipped(meeting_id):
             no_analysis = True
-        elif meeting_guard.busy():  # read now: the mode may have been turned on during the transcription
+        elif meeting_guard.busy() or _paused[0]:  # read now: the mode may have been turned on during the transcription
             # a meeting is going on (recording, or the calendar): the analysis model would slow it down,
-            # the recording is analysed when it ends (asked by the user)
+            # the recording is analysed when it ends (asked by the user). «Пауза» pressed just before: the same,
+            # done after it (found in a review: the whole analysis ran during the pause)
             meeting_guard.defer(meeting_id)
             deferred = True
         elif not _begin_analysis(meeting_id):  # cancelled just now
