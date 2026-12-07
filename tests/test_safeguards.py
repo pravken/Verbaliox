@@ -853,6 +853,8 @@ class CutAnswerTest(unittest.TestCase):
     def test_a_cut_answer_is_asked_again_with_room_and_short_ones_do_not_reason(self):
         from app import ollama_client as oc
 
+        db.init_db()  # the settings are read (idle_unload): not left to a test run before this one
+
         sent = []
 
         class Resp:
