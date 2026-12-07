@@ -94,7 +94,16 @@ function ntAct(id) {
 function ntItemClick(id) {
   const item = nt.items.find(x => x.id === id);
   if (!item) return;
-  if (item.mid != null) { ntAct(id); return; }
+  // a row of a recording opens it; its action (send again, …) is only its button (found in a review: a click on an old
+  // «failed» row sent the recording to be transcribed again, without asking)
+  if (item.mid != null) {
+    item.read = true;
+    ntSave();
+    renderNoticeBell();
+    closeNoticeDrawer();
+    ntOpenMeeting(item.mid);
+    return;
+  }
   item.read = true;
   ntSave();
   renderNoticeBell();
@@ -104,6 +113,13 @@ function ntOpenMeeting(mid) {
   if (typeof openMeeting === 'function') openMeeting(mid);
 }
 async function ntRetryMeeting(mid) {
+  // the recording as it is now (the notice may be old): one that has a text gets the dialog «Распознать заново», as
+  // the library's status does (ltStatusDo)
+  const cur = await fetch(`/api/meetings/${encodeURIComponent(mid)}`).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (cur && (cur.status === 'cleared' || ((cur.segments || []).length && cur.transcript_model))) {
+    if (typeof openRecogDialog === 'function') openRecogDialog(mid);
+    return;
+  }
   const res = await fetch(`/api/meetings/${encodeURIComponent(mid)}/retry`, { method: 'POST' }).catch(() => null);
   if (!res || !res.ok) { showError(res ? serverText((await readJson(res)).detail) : t('errorGeneric')); return; }
   if (typeof loadMeetingsList === 'function') await loadMeetingsList();
