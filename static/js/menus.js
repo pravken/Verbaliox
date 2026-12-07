@@ -418,6 +418,7 @@ function openBulkMenu(e) {
   const item = (fn, label, cls = '') => `<button class="macos-menu-item ${cls}" data-fn="${fn}"><span>${escapeHtml(label)}</span></button>`;
   menu.innerHTML = `<div class="px-2.5 py-1 text-[11.5px] font-semibold text-apple-secondary border-b border-white/10 mb-1">${escapeHtml(t('libSelected').replace('{n}', () => state.multi.size))}</div>`
     + item('bulkRename', t('bulkRename') + '…') + item('bulkAutoTitles', t('bulkAutoTitle'))
+    + (state.system?.settings?.calendar_ics ? item('bulkTitlesFromCalendar', t('ctxCalendarTitle')) : '')
     + '<div class="my-1 h-px bg-white/10"></div>' + item('bulkDelete', t('ctxDelete'), 'text-apple-red');
   menu.addEventListener('click', ev => {
     const b = ev.target.closest('button[data-fn]');

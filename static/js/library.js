@@ -1588,6 +1588,24 @@ async function bulkAutoTitles() {
   else showToast(t('bulkAutoTitleDone'));
 }
 
+// Titles of the calendar's meetings the recordings were made in (asked by the user: recordings named before the
+// calendar title came first). The calendar is read once for all of them (Outlook: up to minutes for a long span)
+async function bulkTitlesFromCalendar() {
+  const ids = libSelectedInOrder().map(m => m.id);
+  if (!ids.length) return;
+  showToast(t('bulkCalTitleWorking'), null, 'status');
+  const res = await fetch('/api/meetings/title/calendar', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }),
+  }).catch(() => null);
+  const data = res ? await readJson(res) : {};
+  if (!res || !res.ok) { showError(res ? errorText(data, res) : t('errorGeneric')); return; }
+  await loadMeetingsList();
+  libRefreshActiveIn(state.multi);
+  const named = (data.named || []).length, missing = (data.missing || []).length;
+  showToast(t(missing ? 'bulkCalTitleSome' : 'bulkCalTitleDone').replace('{n}', () => named).replace('{m}', () => missing),
+    null, named ? (missing ? 'warning' : 'success') : 'warning');
+}
+
 // A bulk action (not a deletion) that failed for some recordings: how many, and the reason of the first one
 // (they all said «Не удалось удалить записей», whatever the action was: found in the audit)
 async function bulkWhy(res) {

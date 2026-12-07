@@ -72,7 +72,7 @@ foreach ($a in $found) {
     response = [int]$a.ResponseStatus
   }
   } catch { continue }
-  if ($out.Count -ge 300) { break }
+  if ($out.Count -ge __MAX__) { break }
 }
 ConvertTo-Json -InputObject @($out) -Depth 4 -Compress
 """
@@ -175,24 +175,28 @@ def _close_started_outlook(before: Optional[Set[int]]) -> None:
             pass
 
 
-def fetch() -> List[Dict[str, Any]]:
-    """Meetings from yesterday to two weeks ahead, as app/calendar_ics.py events."""
+def fetch(days_back: int = DAYS_BACK, days_ahead: int = DAYS_AHEAD, limit: int = 300,
+          timeout: int = 90) -> List[Dict[str, Any]]:
+    """Meetings from yesterday to two weeks ahead, as app/calendar_ics.py events. A longer span (days_back,
+    days_ahead, more meetings and time: limit, timeout) for the titles of old recordings (calendar_ics.events_between)."""
     if not supported():
         raise RuntimeError("Классический Outlook на этом компьютере не найден. Для нового Outlook и Outlook в браузере "
                            "добавьте опубликованную ссылку .ics")
     if not has_profile():
         raise RuntimeError(NO_PROFILE)
     before = _outlook_pids()
-    script = _SCRIPT.replace("__BACK__", str(DAYS_BACK)).replace("__AHEAD__", str(DAYS_AHEAD))
+    script = (_SCRIPT.replace("__BACK__", str(int(days_back))).replace("__AHEAD__", str(int(days_ahead)))
+              .replace("__MAX__", str(int(limit))))
     from app.paths import powershell_exe
 
     try:
         res = subprocess.run([powershell_exe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
-                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90,
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
                              creationflags=_NO_WINDOW)
     except subprocess.TimeoutExpired:
         _close_started_outlook(before)
-        raise RuntimeError("Outlook не ответил за 90 секунд (возможно, ждёт выбора профиля или пароля)")
+        raise RuntimeError("Outlook не ответил за 90 секунд (возможно, ждёт выбора профиля или пароля)" if timeout <= 90
+                           else "Outlook не ответил за 5 минут (возможно, ждёт выбора профиля или пароля)")
     if res.returncode != 0:
         raise RuntimeError("Outlook: " + ((res.stderr or res.stdout or "").strip().splitlines() or ["ошибка"])[-1][:200])
     return parse(res.stdout)

@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
-from app.database import create_meeting, get_meeting, init_db, update_meeting_fields, update_meeting_progress, update_settings
+from app.database import create_meeting, get_connection, get_meeting, init_db, update_meeting_fields, update_meeting_progress, update_settings
 
 try:
     from app import calendar_ics, calendar_match
@@ -13,6 +13,16 @@ except ImportError:  # the release CI runs without the app's packages
 
 EVENT = {"title": "Синк по релизу", "attendees": ["Анна Смирнова", "boris.petrov@example.com", "Я Сам"],
          "online": True, "all_day": False}
+
+
+
+def _set(mid, **cols):
+    conn = get_connection()
+    try:
+        conn.execute(f"UPDATE meetings SET {', '.join(k + ' = ?' for k in cols)} WHERE id = ?", (*cols.values(), mid))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 @unittest.skipIf(calendar_match is None, "app dependencies not installed")
@@ -144,6 +154,52 @@ class CalendarMatchTest(unittest.TestCase):
             r = c.post(f"/api/meetings/{mid}/title/calendar")
         self.assertEqual((r.status_code, r.json()["detail"]), (400, "Встреча в календаре не найдена"))
         self.assertEqual(c.post("/api/meetings/999999/title/calendar").status_code, 404)
+
+    def test_old_recordings_named_at_once(self):
+        """Asked by the user: recordings named before are renamed after their calendar meetings, many at once;
+        Outlook is read once for their span (it is read a day back otherwise)."""
+        from fastapi.testclient import TestClient
+
+        from app import calendar_outlook, main
+
+        c = TestClient(main.app, base_url="http://127.0.0.1:8790")  # without "with": no start-up loops
+        c.get(f"/?token={main.SESSION_TOKEN}")
+        old = datetime.now().replace(microsecond=0) - timedelta(days=40)
+        mk = lambda title, people: {**EVENT, "title": title, "uid": title, "start": old - timedelta(minutes=5),  # noqa: E731
+                                    "end": old + timedelta(minutes=55), "attendees": people, "rrule": "", "exdates": [],
+                                    "response": ""}
+        evs = [mk("[FEAT-1] Design review", ["Анна Смирнова"]), mk("[FEAT-2] Budget", ["Олег Кузнецов"])]
+        ids = []
+        for title, voice in (("Обзор дизайна", "Олег Кузнецов"), ("Мой созвон", "Анна Смирнова")):
+            mid = self._recording()
+            update_meeting_fields(mid, title=title, title_is_default=0, title_source="user")
+            _set(mid, recorded_at=old.strftime("%Y-%m-%d %H:%M:%S"), speakers_json=json.dumps({"S0": {"name": voice}}))
+            ids.append(mid)
+        far = self._recording()
+        _set(far, recorded_at=(old - timedelta(days=3)).strftime("%Y-%m-%d %H:%M:%S"))
+        # not renamed at once: a dictation, a file of an unknown date, a call the voices told from the meeting
+        dictation = create_meeting(title="Диктовка", filename="d.wav", media_path="", source="dictation")["id"]
+        undated = self._recording()
+        call = self._recording()
+        update_meeting_fields(call, title="Звонок: Олег Кузнецов", title_is_default=0,
+                              calendar_json=json.dumps({"title": "[FEAT-2] Budget", "match": False}))
+        for i in (dictation, call):
+            _set(i, recorded_at=old.strftime("%Y-%m-%d %H:%M:%S"))
+        _set(undated, recorded_at="", created_at=old.strftime("%Y-%m-%d %H:%M:%S"))
+        rest = [far, dictation, undated, call]
+        with mock.patch.object(calendar_ics, "_source", return_value="outlook"), \
+                mock.patch.object(calendar_outlook, "fetch", return_value=evs) as read:
+            r = c.post("/api/meetings/title/calendar", json={"ids": ids + rest})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), {"named": ids, "missing": rest})
+        self.assertEqual(get_meeting(call)["title"], "Звонок: Олег Кузнецов")
+        read.assert_called_once()
+        self.assertGreaterEqual(read.call_args.kwargs["days_back"], 43)
+        # of the two meetings at once, the one whose people are heard
+        self.assertEqual([get_meeting(i)["title"] for i in ids], ["[FEAT-2] Budget", "[FEAT-1] Design review"])
+        with mock.patch.object(calendar_ics, "_source", return_value=""):
+            r = c.post("/api/meetings/title/calendar", json={"ids": [far]})
+        self.assertEqual((r.status_code, r.json()["detail"]), (400, "Календарь не подключён"))
 
 
 if __name__ == "__main__":

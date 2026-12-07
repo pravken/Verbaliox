@@ -596,7 +596,16 @@ await step('recording menu submenus', async () => {
   await page.evaluate(() => { state.system = { ...(state.system || {}), settings: { ...(state.system?.settings || {}), calendar_ics: 'cal.ics' } }; });
   await open(300, 120); await sleep(150);
   expect(await page.evaluate(() => !document.getElementById('ctx-cal-title-item').classList.contains('hidden')), 'no «Назвать по календарю» with a calendar');
+  // the same for several selected recordings (asked by the user: recordings named before, renamed at once)
+  const bulk = () => page.evaluate(() => {
+    openBulkMenu({ clientX: 300, clientY: 120, preventDefault() {}, stopPropagation() {} });
+    const fns = [...document.querySelectorAll('#bulk-menu button[data-fn]')].map(b => b.dataset.fn);
+    document.getElementById('bulk-menu').remove();
+    return fns;
+  });
+  expect((await bulk()).includes('bulkTitlesFromCalendar'), 'no «Назвать по календарю» for the selection with a calendar');
   await page.evaluate(() => { delete state.system.settings.calendar_ics; });
+  expect(!(await bulk()).includes('bulkTitlesFromCalendar'), '«Назвать по календарю» for the selection without a calendar');
   await open(300, 120); await sleep(300);
   const rows = await page.evaluate(() => [...document.querySelectorAll('#recording-context-menu > button')]
     .filter(b => !b.classList.contains('hidden')).map(b => b.dataset.click || b.dataset.submenu));

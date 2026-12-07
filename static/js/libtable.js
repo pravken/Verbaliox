@@ -1382,6 +1382,7 @@ function ltBulkMore(e) {
   ltMenuUnder(e, [
     { label: `${t('bulkRename')}…`, run: () => bulkRename() },
     { label: t('bulkAutoTitle'), run: () => bulkAutoTitles() },
+    ...(state.system?.settings?.calendar_ics ? [{ label: t('ctxCalendarTitle'), run: () => bulkTitlesFromCalendar() }] : []),
     { sep: true },
     { label: t('ctxDelete'), danger: true, run: () => bulkDelete() },
   ]);
