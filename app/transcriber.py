@@ -845,6 +845,15 @@ def analysis_cancelled(meeting_id: int) -> bool:
         return meeting_id in _analysis_cancelled
 
 
+def _analysis_finished(meeting_id: int) -> None:
+    """The analysis itself is done; its row stays for the title and the note after it. A cancel from now on stops
+    those, the analysis is not marked as cancelled (cancel_analysis)."""
+    with _jobs_lock:
+        for q in _queue:
+            if q["id"] == meeting_id and q.get("follows"):
+                q["analysed"] = True
+
+
 def _end_analysis(meeting_id: int) -> None:
     """The analysis after the transcription is over (done, or deferred to the end of a meeting): its entry goes."""
     with _jobs_lock:
@@ -872,7 +881,8 @@ def cancel_analysis(meeting_id: int) -> bool:
         return False
     if own is not None and own.get("hand"):  # a section made by hand: the automatic analysis is left as it was
         return cancel_waiting(meeting_id) or request_cancel(meeting_id)
-    meeting_guard.skip(meeting_id)
+    if not (follow is not None and follow.get("analysed")):  # done already: only the steps after it stop
+        meeting_guard.skip(meeting_id)
     if follow is not None:
         print(f"[queue] meeting {meeting_id}: the analysis after the transcription was cancelled by the user", flush=True)
         _publish_queue_changed()
@@ -2665,6 +2675,7 @@ def _analysis_step(meeting_id: int, settings: Dict[str, str], auto_summary: bool
             analysed = True
             with meeting_guard.guard(meeting_id):
                 _auto_analysis(meeting_id, settings, segments, speakers, lang)
+            _analysis_finished(meeting_id)
             if analysis_cancelled(meeting_id) and not _cancel_wanted(meeting_id):
                 no_analysis = True
                 cancel_scope.reset(threading.get_ident())  # broken off: the steps after it are not cut off by it
