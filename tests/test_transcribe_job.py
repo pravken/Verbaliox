@@ -189,11 +189,17 @@ class ProcessMeetingJobTest(unittest.TestCase):
             raise transcriber._WaitsForCaptions()
 
         with mock.patch.object(transcriber, "_process_meeting_job", side_effect=job), \
-                mock.patch.object(transcriber, "enqueue_meeting_job") as again, \
+                mock.patch.object(transcriber, "_submit_job") as again, \
                 mock.patch.object(transcriber, "_run_pending_exports") as exports, \
                 mock.patch.object(transcriber, "release_whisper_model"):
             transcriber._run_job(self.mid)
-        again.assert_called_once_with(self.mid, manual=False)
+        # queued again under the lock it left by: still its own meanwhile
+        self.assertEqual(again.call_count, 1)
+        self.assertEqual(again.call_args.args[1:], (transcriber._run_job, self.mid))
+        self.assertIn(self.mid, transcriber._active_jobs)
+        transcriber._queue_finish(self.mid)
+        with transcriber._jobs_lock:
+            transcriber._active_jobs.discard(self.mid)
         exports.assert_not_called()  # they wait for the transcript
         self.assertIn(self.mid, transcriber._gpu_failed)  # the next run goes on the processor
         transcriber._gpu_failed.discard(self.mid)

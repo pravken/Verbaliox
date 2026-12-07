@@ -919,29 +919,52 @@ def _run_job(meeting_id: int, token: Optional[int] = None) -> None:
     except _PausedAway:
         again = paused = True
     finally:
+        # Sent back (a pause, the captions' wait): queued again under the same lock it leaves its old row by, so
+        # nothing takes the recording in between (found in a review: a section asked meanwhile took it, the queuing
+        # again failed unseen, and the transcription was lost). Cancelled meanwhile: not queued again.
+        analysis = _analysis_planned(meeting_id) if again else False
+        token = None
+        cancelled_now = False
         _queue_finish(meeting_id)
         with _jobs_lock:
-            _active_jobs.discard(meeting_id)
+            if again and meeting_id in _cancel_requested:
+                again = paused = False
+                cancelled_now = True
             _cancel_requested.discard(meeting_id)
             _analysis_cancelled.discard(meeting_id)  # queued again, meeting_guard.skip keeps it cancelled
-            if not again:  # queued again it keeps «Начать сейчас» given during the meeting, and the processor
+            _forced_captions.discard(meeting_id)
+            if again:  # it keeps «Начать сейчас» given during the meeting, and the processor
+                _active_jobs.add(meeting_id)
+                token = _queue_add(meeting_id, "transcribe")
+                if analysis:
+                    _add_follow(meeting_id, token)
+            else:
+                _active_jobs.discard(meeting_id)
                 _forced.discard(meeting_id)
                 _gpu_failed.discard(meeting_id)
                 _manual.discard(meeting_id)
-            _forced_captions.discard(meeting_id)
             queue_empty = not _active_jobs
+        if cancelled_now:
+            from app.database import update_meeting_progress
+
+            resumed = _resume.pop(meeting_id, None) is not None
+            partial = resumed and _index_partial(meeting_id)
+            update_meeting_progress(meeting_id, status="cancelled", progress=0, error_message="",
+                                    stage_text="Обработка отменена" + (": показана часть, распознанная до отмены" if partial else ""))
+            _publish_queue_changed()
+            return
         if again:
+            from app.database import update_meeting_progress
+
             if paused:
                 print(f"[queue] meeting {meeting_id}: paused; back in the queue, goes on from where it was", flush=True)
+                update_meeting_progress(meeting_id, status="queued", stage_text=PAUSED_STAGE)
                 _let_models_go()
             else:
                 print(f"[queue] meeting {meeting_id}: the video card failed; queued again to wait for the live captions "
                       f"(their model would be loaded twice on the processor)", flush=True)
-            if paused:
-                enqueue_meeting_job(meeting_id, manual=meeting_id in _manual,
-                                    progress={"status": "queued", "stage_text": PAUSED_STAGE})
-            else:
-                enqueue_meeting_job(meeting_id, manual=meeting_id in _manual)
+            _submit_job(token, _run_job, meeting_id)
+            _publish_queue_changed()
             return  # exports wait for the transcript
         if queue_empty:
             try:  # a driver failing here (after sleep) must not skip the exports below
