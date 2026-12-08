@@ -102,6 +102,35 @@ class ProcessMeetingJobTest(unittest.TestCase):
         self.assertEqual(m["status"], "completed", m.get("error_message"))
         self.assertEqual(m["language"], "ru")
 
+    def test_a_pause_during_the_whisper_vad_leaves_before_the_first_batch(self):
+        # found on a PC: a pause pressed while Whisper loaded and ran the VAD of 2.4 h of sound took 24 s to take
+        from types import SimpleNamespace
+
+        from app.database import update_meeting_fields
+
+        update_meeting_fields(self.mid, model_name="large-v3", language="en")
+        asked = []
+
+        def batches():
+            asked.append(True)  # the first batch: seconds of the card's work
+            yield SimpleNamespace(text="hello", start=0.0, end=1.0, words=[])
+
+        def start(model, wav, **kw):
+            transcriber.pause_queue(True)  # pressed while the VAD runs
+            return batches(), SimpleNamespace(language="en")
+
+        saved = transcriber._running_id
+        transcriber._running_id = self.mid
+        self.addCleanup(setattr, transcriber, "_running_id", saved)
+        self.addCleanup(transcriber.pause_queue, False)
+        self.addCleanup(transcriber._resume.pop, self.mid, None)
+        with mock.patch.object(transcriber, "_get_whisper_model", return_value=(object(), False)), \
+                mock.patch.object(transcriber, "_start_transcription", side_effect=start), \
+                mock.patch("app.model_manager.is_whisper_model_installed", return_value=True), \
+                self.assertRaises(transcriber._PausedAway):
+            transcriber._process_meeting_job(self.mid)
+        self.assertEqual(asked, [])
+
     def test_gpu_failure_is_done_again_on_the_cpu(self):
         self.gpu.return_value = True
         calls = []

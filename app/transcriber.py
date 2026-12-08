@@ -2950,6 +2950,7 @@ def _process_meeting_job(meeting_id: int) -> None:
                 if device == "cuda" and _whisper_cache["key"] != (model_name, device, compute_type):
                     _wait_for_vram_after_live(meeting_id, model_name)
                 whisper_model, reused = _get_whisper_model(model_name, device, compute_type)
+                _check_cancel(meeting_id)  # a pause pressed while the model loaded (see below)
 
                 # `hotwords` is applied to every 30s window; `initial_prompt` would only affect the first
                 # window because condition_on_previous_text is disabled.
@@ -2979,7 +2980,12 @@ def _process_meeting_job(meeting_id: int) -> None:
                 kept = len(whisper_done)
 
                 try:
+                    # «Пауза» and «Отменить» are also heard between the steps before the first phrase: the load of the
+                    # model, the cut of the rest of the sound and the VAD of all of it (in _start_transcription) took
+                    # 24 s on 2.4 h of sound, all that while a pause pressed then waited (found on a PC)
+                    _check_cancel(meeting_id)
                     segments_iter, info = _start_transcription(whisper_model, asr_wav, batch_size=batch_size, **decode)
+                    _check_cancel(meeting_id)
                     raw_segments = _collect_segments(meeting_id, segments_iter, total_dur, out=whisper_done, offset=offset)
                 except JobCancelled:
                     raise
