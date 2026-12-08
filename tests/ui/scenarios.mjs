@@ -892,9 +892,9 @@ await step('person card: part in the talk', async () => {
     const card = document.querySelector('.pv-talk-card'), grid = document.querySelector('#pv-card .pv-grid');
     if (!card) return { card: false };
     return { card: true, stats: card.querySelectorAll('.pv-talk-s').length, bars: card.querySelectorAll('.pv-talk-b').length,
-      spoke: PV.card.spoke.length, full: Math.abs(card.getBoundingClientRect().width - grid.getBoundingClientRect().width) < 2 };
+      recs: Number(card.querySelector('.pv-talk-s b').textContent), full: Math.abs(card.getBoundingClientRect().width - grid.getBoundingClientRect().width) < 2 };
   });
-  expect(r.card && r.stats === 4 && r.bars === Math.min(12, r.spoke) && r.full, `person talk: ${JSON.stringify(r)}`);
+  expect(r.card && r.stats === 4 && r.bars === Math.min(12, r.recs) && r.full, `person talk: ${JSON.stringify(r)}`);
 });
 
 // Ассистент: the field has a send button; an answer's sources are moments «▶ 00:24» in the text, and under it
@@ -1600,10 +1600,19 @@ await step('today open a day', async () => {
     let box = null;
     for (let i = 0; i < 30 && !box; i++) { box = await col.boundingBox().catch(() => null); if (!box) await sleep(100); }
     expect(!!box, 'the column of the day is gone');
-    // an empty spot low in the column that is in sight: the docked player (or the window's edge) may cover its foot
-    const edge = await page.evaluate(() => { const d = document.getElementById('player-dock');
-      const r = d && d.offsetParent ? d.getBoundingClientRect() : null; return r && r.height ? r.top : innerHeight; });
-    await page.mouse.click(box.x + box.width / 2, Math.min(box.y + box.height, edge) - 12);
+    // an empty spot of the column that is in sight, from its foot up: the docked player (or the window's edge) may cover
+    // the foot, and the demo recordings sit at times relative to now, so a fixed spot could land on one of them
+    const y = await page.evaluate(([k, x, top, bottom]) => {
+      const d = document.getElementById('player-dock');
+      const r = d && d.offsetParent ? d.getBoundingClientRect() : null;
+      for (let y = Math.min(bottom, r && r.height ? r.top : innerHeight) - 12; y > top; y -= 6) {
+        const e = document.elementFromPoint(x, y);
+        if (e && !e.closest('.cal-item') && e.closest('.cal-col')?.dataset.daykey === k) return y;
+      }
+      return null;
+    }, [key, box.x + box.width / 2, box.y, box.y + box.height]);
+    expect(y != null, 'no empty spot in the column of the day');
+    await page.mouse.click(box.x + box.width / 2, y);
     await sleep(900);
   }
   expect(await page.isVisible('#td-day') && !(await page.isVisible('#td-cal')), 'the click on a day did not open «День»');
@@ -3340,8 +3349,12 @@ await step('recording time opens the studio', async () => {
   await sleep(300);
   r = await page.evaluate(() => [state.appView, window.__stops]);
   expect(r[0] === 'studio' && r[1] === 0, `the dot stopped the recording: ${r}`);
-  // in the studio the time does nothing more (inert); «Стоп», a button of its own, stops
+  // in the studio the capsule gives way to the studio's own buttons (hidden, inert, its place kept); elsewhere
+  // «Стоп», a button of its own, stops
   await page.evaluate(() => recButtonClick());
+  const away = await page.evaluate(() => { const w = document.getElementById('tb-rec-wrap'); return w.hasAttribute('inert') && getComputedStyle(w).visibility === 'hidden'; });
+  expect(away, 'the capsule still shows in the studio');
+  await page.evaluate(() => switchAppView('home'));
   await page.click('#tb-rec-stop');
   await sleep(200);
   expect(await page.evaluate(() => window.__stops) === 1, 'only «Стоп» must stop the recording');
@@ -4629,8 +4642,8 @@ await step('week load scaled by its hours', async () => {
     dbSave({ charts: keep });
     return out;
   });
-  expect(r.cols[1] > 70 && r.off && r.at === '100.0%' && /выше шкалы/.test(r.tip), `a short week: ${JSON.stringify(r)}`);
-  expect(!r.full.off && r.full.at === '80.0%', `a week near the norm: ${JSON.stringify(r.full)}`);
+  expect(r.cols[1] > 70 && r.off && parseFloat(r.at) === 100 && /выше шкалы/.test(r.tip), `a short week: ${JSON.stringify(r)}`);
+  expect(!r.full.off && parseFloat(r.full.at) === 80, `a week near the norm: ${JSON.stringify(r.full)}`);
 });
 
 // A recording at night does not stretch the day's scale over the empty hours up to the working day: two or more empty
