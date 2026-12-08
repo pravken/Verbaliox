@@ -472,9 +472,11 @@ def _recorded_during(rule: Dict[str, Any]) -> set:
     try:
         with _db_lock:
             conn = get_connection()
-            rows = conn.execute(f"SELECT id, recorded_at, created_at FROM meetings WHERE status IN ({','.join('?' * len(_WORKING))})"
-                                f" AND source != 'dictation'", _WORKING).fetchall()
-            conn.close()
+            try:
+                rows = conn.execute(f"SELECT id, recorded_at, created_at FROM meetings WHERE status IN ({','.join('?' * len(_WORKING))})"
+                                    f" AND source != 'dictation'", _WORKING).fetchall()
+            finally:
+                conn.close()
     except Exception:
         return set()
     found = set()
