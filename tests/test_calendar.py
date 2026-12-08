@@ -169,6 +169,20 @@ class OutlookCalendarTest(unittest.TestCase):
         got = [calendar_outlook.parse(one.replace('}', f',"response":{n}}}'))[0]["response"] for n in (0, 1, 2, 3, 4, 5)]
         self.assertEqual(got, ["", "accepted", "tentative", "accepted", "declined", ""])
 
+    def test_a_meeting_cancelled_by_its_title_is_left_out(self):
+        """Found by the user: Outlook kept «Canceled: …» in the calendar as an ordinary meeting, shown as going on with
+        «Записать»; the word before the title says it was cancelled (Outlook, Exchange, in several languages)."""
+        from app import calendar_outlook
+
+        item = '{{"uid":"{u}","title":"{t}","start":"2026-10-26T15:00:00","end":"2026-10-26T16:00:00","attendees":[]}}'
+        titles = ["Canceled: Sync of the team", "Cancelled: Sync", "Отменено: Планёрка", "Планёрка", "Why canceled: a talk"]
+        text = "[" + ",".join(item.format(u=i, t=t) for i, t in enumerate(titles)) + "]"
+        self.assertEqual([e["title"] for e in calendar_outlook.parse(text)], ["Планёрка", "Why canceled: a talk"])
+        ics = ("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nSUMMARY:Canceled: Sync\nDTSTART:20261026T150000\nDTEND:20261026T160000\n"
+               "END:VEVENT\nBEGIN:VEVENT\nUID:b\nSUMMARY:Sync\nDTSTART:20261026T150000\nDTEND:20261026T160000\nEND:VEVENT\n"
+               "END:VCALENDAR\n")
+        self.assertEqual([e["title"] for e in calendar_ics.parse(ics)], ["Sync"])
+
     def test_outlook_source_feeds_the_calendar(self):
         from app import calendar_outlook
 
