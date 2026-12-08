@@ -132,6 +132,18 @@ await step('import window', async () => {
     expect(stages.join() === 'Звук,Текст,Голоса,Итоги', `the stages: ${stages}`);
     expect(await page.evaluate(() => !!document.getElementById('upload-language').closest('.imp-stg[data-stage="text"]')), 'the language is not in the stage «Текст»');
     expect(await page.$$eval('#imp-sound .imp-sw', els => els.map(e => e.dataset.key).join()) === 'denoise,loudnorm,leveling,vad', 'the switches of «Звук»');
+    // the estimate in the narrow stage «Текст» wraps to two lines, and stays inside its frame (reported by the user: a
+    // fixed height let the lines out)
+    const eta = await page.evaluate(() => {
+      const e = document.getElementById('imp-eta'), was = [e.className, document.getElementById('imp-eta-text').innerHTML];
+      e.classList.remove('hidden');
+      document.getElementById('imp-eta-text').innerHTML = 'Займёт около <b>12 мин</b> · <span class="imp-eta-dev">NVIDIA GeForce RTX 3090</span>';
+      const b = e.getBoundingClientRect(), tx = document.getElementById('imp-eta-text').getBoundingClientRect();
+      const out = { inStage: !!e.closest('.imp-stg[data-stage="text"]'), box: [b.top, b.bottom].map(Math.round), text: [tx.top, tx.bottom].map(Math.round), lines: Math.round(tx.height / 15) };
+      [e.className, document.getElementById('imp-eta-text').innerHTML] = was;
+      return out;
+    });
+    expect(eta.inStage && eta.lines >= 2 && eta.text[0] >= eta.box[0] && eta.text[1] <= eta.box[1], `the estimate is out of its frame: ${JSON.stringify(eta)}`);
     // a mode fills the stages
     await page.click('#imp-presets [data-preset="sub"]');
     await sleep(150);
