@@ -273,7 +273,7 @@ def series_features(m: Dict[str, Any]) -> List[int]:
     tags = feature_map()
     key = lambda r: (series._when(r), r["id"])  # noqa: E731 - recorded in the same second: the one added later
     earlier = sorted((r for r in series.series_meetings(int(sid)) if r["id"] != m["id"] and tags.get(r["id"])), key=key)
-    before = [r for r in earlier if key(r) <= key(m)] or earlier
+    before = [r for r in earlier if key(r) <= key(m)]  # only earlier ones: an old recording added later takes none
     return list(tags[before[-1]["id"]]) if before else []
 
 
@@ -285,15 +285,19 @@ def title_features(m: Dict[str, Any]) -> List[int]:
             if any(_mentions(title, p) for p in [f["name"], *split_list(f.get("keywords"))])]
 
 
-def apply_series_rule(meeting_id: int) -> List[int]:
+def apply_series_rule(meeting_id: int, by_title: Optional[bool] = None) -> List[int]:
     """A new meeting gets its features without a question, when it has none of its own: the ones of
-    its series (series_features), and the ones its title names. One the user removed from this
-    meeting is not put back."""
+    its series (series_features), and the ones its title names while «Предлагать фичу для новой записи»
+    is on (by_title; None: as the setting says). One the user removed from this meeting is not put back."""
     m = get_meeting(meeting_id)
     if not m or feature_map([meeting_id]).get(meeting_id):
         return []
+    if by_title is None:
+        from app.database import get_all_settings
+
+        by_title = (get_all_settings().get("feature_suggest") or "true").lower() == "true"
     no = _declined(meeting_id)
-    ids = [f for f in dict.fromkeys(series_features(m) + title_features(m)) if f not in no]
+    ids = [f for f in dict.fromkeys(series_features(m) + (title_features(m) if by_title else [])) if f not in no]
     return set_meeting_features(meeting_id, ids) if ids else []
 
 

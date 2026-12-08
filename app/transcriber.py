@@ -2382,7 +2382,7 @@ def _after_transcription(
         # put on at once: the series' features and the ones the title names (asked by the user: no
         # question about a feature known already); else the analysis model's guess, for ✓ / ✕
         suggest_on = settings.get("feature_suggest", "true").lower() == "true"
-        if not features.apply_series_rule(meeting_id) and suggest_on and not features.suggest_by_title(meeting_id) \
+        if not features.apply_series_rule(meeting_id, by_title=suggest_on) and suggest_on and not features.suggest_by_title(meeting_id) \
                 and with_llm and features.list_features() \
                 and llm_targets.available(settings):
             features.suggest(meeting_id)

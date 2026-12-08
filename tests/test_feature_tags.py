@@ -111,6 +111,23 @@ class FeatureTagsTest(unittest.TestCase):
         features.set_meeting_features(mid, [pay["id"]])  # chosen again: no longer turned down
         features.set_meeting_features(mid, [])
         self.assertEqual(features.apply_series_rule(self._meeting("Синк без темы")), [])
+        # «Предлагать фичу для новой записи» off: the title puts nothing on (found in a review)
+        self.assertEqual(features.apply_series_rule(self._meeting("[Платежи] итоги"), by_title=False), [])
+
+    def test_the_earliest_meeting_of_a_series_takes_no_feature_of_later_ones(self):
+        pay = features.create_feature("Платежи")
+        from app.database import get_connection
+        from app.series import create_series
+
+        sid = create_series("Еженедельная встреча")
+        later, old = self._meeting("Еженедельная встреча"), self._meeting("Еженедельная встреча")
+        conn = get_connection()
+        for mid, when in ((later, "2026-12-01T10:00:00"), (old, "2026-01-12T10:00:00")):
+            conn.execute("UPDATE meetings SET series_id = ?, recorded_at = ? WHERE id = ?", (sid, when, mid))
+        conn.commit()
+        conn.close()
+        features.set_meeting_features(later, [pay["id"]])
+        self.assertEqual(features.apply_series_rule(old), [])
 
     def test_the_model_only_suggests_and_a_no_is_remembered(self):
         pay, search = features.create_feature("Платежи"), features.create_feature("Поиск")
