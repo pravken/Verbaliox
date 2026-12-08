@@ -4533,6 +4533,15 @@ html[data-ui-level="basic"] .td-body .td-cards { display: flex; align-items: str
 .pv-task-t span { font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
 .pv-task-t:disabled { cursor: default; }
 .pv-task-due { flex: none; font-size: var(--fs-caption); color: var(--hc-dim, #AEAEB2); }
+.pv-talk-card { grid-column: 1 / -1; }
+.pv-talk { display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+.pv-talk-stats { display: grid; grid-template-columns: repeat(4, minmax(110px, auto)); gap: 4px 24px; }
+.pv-talk-s { display: flex; flex-direction: column; gap: 2px; }
+.pv-talk-s b { font-size: 20px; font-weight: 600; color: #F2F2F7; font-variant-numeric: tabular-nums; }
+.pv-talk-s span { font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
+.pv-talk-bars { flex: 1 1 200px; display: flex; align-items: flex-end; gap: 4px; height: 48px; min-width: 160px; }
+.pv-talk-b { flex: 1 1 0; max-width: 22px; padding: 0; border: 0; border-radius: 3px 3px 0 0; background: var(--accent); opacity: .75; cursor: pointer; }
+.pv-talk-b:hover, .pv-talk-b:focus-visible { opacity: 1; }
 .pv-empty { margin: 0; padding: 4px 0 6px; color: var(--hc-dim, #8E8E93); }
 @media (max-width: 1240px) { .pv-grid { grid-template-columns: minmax(0, 1fr); } .pv-body { grid-template-columns: 250px minmax(0, 1fr); } }
 .tk-btn.hidden { display: none; }

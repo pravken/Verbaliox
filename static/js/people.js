@@ -1122,6 +1122,7 @@ function drawPeopleCard() {
       ${p.kind === 'dept' ? '' : `<button class="tk-btn" data-click="peopleCardMe" title="${escapeHtml(t('spMeTip'))}">${escapeHtml(t(p.is_me ? 'spNotMe' : 'spMe'))}</button>`}
     </div>
     <div class="pv-grid">
+      ${pvTalkCard(data)}
       ${pultCard(t('pcTasks'), done ? `${open.length} · ${t('pcDoneN').replace('{n}', () => String(done))}` : open.length, 'task',
         open.length ? `<div class="pv-list-in">${open.map(task).join('')}</div>` : `<p class="pv-empty">${escapeHtml(t('pcNoTasks'))}</p>`)}
       ${group('pcSpoke', data.spoke, 'meet', r => rec(r))}
@@ -1129,6 +1130,30 @@ function drawPeopleCard() {
       ${group('pcInvited', data.invited, 'people', r => rec(r))}
       ${nothing ? pultCard(t('pcSpoke'), 0, 'meet', `<p class="pv-empty">${escapeHtml(t('pcNothing'))}</p>`) : ''}
     </div>`;
+}
+
+// How the person takes part: recordings, time spoken, the average share of the talk and the last meeting,
+// with the minutes spoken in the last recordings as small bars (oldest left)
+function pvTalkCard(data) {
+  const tk = data.talk;
+  if (!tk || !tk.recordings) return '';
+  const stat = (v, k) => `<div class="pv-talk-s"><b>${escapeHtml(v)}</b><span>${escapeHtml(t(k))}</span></div>`;
+  const rows = data.spoke.slice(0, 12).reverse();
+  const top = Math.max(...rows.map(r => r.seconds || 0), 1);
+  const bars = rows.map(r => {
+    const h = Math.max(4, Math.round(100 * (r.seconds || 0) / top));
+    const tip = `${pcDate(r.date)} · ${r.title || ''} · ${hmDuration(r.seconds) || t('pvTalkUnderMin')}`;
+    return `<button class="pv-talk-b" style="height:${h}%" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}" ${pageCall('click', 'openPersonRecord', [Number(r.meeting_id), Number(r.first_at || 0)])}></button>`;
+  }).join('');
+  return pultCard(t('pvTalk'), '', 'meet', `<div class="pv-talk">
+      <div class="pv-talk-stats">
+        ${stat(String(tk.recordings), 'pvTalkRecs')}
+        ${stat(hmDuration(tk.seconds) || t('pvTalkUnderMin'), 'pvTalkTime')}
+        ${stat(tk.share != null ? `${Math.round(tk.share * 100)} %` : '—', 'pvTalkShare')}
+        ${stat(tk.last ? pcDate(tk.last) : '—', 'pvTalkLast')}
+      </div>
+      <div class="pv-talk-bars" role="group" aria-label="${escapeHtml(t('pvTalkBars'))}">${bars}</div>
+    </div>`, 'pv-talk-card');
 }
 
 function openContacts() { switchAppView('people'); }

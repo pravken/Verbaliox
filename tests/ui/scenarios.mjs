@@ -880,6 +880,23 @@ await step('people section', async () => {
   expect(r.view && r.rows >= 3 && r.cards >= 2 && r.on, `people: ${JSON.stringify(r)}`);
 });
 
+// A person's card: a full-width summary of their part in the talk (recordings, time, share, last), a bar per
+// recording that opens it
+await step('person card: part in the talk', async () => {
+  const r = await page.evaluate(async () => {
+    for (const row of document.querySelectorAll('#pv-list .pv-row')) {
+      row.click();
+      for (let i = 0; i < 20 && !document.querySelector('.pv-talk-card'); i++) await new Promise(res => setTimeout(res, 100));
+      if (document.querySelector('.pv-talk-card')) break;
+    }
+    const card = document.querySelector('.pv-talk-card'), grid = document.querySelector('#pv-card .pv-grid');
+    if (!card) return { card: false };
+    return { card: true, stats: card.querySelectorAll('.pv-talk-s').length, bars: card.querySelectorAll('.pv-talk-b').length,
+      spoke: PV.card.spoke.length, full: Math.abs(card.getBoundingClientRect().width - grid.getBoundingClientRect().width) < 2 };
+  });
+  expect(r.card && r.stats === 4 && r.bars === Math.min(12, r.spoke) && r.full, `person talk: ${JSON.stringify(r)}`);
+});
+
 // Ассистент: the field has a send button; an answer's sources are moments «▶ 00:24» in the text, and under it
 // each recording by its full name with its moments
 await step('assistant sources', async () => {
