@@ -5570,7 +5570,7 @@ await step('queue window analysis row', async () => {
     await until(() => !!document.querySelector('#q-pop .qd-now'), 'the drawer does not show the job running');
     const now = await page.evaluate(() => {
       const box = document.querySelector('#q-pop .qd-now');
-      const [skip, stop] = [box.querySelector('.qd-skip'), box.querySelector('.qd-stop')].map(b => {
+      const [skip, stop] = [box.querySelector('.qd-pause-btn'), box.querySelector('.qd-stop')].map(b => {
         const r = b.getBoundingClientRect(), range = document.createRange();
         range.selectNodeContents(b);
         const tr = range.getBoundingClientRect();
@@ -5583,7 +5583,10 @@ await step('queue window analysis row', async () => {
     expect(now.title === 'Обзор квартала', `the job running: ${now.title}`);
     expect(now.steps.join() === 'Звук:done,Текст:on,Голоса:qd-can,Итоги:qd-can', `the steps: ${now.steps}`);
     expect(now.meta.endsWith('40%'), `the progress: ${now.meta}`);
-    expect(now.skip.label === 'Без итогов' && !now.skip.off && now.skip.tip === 'Отменить только анализ: расшифровка продолжится', `«Без итогов»: ${JSON.stringify(now.skip)}`);
+    // «Пауза» next to «Остановить» (reported by the user: only a switch at the foot, out of sight); the switch at the
+    // foot is not shown while the job runs (no second «Пауза»)
+    expect(now.skip.label === 'Пауза' && !now.skip.off && /Расшифровка остановится/.test(now.skip.tip), `«Пауза»: ${JSON.stringify(now.skip)}`);
+    expect(await page.locator('#q-pop #qd-pause').count() === 0, 'a second «Пауза» at the foot while the job runs');
     expect(now.stop.label === 'Остановить' && Math.abs(now.skip.w - now.stop.w) < 0.5 && Math.abs(now.stop.mid - now.stop.text) <= 1 && Math.abs(now.skip.mid - now.skip.text) <= 1,
       `the two buttons are not of one width with their words centred: ${JSON.stringify(now)}`);
     // «Дальше»: the other recording and its analysis, each with its ✕ at the same place; the running one's analysis is not listed
@@ -5593,16 +5596,16 @@ await step('queue window analysis row', async () => {
     expect(rows[1].tip === 'Отменить только анализ: расшифровка продолжится' && rows[0].x === rows[1].x, `the ✕ of «Дальше»: ${JSON.stringify(rows)}`);
     expect(await page.locator('#q-pop .qd-go').count() === 0, '«Начать сейчас» on a row nothing holds');
     if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/queue-analysis-row.png` });
-    await page.click('#q-pop .qd-skip');
-    await until(() => document.querySelector('#q-pop .qd-steps li:last-child')?.classList.contains('skip'), '«Итоги» is not struck out after «Без итогов»');
-    expect(cancelled.length === 1 && /\/api\/queue\/9931\/analysis\/cancel$/.test(cancelled[0]), `the analysis cancel: ${cancelled}`);
-    expect(whole.length === 0, 'the cancel of the analysis cancelled the transcription');
-    expect(await page.isDisabled('#q-pop .qd-skip'), '«Без итогов» stays active with no analysis left');
-    await until(() => document.getElementById('toast')?.textContent.includes('Анализ отменён'), 'the cancel said nothing');
+    // «Пауза»: the whole queue paused, the switch at the foot says so
+    await page.route('**/api/queue/pause', r => json(r, { paused: true }));
+    await page.click('#q-pop .qd-pause-btn');
+    await until(() => state.queuePaused === true, '«Пауза» did not pause the queue');
+    await page.unroute('**/api/queue/pause');
+    await page.evaluate(() => { state.queuePaused = false; renderStatusbar(); });
     // the waiting recording's analysis: its ✕ cancels only it
     await page.click('#q-pop .qd-next .qd-row[data-kind="analysis"] .q-x');
     await until(() => document.querySelectorAll('#q-pop .qd-next .qd-row').length === 1, 'the analysis row did not go');
-    expect(cancelled.length === 2 && /\/api\/queue\/9932\/analysis\/cancel$/.test(cancelled[1]) && whole.length === 0, `the second cancel: ${cancelled} ${whole}`);
+    expect(cancelled.length === 1 && /\/api\/queue\/9932\/analysis\/cancel$/.test(cancelled[0]) && whole.length === 0, `the cancel of the analysis: ${cancelled} ${whole}`);
     await page.evaluate(() => closeQueueDrawer());
   } finally {
     await page.unroute('**/api/queue');
@@ -5650,7 +5653,6 @@ await step('queue window: the steps to come are turned off and on', async () => 
     await sleep(300);
     const b = await steps();
     expect(b[2].pressed === 'false' && b[2].tip === 'Разделить по голосам' && b[3].pressed === 'false' && b[3].tip === 'Подготовить итоги', `off: ${JSON.stringify(b)}`);
-    expect(await page.isDisabled('#q-pop .qd-skip'), '«Без итогов» active with no analysis left');
     expect(b.every((x, i) => x.at === a[i].at), `the steps moved: ${JSON.stringify([a, b])}`);
     if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/queue-steps-off.png` });
     await page.click('#q-pop .qd-now .qd-steps li:nth-child(4) button');
@@ -6375,13 +6377,13 @@ await step('processing chip and drawer', async () => {
     expect(done != null, 'no finished recording in the demo data');
     const doneRows = await page.$$eval('#q-pop .qd-done .qd-row', els => els.map(e => e.textContent));
     expect(doneRows.length >= 1 && doneRows[0].includes('09:17'), `«Готово сегодня»: ${doneRows}`);
-    // «Пауза обработки»: the switch pauses the queue and lets it go again
-    await page.click('#qd-pause');
-    await until(() => state.queuePaused === true && document.getElementById('qd-pause').checked, 'the switch did not pause the queue');
+    // «Пауза» on the card of the job running pauses the queue, «Продолжить» in its place lets it go again
+    await page.click('#q-pop .qd-pause-btn');
+    await until(() => state.queuePaused === true && document.querySelector('#q-pop .qd-pause-btn')?.textContent === 'Продолжить', '«Пауза» did not pause the queue');
     // the job running stands still on «Пауза» (app/transcriber._hold_if_paused): no time left is told
     expect(await page.evaluate(() => jobTiming({ id: -1, started_at: Date.now() / 1000 - 120 }, 40) === null), 'a time left on «Пауза»');
-    await page.click('#qd-pause');
-    await until(() => state.queuePaused === false && !document.getElementById('qd-pause').checked, 'the switch did not let the queue go');
+    await page.click('#q-pop .qd-pause-btn');
+    await until(() => state.queuePaused === false && document.querySelector('#q-pop .qd-pause-btn')?.textContent === 'Пауза', '«Продолжить» did not let the queue go');
     if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/processing-drawer.png` });
     await page.click('#q-pop .qd-done .qd-row');
     await until(() => !qd.open && state.activeMeeting && state.activeMeeting.id === window._qdKeep.id, 'a finished recording did not open');

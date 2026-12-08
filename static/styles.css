@@ -5540,7 +5540,7 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .qd-empty b { font-size: var(--fs-body, 13px); font-weight: 600; color: var(--hc, #F5F5F7); }
 .qd-empty span { font-size: var(--fs-caption); color: var(--hc-dim, #AEAEB2); }
 .qd-val { font-variant-numeric: tabular-nums; }
-.qd-skip:disabled { cursor: default; }
+.qd-pause-btn:disabled { cursor: default; }
 .qd-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 6px; margin: 0 -6px; border-top: 1px solid var(--line); border-radius: 0; }
 .qd-row:first-child { border-top: 0; }
 .qd-link { cursor: pointer; }

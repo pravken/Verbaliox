@@ -271,8 +271,6 @@ function qdNowHtml(run) {
   const left = mins == null ? '' : mins < 1 ? t('qdLeftUnder') : t('qdLeft').replace('{n}', () => mins);
   const stage = run.cancelling ? t('queueCancelling') : serverText(m.stage_text || run.stage_text || '') || queueKindLabel(run);
   const cancel = queueCancelCall(run);
-  const skipOn = !!follow && !run.cancelling;
-  const skipTip = t(skipOn ? 'tipQueueCancelAnalysis' : 'qdSkipNone');
   return `<div class="qd-sec">${escapeHtml(t('qdNow'))}</div>`
     + `<div class="qd-now" data-kind="${escapeHtml(run.kind || '')}">`
     + `<div class="qd-title"><button type="button" class="qd-n" ${pageCall('click', 'queueOpen', [run.id])} title="${escapeHtml(t('jobsOpenTip').replace('{title}', () => run.title || ''))}">${escapeHtml(run.title || '')}</button>`
@@ -281,7 +279,10 @@ function qdNowHtml(run) {
     + (hand ? '<div class="qd-prog qd-busy"><i></i></div>' : `<div class="qd-prog"><i style="width:${Math.max(2, pct)}%"></i></div>`)
     + `<div class="qd-meta"><span class="qd-stage">${escapeHtml(stage)}${hand ? '' : ` · ${pct}%`}</span><span class="qd-left">${escapeHtml(hand ? '' : left)}</span></div>`
     + `<div class="qd-acts">`
-    + `<button type="button" class="st-btn st-btn-sm qd-skip" ${skipOn ? pageCall('click', 'cancelQueueAnalysis', [Number(run.id) || 0]) : 'disabled'} title="${escapeHtml(skipTip)}">${escapeHtml(t('qdSkipSummary'))}</button>`
+    // «Пауза» of the whole queue next to «Остановить» (reported by the user: only a switch at the foot of the drawer,
+    // out of sight); «Без итогов» left: the step «Итоги» turns the analysis off, «Остановить» breaks one running off
+    + `<button type="button" class="st-btn st-btn-sm qd-pause-btn" aria-pressed="${!!state.queuePaused}" ${run.cancelling ? 'disabled' : 'data-click="toggleQueuePause"'} `
+    + `title="${escapeHtml(t(state.queuePaused ? 'qdResumeHint' : 'qdPauseHint'))}">${escapeHtml(t(state.queuePaused ? 'qdResumeBtn' : 'qdPauseBtn'))}</button>`
     + `<button type="button" class="st-btn st-btn-sm qd-stop" ${run.cancelling ? 'disabled' : pageCall('click', cancel.fn, [Number(run.id) || 0])} title="${escapeHtml(cancel.tip)}">${escapeHtml(t('qdStop'))}</button>`
     + `</div></div>`;
 }
@@ -371,10 +372,12 @@ function renderQueueDrawer() {
       + `<div class="qd-list qd-done">${done.map(qdDoneRow).join('')}</div>`;
   }
   const paused = !!state.queuePaused;
-  html += `<div class="qd-foot"><label class="qd-pause"><input type="checkbox" role="switch" class="vs-switch" id="qd-pause" data-change="toggleQueuePause"${paused ? ' checked' : ''}>`
+  // the switch of the pause while nothing runs (a job running has «Пауза» / «Продолжить» on its card)
+  if (!run) html += `<div class="qd-foot"><label class="qd-pause"><input type="checkbox" role="switch" class="vs-switch" id="qd-pause" data-change="toggleQueuePause"${paused ? ' checked' : ''}>`
     + `<span>${escapeHtml(t('qdPause'))}<small>${escapeHtml(t('qdPauseHint'))}</small></span></label>`
     + (items.length ? `<button type="button" data-click="cancelWholeQueue" class="st-btn st-btn-sm st-btn-ghost qd-cancel-all">${escapeHtml(t('queueCancelAllOk'))}</button>` : '')
     + '</div>';
+  else if (items.length > 1) html += `<div class="qd-foot"><span class="flex-1"></span><button type="button" data-click="cancelWholeQueue" class="st-btn st-btn-sm st-btn-ghost qd-cancel-all">${escapeHtml(t('queueCancelAllOk'))}</button></div>`;
   if (html === qd.html) return;
   qd.html = html;
   const keep = pop.scrollTop;
