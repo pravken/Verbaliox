@@ -252,17 +252,25 @@ function qdNowHtml(run) {
   const step = chain ? qdStep(run) : -1;
   // «Итоги» comes only when an analysis follows (or runs)
   const summary = run.kind === 'analysis' || !!follow;
+  // «Голоса» and «Итоги» of a transcription, not begun yet, turn off and on by a click (asked by the user: what to
+  // prepare chosen right here); off: struck out (set_queue_step in app/transcriber.py)
+  const voices = run.voices !== false;
   const steps = chain ? `<ol class="qd-steps">${QD_STEPS.map((k, i) => {
-    const cls = i < step ? 'done' : i === step ? 'on' : i === 3 && !summary ? 'skip' : '';
+    const off = (i === 2 && !voices) || (i === 3 && !summary);
+    const cls = i < step ? 'done' : i === step ? 'on' : off ? 'skip' : '';
     const dot = cls === 'done' ? '✓' : cls === 'on' ? '<i></i>' : '';
-    return `<li class="${cls}"><span class="qd-dot">${dot}</span>${escapeHtml(t(k))}</li>`;
+    const inner = `<span class="qd-dot">${dot}</span>${escapeHtml(t(k))}`;
+    const can = run.kind === 'transcribe' && !run.cancelling && i > step && i >= 2;
+    if (!can) return `<li class="${cls}">${inner}</li>`;
+    const key = i === 2 ? 'voices' : 'summary';
+    const tip = t(`qdStep_${key}_${off ? 'on' : 'off'}`);
+    return `<li class="${[cls, 'qd-can'].filter(Boolean).join(' ')}"><button type="button" class="qd-st-btn" aria-pressed="${!off}" title="${escapeHtml(tip)}" `
+      + `${pageCall('click', 'qdToggleStep', [Number(run.id) || 0, key, off])}>${inner}</button></li>`;
   }).join('')}</ol>` : '';
   const mins = run.cancelling ? null : qdLeftMin(run, pct);
   const left = mins == null ? '' : mins < 1 ? t('qdLeftUnder') : t('qdLeft').replace('{n}', () => mins);
   const stage = run.cancelling ? t('queueCancelling') : serverText(m.stage_text || run.stage_text || '') || queueKindLabel(run);
   const cancel = queueCancelCall(run);
-  const skipOn = !!follow && !run.cancelling;
-  const skipTip = t(skipOn ? 'tipQueueCancelAnalysis' : 'qdSkipNone');
   return `<div class="qd-sec">${escapeHtml(t('qdNow'))}</div>`
     + `<div class="qd-now" data-kind="${escapeHtml(run.kind || '')}">`
     + `<div class="qd-title"><button type="button" class="qd-n" ${pageCall('click', 'queueOpen', [run.id])} title="${escapeHtml(t('jobsOpenTip').replace('{title}', () => run.title || ''))}">${escapeHtml(run.title || '')}</button>`
@@ -271,9 +279,26 @@ function qdNowHtml(run) {
     + (hand ? '<div class="qd-prog qd-busy"><i></i></div>' : `<div class="qd-prog"><i style="width:${Math.max(2, pct)}%"></i></div>`)
     + `<div class="qd-meta"><span class="qd-stage">${escapeHtml(stage)}${hand ? '' : ` · ${pct}%`}</span><span class="qd-left">${escapeHtml(hand ? '' : left)}</span></div>`
     + `<div class="qd-acts">`
-    + `<button type="button" class="st-btn st-btn-sm qd-skip" ${skipOn ? pageCall('click', 'cancelQueueAnalysis', [Number(run.id) || 0]) : 'disabled'} title="${escapeHtml(skipTip)}">${escapeHtml(t('qdSkipSummary'))}</button>`
+    // «Пауза» of the whole queue next to «Остановить» (reported by the user: only a switch at the foot of the drawer,
+    // out of sight); «Без итогов» left: the step «Итоги» turns the analysis off, «Остановить» breaks one running off
+    + `<button type="button" class="st-btn st-btn-sm qd-pause-btn" aria-pressed="${!!state.queuePaused}" ${run.cancelling ? 'disabled' : 'data-click="toggleQueuePause"'} `
+    + `title="${escapeHtml(t(state.queuePaused ? 'qdResumeHint' : 'qdPauseHint'))}">${escapeHtml(t(state.queuePaused ? 'qdResumeBtn' : 'qdPauseBtn'))}</button>`
     + `<button type="button" class="st-btn st-btn-sm qd-stop" ${run.cancelling ? 'disabled' : pageCall('click', cancel.fn, [Number(run.id) || 0])} title="${escapeHtml(cancel.tip)}">${escapeHtml(t('qdStop'))}</button>`
     + `</div></div>`;
+}
+
+// A step of the transcription running turned off or on: shown at once, the queue read again after
+async function qdToggleStep(id, step, on) {
+  const run = (state.queue || []).find(q => q.id === id && q.kind === 'transcribe');
+  if (run && step === 'voices') run.voices = on;
+  if (step === 'summary' && !on) state.queue = (state.queue || []).filter(q => !(q.id === id && q.kind === 'analysis' && q.state !== 'running'));
+  if (step === 'summary' && on && run) state.queue = [...(state.queue || []), { ...run, kind: 'analysis', follows: true, state: 'waiting', key: `${id}:analysis` }];
+  renderQueueDrawer();
+  const res = await fetch(`/api/queue/${Number(id) || 0}/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ step, on: !!on }) }).catch(() => null);
+  if (!res || !res.ok) showError(res ? errorText(await readJson(res), res) : t('errorGeneric'));
+  if (typeof loadQueue === 'function') await loadQueue().catch(() => {});
+  renderQueueDrawer();
 }
 
 function qdNextRow(q) {
@@ -347,10 +372,12 @@ function renderQueueDrawer() {
       + `<div class="qd-list qd-done">${done.map(qdDoneRow).join('')}</div>`;
   }
   const paused = !!state.queuePaused;
-  html += `<div class="qd-foot"><label class="qd-pause"><input type="checkbox" role="switch" class="vs-switch" id="qd-pause" data-change="toggleQueuePause"${paused ? ' checked' : ''}>`
+  // the switch of the pause while nothing runs (a job running has «Пауза» / «Продолжить» on its card)
+  if (!run) html += `<div class="qd-foot"><label class="qd-pause"><input type="checkbox" role="switch" class="vs-switch" id="qd-pause" data-change="toggleQueuePause"${paused ? ' checked' : ''}>`
     + `<span>${escapeHtml(t('qdPause'))}<small>${escapeHtml(t('qdPauseHint'))}</small></span></label>`
     + (items.length ? `<button type="button" data-click="cancelWholeQueue" class="st-btn st-btn-sm st-btn-ghost qd-cancel-all">${escapeHtml(t('queueCancelAllOk'))}</button>` : '')
     + '</div>';
+  else if (items.length > 1) html += `<div class="qd-foot"><span class="flex-1"></span><button type="button" data-click="cancelWholeQueue" class="st-btn st-btn-sm st-btn-ghost qd-cancel-all">${escapeHtml(t('queueCancelAllOk'))}</button></div>`;
   if (html === qd.html) return;
   qd.html = html;
   const keep = pop.scrollTop;

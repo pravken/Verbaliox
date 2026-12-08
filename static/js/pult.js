@@ -558,10 +558,12 @@ function ldRowsHtml(sys, own, gpu, ram, notes, noGpu) {
       own.ram_gb != null ? gbText(own.ram_gb) : '', own.ram_gb != null ? `Verbaliox: ${gbText(own.ram_gb)}` : '');
   } else if (noGpu) html += row('RAM', 0, 0, '—', '', '');
   if (gpu) {
-    const approx = own.gpu_exact ? '' : '≈';
-    html += row('GPU', pct(gpu.used_gb, gpu.total_gb), pct(own.gpu_gb, gpu.total_gb), gbPair(gpu.used_gb, gpu.total_gb),
-      own.gpu_gb != null ? `${approx}${gbText(own.gpu_gb)}` : '',
-      own.gpu_gb != null ? `Verbaliox: ${approx}${gbText(own.gpu_gb)}${own.gpu_exact ? '' : `\n${t('ldGpuApprox')}`}` : '');
+    // «≈» apart from the number (glued to «0» in the mono font it read as «8», reported by the user); nothing on the
+    // card is «0 ГБ» without «≈», a little is «< 0,1 ГБ»
+    const g = own.gpu_gb;
+    const ownGpu = g == null ? '' : g > 0 && g < 0.05 ? `< ${gbText(0.1)}` : !g || own.gpu_exact ? gbText(g) : `≈\u00A0${gbText(g)}`;
+    html += row('GPU', pct(gpu.used_gb, gpu.total_gb), pct(g, gpu.total_gb), gbPair(gpu.used_gb, gpu.total_gb),
+      ownGpu, g != null ? `Verbaliox: ${ownGpu}${own.gpu_exact ? '' : `\n${t('ldGpuApprox')}`}` : '');
   } else if (noGpu) html += row('GPU', 0, 0, noGpu[0], '', noGpu[1]);
   return html;
 }

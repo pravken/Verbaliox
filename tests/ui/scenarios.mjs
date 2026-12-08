@@ -132,6 +132,18 @@ await step('import window', async () => {
     expect(stages.join() === 'Звук,Текст,Голоса,Итоги', `the stages: ${stages}`);
     expect(await page.evaluate(() => !!document.getElementById('upload-language').closest('.imp-stg[data-stage="text"]')), 'the language is not in the stage «Текст»');
     expect(await page.$$eval('#imp-sound .imp-sw', els => els.map(e => e.dataset.key).join()) === 'denoise,loudnorm,leveling,vad', 'the switches of «Звук»');
+    // the estimate in the narrow stage «Текст» wraps to two lines, and stays inside its frame (reported by the user: a
+    // fixed height let the lines out)
+    const eta = await page.evaluate(() => {
+      const e = document.getElementById('imp-eta'), was = [e.className, document.getElementById('imp-eta-text').innerHTML];
+      e.classList.remove('hidden');
+      document.getElementById('imp-eta-text').innerHTML = 'Займёт около <b>12 мин</b> · <span class="imp-eta-dev">NVIDIA GeForce RTX 3090</span>';
+      const b = e.getBoundingClientRect(), tx = document.getElementById('imp-eta-text').getBoundingClientRect();
+      const out = { inStage: !!e.closest('.imp-stg[data-stage="text"]'), box: [b.top, b.bottom].map(Math.round), text: [tx.top, tx.bottom].map(Math.round), lines: Math.round(tx.height / 15) };
+      [e.className, document.getElementById('imp-eta-text').innerHTML] = was;
+      return out;
+    });
+    expect(eta.inStage && eta.lines >= 2 && eta.text[0] >= eta.box[0] && eta.text[1] <= eta.box[1], `the estimate is out of its frame: ${JSON.stringify(eta)}`);
     // a mode fills the stages
     await page.click('#imp-presets [data-preset="sub"]');
     await sleep(150);
@@ -212,13 +224,16 @@ await step('read a recording', async () => {
   await sleep(200);
   const more = await page.$$eval('#text-menu button', els => els.map(e => e.textContent));
   expect(more.some(x => /Распознать заново…/.test(x)) && more.some(x => /Удалить версию/.test(x))
-    && more.some(x => /Показать панель распознавания/.test(x)), `the «⋯» menu: ${more.join(' | ')}`);
-  await page.click('#text-menu button:has-text("Показать панель распознавания")');
-  expect(await page.isVisible('#tx-model-bar'), '«Показать панель распознавания» does not open the panel');
-  await page.click('#tx-more-btn');
-  await sleep(200);
-  await page.click('#text-menu button:has-text("Свернуть панель распознавания")');
-  expect(!(await page.isVisible('#tx-model-bar')), 'the row does not fold back');
+    && !more.some(x => /панель распознавания/.test(x)), `the «⋯» menu: ${more.join(' | ')}`);
+  await page.keyboard.press('Escape');
+  // the panel has its own button beside «Текст: …» (asked by the user: it was hidden in «⋯»), pressed while open
+  const pb = await page.evaluate(() => { const b = document.getElementById('tx-panel-btn'), c = document.getElementById('tx-more-btn');
+    const r = b.getBoundingClientRect(), q = c.getBoundingClientRect(); return { h: r.height, w: r.width, ch: q.height, top: r.top - q.top, icon: !!b.querySelector('svg') }; });
+  expect(pb.icon && pb.h === pb.ch && Math.abs(pb.top) < 1 && pb.w === pb.h, `the panel button: ${JSON.stringify(pb)}`);
+  await page.click('#tx-panel-btn');
+  expect(await page.isVisible('#tx-model-bar') && await page.getAttribute('#tx-panel-btn', 'aria-pressed') === 'true', 'the panel button does not open the panel');
+  await page.click('#tx-panel-btn');
+  expect(!(await page.isVisible('#tx-model-bar')) && await page.getAttribute('#tx-panel-btn', 'aria-pressed') === 'false', 'the row does not fold back');
   expect(!(await page.isVisible('#chapters-bar')), 'the chapters are shown twice');
   await page.click('#tx-view-btn');
   const items = await page.$$eval('#tx-view-menu button', els => els.map(e => e.textContent.trim()));
@@ -227,6 +242,75 @@ await step('read a recording', async () => {
   await page.click('#tx-view-menu button:has-text("Без запинок")');
   expect(await page.evaluate(() => !!state.noFillers) !== before, '«Без запинок» did not switch');
   await page.evaluate(() => txViewToggle('fillers'));
+});
+
+// Recognized by three models (reported by the user: only the two begun were shown): the one still to come and the
+// merge after them are among the versions, waiting
+await step('recognition by several models: the versions to come are shown', async () => {
+  // the recording's own model leads, Whisper Pro runs, a third model waits (GigaAM, or Turbo if GigaAM is its own)
+  const [id, own] = await page.evaluate(() => [state.activeMeeting.id, state.activeMeeting.transcript_model]);
+  const third = own === 'gigaam-v3' ? 'large-v3-turbo' : 'gigaam-v3';
+  await page.route(`**/api/meetings/${id}/precise-models`, r => r.fulfill({ json: { models: [own, 'large-v3', third] } }));
+  await page.route(`**/api/meetings/${id}/transcript-versions/large-v3`, r => r.request().method() === 'GET'
+    ? r.fulfill({ json: { model: 'large-v3', at: '2026-12-08 10:00:00', language: 'ru', speakers: { SPEAKER_00: { name: 'Анна' } },
+      segments: [{ id: 1, start: 0, end: 2, speaker: 'SPEAKER_00', text: 'Версия второй модели' }] } }) : r.fallback());
+  const chips = () => page.evaluate(() => [...document.querySelectorAll('#tx-model-chips .tx-seg-btn')]
+    .map(b => [b.textContent.trim().replace(/^✓/, ''), b.className.match(/is-(busy|wait|done|shown)/)[1], b.disabled, b.getAttribute('aria-checked')]));
+  try {
+    // Whisper Pro at work: GigaAM and the merge wait their turn
+    await page.evaluate(async () => {
+      const m = state.activeMeeting;
+      window.__txWas = { ...m };
+      Object.assign(m, { status: 'transcribing', asr_now: 'large-v3', processing: { ...(m.processing || {}), ensemble: true } });
+      state.txPlan = null; state.txBarOpen = true;
+      renderTxModelBar();
+      for (let i = 0; i < 40 && !(state.txPlan && state.txPlan.models); i++) await new Promise(r => setTimeout(r, 50));
+      await new Promise(r => setTimeout(r, 50));
+    });
+    let c = await chips();
+    const st = Object.fromEntries(c.map(([n, s]) => [n, s]));
+    const thirdName = await page.evaluate(x => formatModelName(x), third);
+    expect(st['Whisper Pro'] === 'busy' && st[thirdName] === 'wait' && c.filter(x => x[1] === 'wait').length === 2,
+      `the versions while three models run: ${JSON.stringify(c)}`);
+    // the third at work, Whisper Pro made: it opens to read (asked by the user: the ones ready could not be clicked)
+    await page.evaluate(x => { window.__txThird = x; }, third);
+    await page.evaluate(() => {
+      const m = state.activeMeeting;
+      Object.assign(m, { asr_now: window.__txThird, transcript_versions: [...(m.transcript_versions || []), { model: 'large-v3', at: '2026-12-08 10:00:00', lines: 1 }] });
+      renderTxModelBar();
+    });
+    c = await chips();
+    const pro = c.find(x => x[0] === 'Whisper Pro'), giga = c.find(x => x[0] === thirdName);
+    expect(pro && pro[2] === false && giga && giga[1] === 'busy' && giga[2] === true, `ready versions are not open while the next runs: ${JSON.stringify(c)}`);
+    await page.click('#tx-model-chips .tx-seg-btn:has-text("Whisper Pro")');
+    await until(() => document.getElementById('transcript-container').textContent.includes('Версия второй модели'), 'the ready version did not open');
+    c = await chips();
+    expect(c.find(x => x[0] === 'Whisper Pro')[3] === 'true', `the version read is not marked: ${JSON.stringify(c)}`);
+    // the recording read again (any place of the page): the version read stays
+    await page.evaluate(() => { const m = state.activeMeeting; state.activeMeeting = { ...m.__txOwn, ...Object.fromEntries(Object.entries(m).filter(([k]) => !['segments', 'speakers', 'transcript_model', 'transcript_at', '__txOwn'].includes(k))) }; renderTranscript(); });
+    expect(await page.evaluate(() => state.activeMeeting.transcript_model === 'large-v3' && !!state.activeMeeting.__txOwn), 'the version read was lost on a reload of the recording');
+    // the recording's own text comes back with its chip
+    const own = await page.evaluate(() => formatModelName(state.activeMeeting.__txOwn.transcript_model));
+    await page.click(`#tx-model-chips .tx-seg-btn:has-text("${own}")`);
+    await until(() => !document.getElementById('transcript-container').textContent.includes('Версия второй модели') && !state.activeMeeting.__txOwn,
+      'the own text did not come back');
+    // during the analysis the server takes edits of the text: no version is opened then (found in a review)
+    const during = await page.evaluate(() => {
+      const m = state.activeMeeting; m.status = 'summarizing'; renderTxModelBar();
+      const pro = [...document.querySelectorAll('#tx-model-chips .tx-seg-btn')].find(b => b.textContent.includes('Whisper Pro'));
+      const out = !pro || pro.disabled; m.status = 'transcribing'; renderTxModelBar(); return out;
+    });
+    expect(during, 'a version opens to read during the analysis');
+  } finally {
+    await page.unroute(`**/api/meetings/${id}/precise-models`);
+    await page.unroute(`**/api/meetings/${id}/transcript-versions/large-v3`);
+    await page.evaluate(() => {
+      const m = state.activeMeeting, was = window.__txWas;
+      txDropPreview(m); state.txPreview = null;
+      Object.keys(m).forEach(k => { if (!(k in was)) delete m[k]; });
+      Object.assign(m, was); state.txPlan = null; state.txBarOpen = false; renderTxModelBar(); renderTranscript();
+    });
+  }
 });
 
 // A recording without a text (reported by the user: the old «РАСПОЗНАВАНИЕ» panel and a band with two percents):
@@ -942,8 +1026,13 @@ await step('settings sections', async () => {
     nav: document.querySelectorAll('#settings-nav .sx-nav-btn svg').length,
     on: document.getElementById('stab-calendar').classList.contains('is-active'),
     icons: [...document.querySelectorAll('#modal-settings [data-stab="calendar"] .settings-card')].every(c => !c.querySelector('h4') || c.querySelector('.sx-card-hd > .pcd-ic')),
+    // each card of a section its own icon (found in a review: the cards of «Общие» had one and the same)
+    alike: [...document.querySelectorAll('#modal-settings [data-stab]')].filter(sec => {
+      const ics = [...sec.querySelectorAll('.sx-card-hd > .pcd-ic')].map(x => x.innerHTML);
+      return new Set(ics).size !== ics.length;
+    }).map(sec => sec.dataset.stab),
   }));
-  expect(r.nav === 8 && r.on && r.icons, `settings sections: ${JSON.stringify(r)}`);
+  expect(r.nav === 8 && r.on && r.icons && !r.alike.length, `settings sections: ${JSON.stringify(r)}`);
   await page.evaluate(() => closeModal('settings'));
   await sleep(300);
 });
@@ -2039,6 +2128,65 @@ await step('records row buttons', async () => {
       state.multi.clear();
       await loadMeetingsList();
     });
+  }
+});
+
+// A recording waiting in the queue: its status offers «Параметры» (asked by the user: the language, the model, the
+// steps changed while it waits); the dialog of «Распознать заново» saves them for the job, nothing is queued again
+await step('library: a recording in the queue gets its settings changed', async () => {
+  await page.evaluate(() => { switchAppView('libtable'); ltSave({ view: 'table' }); });
+  const id = await page.evaluate(() => {
+    const m = state.meetings[state.meetings.length - 1];
+    m.status = 'queued';
+    renderLibTable();
+    return m.id;
+  });
+  const saved = [], again = [];
+  await page.route(`**/api/meetings/${id}`, async r => {
+    if (r.request().method() !== 'GET') return r.continue();
+    const real = await (await r.fetch()).json();
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...real, status: 'queued', model_name: 'large-v3' }) });
+  });
+  await page.route(`**/api/meetings/${id}/queued-settings`, r => { saved.push(r.request().postDataJSON()); return r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
+  await page.route(`**/api/meetings/${id}/reconfigure`, r => { again.push(1); return r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
+  const st = `#lt-body [data-st-id="${id}"]`;
+  try {
+    await until(s => document.querySelector(s), 'the status «В очереди» offers no «Параметры»', 5000, st);
+    const chip = await page.evaluate(s => { const b = document.querySelector(s); return [b.dataset.stAct, b.querySelector('.lt-st-l').textContent, b.querySelector('.lt-st-a').textContent]; }, st);
+    expect(chip.join() === 'settings,В очереди,Параметры', `the chip: ${chip}`);
+    // its menu offers the settings, not «Распознать заново» (refused while it waits); being processed, neither
+    const menu = await page.evaluate(id => {
+      const m = state.meetings.find(x => x.id === id), item = () => document.getElementById('ctx-reconfigure-item');
+      const ev = () => new MouseEvent('contextmenu', { clientX: 200, clientY: 200 });
+      openRecordingContextMenu(ev(), id);
+      const queued = [item().classList.contains('hidden'), document.getElementById('ctx-reconfigure-label').textContent];
+      hideContextMenu();
+      m.status = 'transcribing'; openRecordingContextMenu(ev(), id);
+      const busy = item().classList.contains('hidden');
+      hideContextMenu(); m.status = 'queued';
+      return { queued, busy };
+    }, id);
+    expect(menu.queued.join() === 'false,Параметры обработки…' && menu.busy, `the menu: ${JSON.stringify(menu)}`);
+    await page.click(st);
+    await until(() => document.querySelector('#recog-dlg [data-a="ok"]'), '«Параметры» did not open the dialog', 5000);
+    // it starts from what the job waits with, not from the text shown (found in a review)
+    const from = await page.evaluate(() => ({ how: rg.how, one: rg.one, model: rg.m.model_name, ens: !!(rg.m.processing || {}).ensemble }));
+    expect(from.how === (from.ens ? 'several' : 'one') && (from.ens || from.one === 'large-v3'), `the dialog starts from: ${JSON.stringify(from)}`);
+    const dlg = await page.evaluate(() => ({ title: document.getElementById('recog-dlg-title').textContent.trim(), ok: document.querySelector('#recog-dlg [data-a="ok"]').textContent.trim(),
+      note: document.querySelector('#recog-dlg .rg-note').textContent }));
+    expect(dlg.title === 'Параметры обработки' && dlg.ok === 'Сохранить' && /ждёт в очереди/.test(dlg.note), `the dialog: ${JSON.stringify(dlg)}`);
+    await page.selectOption('#recog-dlg [data-rg="language"]', 'en');
+    await page.uncheck('#recog-dlg [data-rg="proc"][data-k="summary"]');
+    await page.click('#recog-dlg [data-a="ok"]');
+    await until(() => !document.getElementById('recog-dlg'), 'the dialog did not close after «Сохранить»');
+    await until(() => document.getElementById('toast')?.textContent.includes('Параметры обработки сохранены'), '«Сохранить» said nothing');
+    expect(saved.length === 1 && saved[0].language === 'en' && saved[0].processing.summary === false && again.length === 0,
+      `the settings sent: ${JSON.stringify(saved)}, queued again: ${again.length}`);
+  } finally {
+    await page.unroute(`**/api/meetings/${id}`);
+    await page.unroute(`**/api/meetings/${id}/queued-settings`);
+    await page.unroute(`**/api/meetings/${id}/reconfigure`);
+    await page.evaluate(async id => { document.getElementById('recog-dlg')?.remove(); await loadMeetingsList(); }, id);
   }
 });
 
@@ -4303,6 +4451,16 @@ await step('caption names stay', async () => {
 // come and the rest of today drawn as planned (grey, not hatched), «по плану» in their hints, the days above the
 // norm by fact and by plan (reported by the user: the meetings still ahead of the week read as hours already spent).
 // The week before: a tick at its hours of each day, in place, and the difference beside the day's hours
+// The load window: Verbaliox's share of the GPU, «≈» apart from the number (glued to «0» it read as «8»)
+await step('load window: the GPU share of Verbaliox reads plainly', async () => {
+  const v = await page.evaluate(() => [0.31, 0.01, 0, null].map(g => {
+    const box = document.createElement('div');
+    box.innerHTML = ldRowsHtml({ cpu_percent: 5 }, { gpu_gb: g, gpu_exact: false }, { used_gb: 2, total_gb: 8 }, null, null, null);
+    return box.querySelectorAll('.ld-mine')[1].textContent;
+  }));
+  expect(v[0] === '≈\u00A00,3 ГБ' && v[1] === '< 0,1 ГБ' && v[2] === '0 ГБ' && v[3] === '—', `the GPU share: ${JSON.stringify(v)}`);
+});
+
 await step('load of the week: plan', async () => {
   const p2 = await browser.newPage({ viewport: { width: 1300, height: 860 }, timezoneId: 'Europe/Berlin' });
   try {
@@ -5257,7 +5415,7 @@ await step('recognition in one place', async () => {
   }));
   await fake('merged');
   const quick = await page.evaluate(() => [...document.querySelectorAll('#tx-quick button')].filter(b => b.getClientRects().length).map(b => b.id));
-  expect(quick.join() === 'tx-model-chip,tx-more-btn', `the top bar: ${quick}`);
+  expect(quick.join() === 'tx-model-chip,tx-panel-btn,tx-more-btn', `the top bar: ${quick}`);
   expect(!/Свести/.test(await page.textContent('#tx-subbar')), 'a merge button in the top bar');
   const onMerged = await acts();
   expect(onMerged.every(a => !a.off), `an action is off on «Сведённая»: ${JSON.stringify(onMerged)}`);
@@ -5558,7 +5716,7 @@ await step('queue window analysis row', async () => {
     await until(() => !!document.querySelector('#q-pop .qd-now'), 'the drawer does not show the job running');
     const now = await page.evaluate(() => {
       const box = document.querySelector('#q-pop .qd-now');
-      const [skip, stop] = [box.querySelector('.qd-skip'), box.querySelector('.qd-stop')].map(b => {
+      const [skip, stop] = [box.querySelector('.qd-pause-btn'), box.querySelector('.qd-stop')].map(b => {
         const r = b.getBoundingClientRect(), range = document.createRange();
         range.selectNodeContents(b);
         const tr = range.getBoundingClientRect();
@@ -5569,9 +5727,12 @@ await step('queue window analysis row', async () => {
         meta: box.querySelector('.qd-stage').textContent.trim(), skip, stop };
     });
     expect(now.title === 'Обзор квартала', `the job running: ${now.title}`);
-    expect(now.steps.join() === 'Звук:done,Текст:on,Голоса:,Итоги:', `the steps: ${now.steps}`);
+    expect(now.steps.join() === 'Звук:done,Текст:on,Голоса:qd-can,Итоги:qd-can', `the steps: ${now.steps}`);
     expect(now.meta.endsWith('40%'), `the progress: ${now.meta}`);
-    expect(now.skip.label === 'Без итогов' && !now.skip.off && now.skip.tip === 'Отменить только анализ: расшифровка продолжится', `«Без итогов»: ${JSON.stringify(now.skip)}`);
+    // «Пауза» next to «Остановить» (reported by the user: only a switch at the foot, out of sight); the switch at the
+    // foot is not shown while the job runs (no second «Пауза»)
+    expect(now.skip.label === 'Пауза' && !now.skip.off && /Расшифровка остановится/.test(now.skip.tip), `«Пауза»: ${JSON.stringify(now.skip)}`);
+    expect(await page.locator('#q-pop #qd-pause').count() === 0, 'a second «Пауза» at the foot while the job runs');
     expect(now.stop.label === 'Остановить' && Math.abs(now.skip.w - now.stop.w) < 0.5 && Math.abs(now.stop.mid - now.stop.text) <= 1 && Math.abs(now.skip.mid - now.skip.text) <= 1,
       `the two buttons are not of one width with their words centred: ${JSON.stringify(now)}`);
     // «Дальше»: the other recording and its analysis, each with its ✕ at the same place; the running one's analysis is not listed
@@ -5581,16 +5742,16 @@ await step('queue window analysis row', async () => {
     expect(rows[1].tip === 'Отменить только анализ: расшифровка продолжится' && rows[0].x === rows[1].x, `the ✕ of «Дальше»: ${JSON.stringify(rows)}`);
     expect(await page.locator('#q-pop .qd-go').count() === 0, '«Начать сейчас» on a row nothing holds');
     if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/queue-analysis-row.png` });
-    await page.click('#q-pop .qd-skip');
-    await until(() => document.querySelector('#q-pop .qd-steps li:last-child')?.classList.contains('skip'), '«Итоги» is not struck out after «Без итогов»');
-    expect(cancelled.length === 1 && /\/api\/queue\/9931\/analysis\/cancel$/.test(cancelled[0]), `the analysis cancel: ${cancelled}`);
-    expect(whole.length === 0, 'the cancel of the analysis cancelled the transcription');
-    expect(await page.isDisabled('#q-pop .qd-skip'), '«Без итогов» stays active with no analysis left');
-    await until(() => document.getElementById('toast')?.textContent.includes('Анализ отменён'), 'the cancel said nothing');
+    // «Пауза»: the whole queue paused, the switch at the foot says so
+    await page.route('**/api/queue/pause', r => json(r, { paused: true }));
+    await page.click('#q-pop .qd-pause-btn');
+    await until(() => state.queuePaused === true, '«Пауза» did not pause the queue');
+    await page.unroute('**/api/queue/pause');
+    await page.evaluate(() => { state.queuePaused = false; renderStatusbar(); });
     // the waiting recording's analysis: its ✕ cancels only it
     await page.click('#q-pop .qd-next .qd-row[data-kind="analysis"] .q-x');
     await until(() => document.querySelectorAll('#q-pop .qd-next .qd-row').length === 1, 'the analysis row did not go');
-    expect(cancelled.length === 2 && /\/api\/queue\/9932\/analysis\/cancel$/.test(cancelled[1]) && whole.length === 0, `the second cancel: ${cancelled} ${whole}`);
+    expect(cancelled.length === 1 && /\/api\/queue\/9932\/analysis\/cancel$/.test(cancelled[0]) && whole.length === 0, `the cancel of the analysis: ${cancelled} ${whole}`);
     await page.evaluate(() => closeQueueDrawer());
   } finally {
     await page.unroute('**/api/queue');
@@ -5598,6 +5759,65 @@ await step('queue window analysis row', async () => {
     await page.unroute('**/api/queue/*/analysis/cancel');
     await page.unroute('**/api/meetings/993*/cancel');
     await page.evaluate(() => loadQueue().catch(() => {}));
+  }
+});
+
+// «Голоса» and «Итоги» of the transcription running, not begun yet, are turned off and on by a click on the step (asked
+// by the user: what to prepare chosen in the card «Сейчас»); a step begun is no button; the steps keep their places
+await step('queue window: the steps to come are turned off and on', async () => {
+  let queue = [{ id: 9941, key: '9941:transcribe', state: 'running', kind: 'transcribe', follows: false, title: 'Разбор релиза', progress: 30, position: 0, stage_text: 'Распознавание речи...', voices: true },
+    { id: 9941, key: '9941:analysis', state: 'waiting', kind: 'analysis', follows: true, title: 'Разбор релиза', progress: 30, position: 0 }];
+  const posted = [];
+  const json = (r, body, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/queue', r => json(r, queue));
+  await page.route('**/api/queue/paused', r => json(r, { paused: false, meeting: false, hold: {}, window: {} }));
+  await page.route('**/api/queue/*/step', r => {
+    const b = r.request().postDataJSON();
+    posted.push(`${r.request().url().match(/queue\/(\d+)\//)[1]}:${b.step}:${b.on}`);
+    if (b.step === 'voices') queue[0] = { ...queue[0], voices: b.on };
+    if (b.step === 'summary') queue = b.on ? [queue[0], { ...queue[0], kind: 'analysis', follows: true, state: 'waiting', key: '9941:analysis' }] : [queue[0]];
+    return json(r, { ok: true });
+  });
+  const steps = () => page.evaluate(() => [...document.querySelectorAll('#q-pop .qd-now .qd-steps li')].map(li => {
+    const r = li.getBoundingClientRect(), b = li.querySelector('button');
+    const pop = document.getElementById('q-pop').getBoundingClientRect();
+    return { t: li.textContent.replace('✓', '').trim(), cls: li.className, btn: !!b, pressed: b ? b.getAttribute('aria-pressed') : '', tip: b ? b.title : '',
+      at: `${Math.round(r.left)},${Math.round(r.top)}`, pop: `${Math.round(pop.left)},${Math.round(pop.width)}` };
+  }));
+  try {
+    await page.evaluate(() => loadQueue());
+    await page.click('#q-btn');
+    await until(() => !!document.querySelector('#q-pop .qd-now .qd-st-btn'), 'the steps to come are no buttons');
+    await sleep(500);  // the drawer slides in
+    const a = await steps();
+    expect(a.map(x => `${x.t}:${x.btn}:${x.pressed}`).join() === 'Звук:false:,Текст:false:,Голоса:true:true,Итоги:true:true', `the steps: ${JSON.stringify(a)}`);
+    expect(a[2].tip === 'Не разделять по голосам' && a[3].tip === 'Не готовить итоги', `the hints: ${JSON.stringify(a)}`);
+    await page.click('#q-pop .qd-now .qd-steps li:nth-child(3) button');
+    await until(() => document.querySelector('#q-pop .qd-now .qd-steps li:nth-child(3)')?.classList.contains('skip'), '«Голоса» is not struck out');
+    await page.click('#q-pop .qd-now .qd-steps li:nth-child(4) button');
+    await until(() => document.querySelector('#q-pop .qd-now .qd-steps li:nth-child(4)')?.classList.contains('skip'), '«Итоги» is not struck out');
+    await sleep(300);
+    const b = await steps();
+    expect(b[2].pressed === 'false' && b[2].tip === 'Разделить по голосам' && b[3].pressed === 'false' && b[3].tip === 'Подготовить итоги', `off: ${JSON.stringify(b)}`);
+    expect(b.every((x, i) => x.at === a[i].at), `the steps moved: ${JSON.stringify([a, b])}`);
+    if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/queue-steps-off.png` });
+    await page.click('#q-pop .qd-now .qd-steps li:nth-child(4) button');
+    await until(() => !document.querySelector('#q-pop .qd-now .qd-steps li:nth-child(4)')?.classList.contains('skip'), '«Итоги» did not come back');
+    await page.click('#q-pop .qd-now .qd-steps li:nth-child(3) button');
+    await until(() => !document.querySelector('#q-pop .qd-now .qd-steps li:nth-child(3)')?.classList.contains('skip'), '«Голоса» did not come back');
+    expect(posted.join() === '9941:voices:false,9941:summary:false,9941:summary:true,9941:voices:true', `the requests: ${posted}`);
+    // the split by voices begun: «Голоса» is the step going on, no button; «Итоги» still one
+    queue[0] = { ...queue[0], progress: 70 };
+    await page.evaluate(() => { const m = state.meetings.find(x => x.id === 9941) || (state.meetings.push({ id: 9941, title: 'Разбор релиза' }), state.meetings.at(-1)); m.status = 'diarizing'; return loadQueue(); });
+    await until(() => document.querySelector('#q-pop .qd-now .qd-steps li:nth-child(3)')?.classList.contains('on'), '«Голоса» is not the step going on');
+    const c = await steps();
+    expect(!c[2].btn && c[3].btn, `a step begun is a button, or one to come is not: ${JSON.stringify(c)}`);
+    await page.evaluate(() => closeQueueDrawer());
+  } finally {
+    await page.unroute('**/api/queue');
+    await page.unroute('**/api/queue/paused');
+    await page.unroute('**/api/queue/*/step');
+    await page.evaluate(() => { state.meetings = state.meetings.filter(m => m.id !== 9941); return loadQueue().catch(() => {}); });
   }
 });
 
@@ -6303,13 +6523,13 @@ await step('processing chip and drawer', async () => {
     expect(done != null, 'no finished recording in the demo data');
     const doneRows = await page.$$eval('#q-pop .qd-done .qd-row', els => els.map(e => e.textContent));
     expect(doneRows.length >= 1 && doneRows[0].includes('09:17'), `«Готово сегодня»: ${doneRows}`);
-    // «Пауза обработки»: the switch pauses the queue and lets it go again
-    await page.click('#qd-pause');
-    await until(() => state.queuePaused === true && document.getElementById('qd-pause').checked, 'the switch did not pause the queue');
+    // «Пауза» on the card of the job running pauses the queue, «Продолжить» in its place lets it go again
+    await page.click('#q-pop .qd-pause-btn');
+    await until(() => state.queuePaused === true && document.querySelector('#q-pop .qd-pause-btn')?.textContent === 'Продолжить', '«Пауза» did not pause the queue');
     // the job running stands still on «Пауза» (app/transcriber._hold_if_paused): no time left is told
     expect(await page.evaluate(() => jobTiming({ id: -1, started_at: Date.now() / 1000 - 120 }, 40) === null), 'a time left on «Пауза»');
-    await page.click('#qd-pause');
-    await until(() => state.queuePaused === false && !document.getElementById('qd-pause').checked, 'the switch did not let the queue go');
+    await page.click('#q-pop .qd-pause-btn');
+    await until(() => state.queuePaused === false && document.querySelector('#q-pop .qd-pause-btn')?.textContent === 'Пауза', '«Продолжить» did not let the queue go');
     if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/processing-drawer.png` });
     await page.click('#q-pop .qd-done .qd-row');
     await until(() => !qd.open && state.activeMeeting && state.activeMeeting.id === window._qdKeep.id, 'a finished recording did not open');
@@ -6526,7 +6746,20 @@ await step('notifications', async () => {
     await until(() => document.getElementById('tb-bell-n').classList.contains('hidden'), '«Отметить прочитанным» left a count');
     expect(await page.evaluate(() => nt.open) && await page.isVisible('#nt-pop') && await page.locator('#nt-old .nt').count() === 2 && retried === 1,
       'the one marked read did not go under «Ранее», or the drawer closed, or it was sent again');
+    // all read: «Отметить всё прочитанным» fades out, its place kept (asked by the user: it showed with nothing new);
+    // a read row is quiet beside a new one
+    await until(() => !document.querySelector('#nt-pop .nt-read-all.is-on') && getComputedStyle(document.querySelector('#nt-pop .nt-read-all')).visibility === 'hidden',
+      '«Отметить всё прочитанным» stays with nothing new');
+    expect(!(await page.isVisible('#nt-pop .nt-read-all')), '«Отметить всё прочитанным» visible with nothing new');
     await page.evaluate(() => { nt.items[0].read = false; ntSave(); renderNoticeBell(); renderNoticeDrawer(); });
+    await until(() => document.querySelector('#nt-pop .nt-read-all.is-on') && getComputedStyle(document.querySelector('#nt-pop .nt-read-all')).opacity === '1',
+      '«Отметить всё прочитанным» did not come back with something new');
+    const look = await page.evaluate(() => {
+      const st = s => { const b = document.querySelector(s); return b && [getComputedStyle(b).fontWeight, getComputedStyle(b).color]; };
+      return { fresh: st('#nt-new .nt .nt-b > b'), old: st('#nt-old .nt .nt-b > b'), bg: getComputedStyle(document.querySelector('#nt-new .nt')).backgroundColor };
+    });
+    expect(look.fresh && look.old && look.fresh[0] === '600' && look.old[0] === '400' && look.fresh[1] !== look.old[1] && look.bg !== 'rgba(0, 0, 0, 0)',
+      `new and read rows look alike: ${JSON.stringify(look)}`);
     await page.click('#nt-pop .nt-read-all');
     await until(() => document.getElementById('tb-bell-n').classList.contains('hidden'), '«Отметить всё прочитанным» left a count');
     expect(await page.locator('#nt-old .nt').count() === 2 && await page.locator('#nt-new').count() === 0, 'the read ones are not under «Ранее»');

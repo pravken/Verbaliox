@@ -106,6 +106,24 @@ def api_queue_cancel_analysis(meeting_id: int) -> Dict[str, Any]:
     return {"ok": True}
 
 
+class QueueStepPayload(BaseModel):
+    step: str
+    on: bool
+
+
+@router.post("/api/queue/{meeting_id}/step")
+def api_queue_step(meeting_id: int, payload: QueueStepPayload) -> Dict[str, Any]:
+    """«Голоса» or «Итоги» of a transcription in the queue, off or on before the step begins
+    (app/transcriber.set_queue_step)."""
+    from app.transcriber import QUEUE_STEPS, set_queue_step
+
+    if payload.step not in QUEUE_STEPS:
+        raise HTTPException(status_code=400, detail="Неизвестный шаг обработки")
+    if not set_queue_step(meeting_id, payload.step, payload.on):
+        raise HTTPException(status_code=409, detail="Этот шаг уже начался или записи нет в очереди")
+    return {"ok": True}
+
+
 @router.post("/api/queue/pause")
 def api_queue_pause(payload: QueuePausePayload) -> Dict[str, Any]:
     """«Пауза» / «Продолжить» of the whole queue: the job running finishes, the next ones wait."""

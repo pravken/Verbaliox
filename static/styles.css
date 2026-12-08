@@ -5260,6 +5260,9 @@ html[data-ui-level="basic"] #speaker-pills-container { display: none; }
 .tx-seg-btn.is-picked:hover:not(:disabled) { background: var(--elevated); }
 .tx-seg-btn:disabled { cursor: default; opacity: 0.55; }
 .tx-seg-btn.is-busy:disabled, .tx-seg-btn.is-picked:disabled { opacity: 1; }
+/* a version still to come (a model of several waiting its turn, the merge after them): a dashed empty dot, dim */
+.tx-chip-wait { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px dashed rgba(255, 255, 255, 0.35); }
+.tx-seg-btn.is-wait:disabled { opacity: 0.6; }
 .tx-seg-btn.is-in-merge { color: var(--accent-text); }
 .tx-seg-ok { font-size: 11px; line-height: 1; color: #30D158; }
 /* at work: one bar of the whole job (the shared look of a progress bar), the percent, the time, «Отменить» */
@@ -5275,6 +5278,8 @@ html[data-ui-level="basic"] #speaker-pills-container { display: none; }
   background: var(--elevated); color: #E6E7EA; font-size: var(--fs-ui); }
 .tx-quick .tx-model-chip:hover:not(:disabled) { background: #34373B; color: #FFFFFF; }
 .tx-quick .tx-more { width: var(--ctl-h, 32px); padding: 0; }
+.tx-panel-btn svg { width: 15px; height: 15px; }
+.tx-panel-btn[aria-pressed="true"] { background: rgb(var(--accent-rgb) / 0.16); border-color: rgb(var(--accent-rgb) / 0.45); color: var(--accent-text); }
 .tx-quick .tx-model-chip .tb-ai { width: 14px; height: 14px; flex: none; }
 #tx-tools .ui-btn { height: var(--ctl-h, 32px); padding: 0 12px; border-radius: var(--ctl-r, 8px); font-size: var(--fs-ui); gap: 6px; }
 #tx-tools .tx-layout { height: var(--ctl-h, 32px); box-sizing: border-box; align-items: center; }
@@ -5510,6 +5515,13 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .qd-steps .on .qd-dot { border-color: var(--accent-hi); }
 .qd-steps .on .qd-dot i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-hi); animation: qd-pulse 1.4s ease-in-out infinite; }
 .qd-steps .skip { text-decoration: line-through; opacity: 0.5; }
+/* a step to come that can be turned off or on (a transcription's «Голоса», «Итоги»): the whole step is the button */
+.qd-st-btn { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0 4px 2px; border-radius: 8px;
+  color: inherit; font: inherit; text-decoration: inherit; cursor: pointer; user-select: none; }
+.qd-st-btn:hover { color: #F5F5F7; }
+.qd-st-btn:hover .qd-dot { border-color: var(--accent-hi); }
+.qd-steps .skip .qd-st-btn .qd-dot { border-style: dashed; }
+.qd-st-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @keyframes qd-pulse { 50% { transform: scale(0.55); opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) { .qd-steps .on .qd-dot i { animation: none; } }
 .qd-prog { height: 6px; border-radius: 3px; background: var(--elevated); overflow: hidden; }
@@ -5533,7 +5545,7 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .qd-empty b { font-size: var(--fs-body, 13px); font-weight: 600; color: var(--hc, #F5F5F7); }
 .qd-empty span { font-size: var(--fs-caption); color: var(--hc-dim, #AEAEB2); }
 .qd-val { font-variant-numeric: tabular-nums; }
-.qd-skip:disabled { cursor: default; }
+.qd-pause-btn:disabled { cursor: default; }
 .qd-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 6px; margin: 0 -6px; border-top: 1px solid var(--line); border-radius: 0; }
 .qd-row:first-child { border-top: 0; }
 .qd-link { cursor: pointer; }
@@ -5610,10 +5622,12 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .tb-bell-n.hidden { display: none; }
 
 /* The drawer «Уведомления»: «Новое» (the card of a new version first) and «Ранее»; an unread one is bold with a dot */
-.nt-read-all { margin-left: auto; align-self: center; padding: 2px 6px; border-radius: 6px; font-size: var(--fs-caption); font-weight: 500; color: var(--accent-text); }
-.nt-read-all:hover:not(:disabled) { background: rgb(var(--accent-rgb) / 0.12); }
-.nt-read-all:disabled { color: #6E7076; cursor: default; }
-.nt-read-all + .q-close { margin-left: 2px; }
+/* «Отметить всё прочитанным»: a button while something is new, faded out (its place kept) when all is read */
+.nt-read-all { margin-left: auto; align-self: center; opacity: 0; visibility: hidden; pointer-events: none; transform: scale(0.96);
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0s linear 0.18s; }
+.nt-read-all.is-on { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity 0.18s ease, transform 0.18s ease, visibility 0s; }
+.nt-read-all + .q-close { margin-left: 6px; }
+@media (prefers-reduced-motion: reduce) { .nt-read-all, .nt-read-all.is-on { transition: none; } }
 .nt { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 9px 6px; margin: 0 -6px; border-top: 1px solid var(--line); font-size: 13px; }
 .nt:first-child { border-top: 0; }
 .nt-link { cursor: pointer; }
@@ -5627,6 +5641,16 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .nt-b > b { font-weight: 500; color: #E6E7EA; overflow-wrap: anywhere; }
 .nt.unread .nt-b > b { font-weight: 600; color: #F5F5F7; }
 .nt-b small { color: #8E9198; font-size: var(--fs-label); line-height: 1.35; overflow-wrap: anywhere; }
+/* new and read apart at a glance: a new one on a tinted ground with an accent edge, a read one quiet (grey icon,
+   regular grey title, grey link) */
+.nt.unread { background: rgb(var(--accent-rgb) / 0.07); border-radius: 8px; box-shadow: inset 3px 0 0 var(--accent-hi); border-top-color: transparent; }
+.nt.unread + .nt { border-top-color: transparent; }
+.nt.nt-link.unread:hover { background: rgb(var(--accent-rgb) / 0.11); }
+.nt:not(.unread) .nt-ic { background: rgba(255, 255, 255, 0.06); color: #8E9198; }
+.nt:not(.unread) .nt-b > b { font-weight: 400; color: #A9ABB1; }
+.nt:not(.unread) .nt-b small { color: #74767C; }
+.nt:not(.unread) .nt-act { color: #A9ABB1; }
+.nt:not(.unread):hover .nt-b > b { color: #E6E7EA; }
 .nt-act { margin-top: 3px; padding: 1px 0; font-size: var(--fs-caption); font-weight: 500; color: var(--accent-text); }
 .nt-act:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* the time and, on a new one, «Отметить прочитанным» under it: the column one width on every row */
@@ -6535,7 +6559,10 @@ button.hm-mt-mode:hover { background: rgb(var(--accent-rgb) / 0.22); }
 .imp-card.imp-add-only .imp-stg:not([data-stage="text"]), .imp-card.imp-add-only .imp-stg[data-stage="text"] > :not(.imp-stg-h) { opacity: 0.5; }
 .imp-stg .imp-field { gap: 4px; }
 .imp-stg .imp-select { height: 30px; width: 100%; min-width: 0; }
-.imp-stg .imp-eta { align-self: flex-start; height: 26px; padding: 0 10px; white-space: normal; }
+/* in a stage's narrow column the estimate wraps («… · RTX 3090» on a line of its own): its height follows the lines
+   (a fixed 26px let the two lines out of the frame, reported by the user) */
+.imp-stg .imp-eta { align-self: flex-start; height: auto; min-height: 26px; padding: 4px 10px; line-height: 1.3; border-radius: 10px; white-space: normal; }
+.imp-eta svg { flex: none; }
 /* the foot: the two choices on the left, the two buttons of fixed width on the right */
 .imp-foot { flex: none; gap: 12px; }
 .imp-checks { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }

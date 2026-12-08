@@ -1316,6 +1316,18 @@ def switch_transcript_version(meeting_id: int, model: str) -> bool:
             conn.close()
 
 
+def read_transcript_version(meeting_id: int, model: str) -> Optional[Dict[str, Any]]:
+    """A stored version as it is, without showing it (the page reads one made while the recording is
+    still processed by its other models). None when there is no such version."""
+    conn = get_connection()
+    try:
+        got = conn.execute("SELECT data FROM transcript_versions WHERE meeting_id = ? AND model = ?",
+                           (meeting_id, model)).fetchone()
+    finally:
+        conn.close()
+    return _version_data(meeting_id, model, got["data"]) if got else None
+
+
 def _version_data(meeting_id: int, model: str, raw: Optional[str]) -> Optional[Dict[str, Any]]:
     """A stored version read back; None (and a line in the log) for a damaged one: one bad row made
     switching or deleting versions fail with an error."""
@@ -2414,6 +2426,30 @@ def _flag(v: Any) -> bool:
     if isinstance(v, str):
         return v.strip().lower() in ("true", "1", "yes", "on")
     return bool(v)
+
+
+def meeting_processing(meeting_id: int) -> Dict[str, Any]:
+    """The processing of a recording as its job does it now: chosen for it, else the settings (effective_processing)."""
+    with _db_lock:
+        conn = get_connection()
+        row = conn.execute("SELECT processing_json FROM meetings WHERE id = ?", (int(meeting_id),)).fetchone()
+        conn.close()
+    return effective_processing(_loads_dict(row[0]) if row else None)
+
+
+def set_processing_flag(meeting_id: int, key: str, on: bool) -> None:
+    """One switch of a recording's processing, the others kept (a step turned off or on in the queue). Unlike
+    set_meeting_processing, an analysis cancelled in the queue stays cancelled."""
+    if key not in PROCESSING_KEYS:
+        raise ValueError(key)
+    with _db_lock:
+        conn = get_connection()
+        row = conn.execute("SELECT processing_json FROM meetings WHERE id = ?", (int(meeting_id),)).fetchone()
+        stored = _loads_dict(row[0]) if row else {}
+        stored[key] = bool(on)
+        conn.execute("UPDATE meetings SET processing_json = ? WHERE id = ?", (json.dumps(stored), int(meeting_id)))
+        conn.commit()
+        conn.close()
 
 
 def set_meeting_processing(meeting_id: int, processing: Dict[str, Any]) -> None:

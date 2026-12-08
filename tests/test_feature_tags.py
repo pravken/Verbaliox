@@ -72,6 +72,63 @@ class FeatureTagsTest(unittest.TestCase):
         self.assertEqual(features.apply_series_rule(own), [])
         self.assertEqual(get_meeting(own)["features"], [other["id"]])
 
+    def test_a_series_meeting_takes_the_feature_of_its_last_tagged_one(self):
+        """Asked by the user: a weekly meeting tagged once keeps its feature next week without a question."""
+        pay = features.create_feature("Платежи")
+        search = features.create_feature("Поиск")
+        from app.series import create_series
+
+        sid = create_series("Еженедельная встреча")
+        from app.database import get_connection
+
+        def put(mid, when):
+            update_meeting_fields(mid, series_id=sid)
+            conn = get_connection()
+            conn.execute("UPDATE meetings SET recorded_at = ? WHERE id = ?", (when, mid))
+            conn.commit()
+            conn.close()
+
+        last, old = self._meeting("Еженедельная встреча"), self._meeting("Еженедельная встреча")  # added out of order
+        put(old, "2026-11-24T10:00:00")
+        put(last, "2026-12-01T10:00:00")
+        features.set_meeting_features(old, [search["id"]])
+        features.set_meeting_features(last, [pay["id"]])  # no rule for the series: only the meetings are tagged
+        new = self._meeting("Еженедельная встреча")
+        put(new, "2026-12-08T10:00:00")
+        self.assertEqual(features.apply_series_rule(new), [pay["id"]])
+        self.assertEqual(get_meeting(new)["features"], [pay["id"]])
+
+    def test_a_feature_named_in_the_title_is_put_on_and_one_taken_off_stays_off(self):
+        pay = features.create_feature("Платежи")
+        search = features.create_feature("Поиск")
+        features.update_feature(search["id"], keywords="поисковая выдача")
+        mid = self._meeting("[Платежи] демо: поисковая выдача")
+        self.assertEqual(sorted(features.apply_series_rule(mid)), sorted([pay["id"], search["id"]]))
+        features.set_meeting_features(mid, [pay["id"]])  # the user takes «Поиск» off
+        features.set_meeting_features(mid, [])  # and then «Платежи» too
+        self.assertEqual(features.apply_series_rule(mid), [])  # processed again: nothing put back
+        self.assertEqual(get_meeting(mid)["features"], [])
+        features.set_meeting_features(mid, [pay["id"]])  # chosen again: no longer turned down
+        features.set_meeting_features(mid, [])
+        self.assertEqual(features.apply_series_rule(self._meeting("Синк без темы")), [])
+        # «Предлагать фичу для новой записи» off: the title puts nothing on (found in a review)
+        self.assertEqual(features.apply_series_rule(self._meeting("[Платежи] итоги"), by_title=False), [])
+
+    def test_the_earliest_meeting_of_a_series_takes_no_feature_of_later_ones(self):
+        pay = features.create_feature("Платежи")
+        from app.database import get_connection
+        from app.series import create_series
+
+        sid = create_series("Еженедельная встреча")
+        later, old = self._meeting("Еженедельная встреча"), self._meeting("Еженедельная встреча")
+        conn = get_connection()
+        for mid, when in ((later, "2026-12-01T10:00:00"), (old, "2026-01-12T10:00:00")):
+            conn.execute("UPDATE meetings SET series_id = ?, recorded_at = ? WHERE id = ?", (sid, when, mid))
+        conn.commit()
+        conn.close()
+        features.set_meeting_features(later, [pay["id"]])
+        self.assertEqual(features.apply_series_rule(old), [])
+
     def test_the_model_only_suggests_and_a_no_is_remembered(self):
         pay, search = features.create_feature("Платежи"), features.create_feature("Поиск")
         mid = self._meeting()

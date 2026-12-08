@@ -42,6 +42,10 @@ const PULT_IC = {
   folder: '<path d="M3.5 7.5a2 2 0 012-2H10l2 2h6.5a2 2 0 012 2v8a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/>',
   cal: '<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
   dub: '<path d="M4 10v4M8 7v10M12 4v16"/><path d="M16 8.5a4.5 4.5 0 010 7M18.5 6a8 8 0 010 12"/>',
+  screen: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M9 20h6M12 16v4"/>',
+  power: '<path d="M12 3.5v8"/><path d="M7.2 6.8a7 7 0 109.6 0"/>',
+  chip: '<rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5"/>',
+  mem: '<rect x="3.5" y="7" width="17" height="9" rx="1.5"/><path d="M7.5 16v3M12 16v3M16.5 16v3M7.5 10v3M11 10v3M14.5 10v3"/>',
 };
 
 // The drawing of an icon (the stroke follows the colour of the text around it)

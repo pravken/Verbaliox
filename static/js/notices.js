@@ -247,7 +247,8 @@ function renderNoticeDrawer() {
   const old = nt.items.filter(x => x.read).slice(0, 20);
   const unread = ntUnread();
   let html = `<div class="qd-head"><h4 id="nt-pop-title">${escapeHtml(t('ntTitle'))}</h4>`
-    + `<button type="button" class="nt-read-all" data-click="ntReadAll" ${unread ? '' : 'disabled'}>${escapeHtml(t('ntReadAll'))}</button>`
+    // drawn in the state shown before and turned to the new one after (below): it fades in and out, not jumps
+    + `<button type="button" class="st-btn st-btn-sm nt-read-all${nt.raOn ? ' is-on' : ''}" data-click="ntReadAll" ${nt.raOn ? '' : 'tabindex="-1" aria-hidden="true"'}>${escapeHtml(t('ntReadAll'))}</button>`
     + `<button type="button" class="q-close" data-click="closeNoticeDrawer" title="${escapeHtml(t('close'))}" aria-label="${escapeHtml(t('close'))}">✕</button></div>`;
   if (card || fresh.length) {
     html += `<div class="qd-sec">${escapeHtml(t('ntNew'))} <span class="qd-dim">${unread}</span></div>`
@@ -258,11 +259,22 @@ function renderNoticeDrawer() {
     html += `<div class="qd-sec">${escapeHtml(t('ntEarlier'))}</div><div class="qd-list" id="nt-old">${old.map(ntRow).join('')}</div>`;
   }
   if (!card && !nt.items.length) html += `<div class="qd-note qd-empty">${escapeHtml(t('ntEmpty'))}</div>`;
-  if (html === nt.html) return;
+  if (html === nt.html) return ntReadAllShow(pop, !!unread);
   nt.html = html;
   const keep = pop.scrollTop;
   pop.innerHTML = html;
   pop.scrollTop = keep;
+  ntReadAllShow(pop, !!unread);
+}
+// «Отметить всё прочитанным» only while something is new: shown and hidden with a fade (styles.css .nt-read-all)
+function ntReadAllShow(pop, on) {
+  const b = pop.querySelector('.nt-read-all');
+  if (!b || b.classList.contains('is-on') === on) { nt.raOn = on; return; }
+  nt.raOn = on;
+  void b.offsetWidth;  // the state drawn first is laid out, so the change runs as a transition
+  b.classList.toggle('is-on', on);
+  if (on) { b.removeAttribute('tabindex'); b.removeAttribute('aria-hidden'); }
+  else { b.setAttribute('tabindex', '-1'); b.setAttribute('aria-hidden', 'true'); if (document.activeElement === b) pop.querySelector('.q-close')?.focus(); }
 }
 
 function openNoticeDrawer() {
@@ -273,6 +285,7 @@ function openNoticeDrawer() {
   if (typeof closeLoadPop === 'function') closeLoadPop();
   nt.open = true;
   nt.html = '';
+  nt.raOn = ntUnread() > 0;  // opened: in its place at once, no fade
   pop.classList.remove('hidden');
   document.getElementById('tb-bell')?.setAttribute('aria-expanded', 'true');
   placeDrawer(pop);

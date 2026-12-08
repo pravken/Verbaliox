@@ -98,7 +98,7 @@ async function selectMeeting(id, reloadPlayer = true) {
 // (app/database.py transcript_versions): a version picked is shown; «Распознать заново…» opens one dialog
 // (openRecogDialog) for one model or several merged; the head says which version the text below is ---
 function txModelChoices(m) {
-  const done = new Set([m.transcript_model, ...(m.transcript_versions || []).map(v => v.model)].filter(Boolean));
+  const done = new Set([m.transcript_model, m.__txOwn && m.__txOwn.transcript_model, ...(m.transcript_versions || []).map(v => v.model)].filter(Boolean));
   const list = (state.whisperCatalog || []).map(i => ({ id: i.id, installed: i.installed, size: modelSizeLabel(i), languages: i.languages }));
   for (const id of done) if (!list.some(i => i.id === id)) list.push({ id, installed: true, size: '' });  // a removed model
   return { list, done };
@@ -238,13 +238,36 @@ function txPctLabel(m, parts) {
 
 // The versions of the text there: the models' ones in the order of the catalog, the merged one last; a model at work on
 // a new version is among them with its spinner
-function txVersionItems(m, list, done, working) {
+function txVersionItems(m, list, done, working, waiting = []) {
   const ids = [...done].filter(x => x !== 'merged');
   if (working && working !== 'merged' && !ids.includes(working)) ids.push(working);
+  for (const id of waiting) if (id !== 'merged' && !ids.includes(id)) ids.push(id);
   const order = id => { const k = list.findIndex(i => i.id === id); return k < 0 ? 999 : k; };
   ids.sort((a, b) => order(a) - order(b));
-  if (done.has('merged') || working === 'merged') ids.push('merged');
+  if (done.has('merged') || working === 'merged' || waiting.includes('merged')) ids.push('merged');
   return ids;
+}
+
+// The versions still to come of a recognition by several models (asked by the user: of three models chosen only the
+// two begun were shown): the models the precise mode runs (app/api/library.py precise-models) not made nor at work,
+// and the merge after them. Asked once per recording; drawn again when the answer comes
+function txWaitingVersions(m, done, working) {
+  if (DONE_STATUSES.includes(m.status) || !(m.processing && m.processing.ensemble) || ['splitting', 'mixing', 'merging'].includes(m.status)) {
+    if (state.txPlan && state.txPlan.id === m.id && DONE_STATUSES.includes(m.status)) state.txPlan = null;  // a next run asks anew
+    return [];
+  }
+  const plan = state.txPlan;
+  // asked once per run (dropped when it ends, above); a failed answer is asked again after a while
+  if (!plan || plan.id !== m.id || (plan.failed && Date.now() - plan.failed > 10000)) {
+    state.txPlan = { id: m.id, models: null };
+    fetch(`/api/meetings/${m.id}/precise-models`).then(r => (r.ok ? r.json() : null)).catch(() => null).then(data => {
+      if (state.txPlan && state.txPlan.id === m.id) Object.assign(state.txPlan, { models: (data && data.models) || [], failed: data ? 0 : Date.now() });
+      if (state.activeMeeting && state.activeMeeting.id === m.id) renderTxModelBar();
+    });
+    return [];
+  }
+  const models = (plan.models || []).filter(id => id !== working && !done.has(id));
+  return models.length || (plan.models || []).length > 1 ? [...models, 'merged'] : [];
 }
 
 // When a version was made: the one shown by the recording, the others by their row ("YYYY-MM-DD HH:MM:SS")
@@ -307,15 +330,23 @@ function renderTxModelBar() {
   if (subbar) subbar.classList.toggle('hidden', noText);
   const progress = noText && busy;  // the mix or the recognition of a recording without a text: its progress
   const working = busy ? (m.status === 'merging' ? 'merged' : m.status === 'splitting' || m.status === 'mixing' ? '' : m.asr_now || m.model_name) : '';
-  const versions = txVersionItems(m, list, done, working);
+  const waiting = busy ? txWaitingVersions(m, done, working) : [];
+  const versions = txVersionItems(m, list, done, working, waiting);
   document.getElementById('tx-rc-close').classList.toggle('hidden', noText);
   document.getElementById('tx-rc-pick').classList.toggle('hidden', progress || !versions.length);
   document.getElementById('tx-rc-foot').classList.toggle('hidden', progress);
   document.getElementById('tx-rc-prog').classList.toggle('hidden', !progress);
   document.getElementById('tx-quick').classList.toggle('hidden', !shown);
   txSetAction(document.getElementById('tx-redo-basic'), txActionWhy('recog', m), t('tipCtxReconfigure'));
+  const pb = document.getElementById('tx-panel-btn');
+  if (pb) {
+    if (!pb.firstElementChild) pb.innerHTML = pultIcon('text');
+    const label = t(open ? 'txHideModels' : 'txShowModels');
+    pb.setAttribute('aria-pressed', String(!!open));
+    if (pb.title !== label) { pb.title = label; pb.setAttribute('aria-label', label); }
+  }
   chip.innerHTML = `<span class="tx-model-chip-more">${escapeHtml(t('txVersion'))}</span><span>${escapeHtml(formatModelName(shown))}</span><svg class="vx-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
-  renderTxModelChips(m, versions, shown, busy, working);
+  renderTxModelChips(m, versions, shown, busy, working, waiting);
   // the head: what the card is about now
   const parts = progress ? txStageParts(m) : null;
   document.getElementById('tx-rc-ic').innerHTML = pultIcon(progress ? (m.status === 'mixing' ? 'wave' : 'spark') : 'text');
@@ -436,7 +467,6 @@ function openTxMoreMenu(el) {
   const act = (kind, label, run) => { const why = txActionWhy(kind, m); return { label: t(label), disabled: !!why, title: why, run }; };
   const items = [act('recog', 'recRedo', () => openRecogDialog()), act('resplit', 'txResplit', () => openResplitDialog())];
   if (txCanMerge(m, done)) items.push(act('merge', 'txMerge', () => mergeTranscripts()));
-  items.push({ sep: true }, { label: t(state.txBarOpen ? 'txHideModels' : 'txShowModels'), run: () => toggleTxModelBar() });
   items.push({ sep: true }, { ...act('delete', 'txDeleteVersion', () => deleteShownVersion()), danger: true });
   const r = el.getBoundingClientRect();
   setTimeout(() => openTextMenuAt(items, r.left, r.bottom + 6), 0);
@@ -449,27 +479,30 @@ function txModelFits(i, m) {
 
 // The versions as one segmented control: the one shown (filled), the others (✓), one being made (a spinner); a click
 // shows another version. On the merged text the models it was made from are marked
-function renderTxModelChips(m, versions, shown, busy, working = '') {
+function renderTxModelChips(m, versions, shown, busy, working = '', waiting = []) {
   const box = document.getElementById('tx-model-chips');
   if (!box) return;
   let inMerge = new Set(shown === 'merged' ? txMergedModels(m) : []);
   // a merge of an older version did not keep its models: the variants of its disputed words name them
   if (shown === 'merged' && !inMerge.size) for (const seg of m.segments || []) for (const w of seg.words || []) for (const a of w.alts || []) (a.models || []).forEach(x => inMerge.add(x));
   box.innerHTML = versions.map(id => {
-    const st = working === id ? 'busy' : id === shown ? 'shown' : 'done';
+    const st = working === id ? 'busy' : id === shown ? 'shown' : waiting.includes(id) && !(id === 'merged' && txVersionAt(m, id)) ? 'wait' : 'done';
     const at = txVersionAt(m, id);
     const tip = (id === 'teams' && st !== 'busy' ? t('txChipTeams') : t(`txChip_${st}`)) + (at && st !== 'busy' ? ` · ${formatDateTime(at)}` : '')
       + (inMerge.has(id) ? ` · ${t('txChipInMerge')}` : '');
+    // while the recording is processed the versions made already are open to read (txPreviewVersion)
     return `<button type="button" role="radio" aria-checked="${id === shown}" class="tx-seg-btn is-${st}${id === shown ? ' is-picked' : ''}${inMerge.has(id) ? ' is-in-merge' : ''}"
-      ${busy ? 'disabled' : ''} title="${escapeHtml(tip)}" data-click="showTxVersion" data-click-args='[${jsArg(id)}]'>${
-      st === 'busy' ? '<span class="tx-chip-spin" aria-hidden="true"></span>' : '<span class="tx-seg-ok" aria-hidden="true">✓</span>'}<span>${escapeHtml(formatModelName(id))}</span></button>`;
+      ${busy && (st === 'busy' || st === 'wait' || !txPreviewOk(m)) ? 'disabled' : ''} title="${escapeHtml(tip)}" data-click="showTxVersion" data-click-args='[${jsArg(id)}]'>${
+      st === 'busy' ? '<span class="tx-chip-spin" aria-hidden="true"></span>' : st === 'wait' ? '<span class="tx-chip-wait" aria-hidden="true"></span>'
+        : '<span class="tx-seg-ok" aria-hidden="true">✓</span>'}<span>${escapeHtml(formatModelName(id))}</span></button>`;
   }).join('');
 }
 
 // A version chip, or the version menu: that text is shown (the one shown before is kept among the versions)
 async function showTxVersion(id) {
   const m = state.activeMeeting;
-  if (!m || id === m.transcript_model || !DONE_STATUSES.includes(m.status)) return;
+  if (m && !DONE_STATUSES.includes(m.status)) return txPreviewOk(m) ? txPreviewVersion(id) : undefined;
+  if (!m || id === m.transcript_model) return;
   const res = await fetch(`/api/meetings/${m.id}/transcript-version`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id }),
   }).catch(() => null);
@@ -478,6 +511,56 @@ async function showTxVersion(id) {
   if (!res.ok) { showToast(errorText(data, res)); renderTxModelBar(); return; }
   await selectMeeting(m.id, false);
   loadMeetingsList();
+}
+
+// A version made already, read while the recording is processed by its other models (asked by the user: two of three
+// ready and not one could be opened). Only the page shows it: nothing is changed on the server (it refuses edits
+// while the recording is processed), and the text shown by the recording comes back with its own chip or at the end
+async function txPreviewVersion(id) {
+  const m = state.activeMeeting;
+  if (!m) return;
+  const own = m.__txOwn ? m.__txOwn.transcript_model : m.transcript_model;
+  if (id === own) { state.txPreview = null; txDropPreview(m); return txPreviewDrawn(); }
+  if (id === m.transcript_model) return;
+  const data = await fetch(`/api/meetings/${m.id}/transcript-versions/${encodeURIComponent(id)}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+  if (!data || state.activeMeeting !== m) { if (!data) showError(t('errorGeneric')); return; }
+  state.txPreview = { id: m.id, model: id, segments: data.segments || [], speakers: data.speakers || {}, at: data.at || '' };
+  txDropPreview(m);  // from one version read to another: the recording's own text kept, not the version left
+  txApplyPreview(m);
+  txPreviewDrawn();
+}
+// Only while the text is recognized (merged, split): the server refuses edits of the text then. During the analysis
+// it takes them, and an edit of the version read went to the line of the same number of the text shown (found in a
+// review): no preview there
+const TX_PREVIEW_STATUSES = ['queued', 'extracting_audio', 'transcribing', 'diarizing', 'merging', 'splitting'];
+function txPreviewOk(m) {
+  return !!m && TX_PREVIEW_STATUSES.includes(m.status);
+}
+// the preview put on the recording each time the page reads it again (any of its places: the setter below); dropped
+// once the recognition is over, or another recording is opened
+function txApplyPreview(m) {
+  const p = state.txPreview;
+  if (!p || !m || m.__txOwn) return;
+  if (p.id !== m.id || !txPreviewOk(m)) { state.txPreview = null; return; }
+  if (!m.__txOwn) m.__txOwn = { segments: m.segments, speakers: m.speakers, transcript_model: m.transcript_model, transcript_at: m.transcript_at };
+  Object.assign(m, { segments: p.segments, speakers: p.speakers, transcript_model: p.model, transcript_at: p.at });
+}
+{
+  let open = state.activeMeeting;
+  Object.defineProperty(state, 'activeMeeting', {
+    configurable: true, enumerable: true,
+    get: () => open,
+    set: v => { open = v; txApplyPreview(v); },
+  });
+}
+function txDropPreview(m) {
+  if (m && m.__txOwn) { Object.assign(m, m.__txOwn); delete m.__txOwn; }
+}
+function txPreviewDrawn() {
+  renderTxModelBar();
+  renderTranscript();
+  if (typeof renderSpeakerPillsBar === 'function') renderSpeakerPillsBar();
+  if (typeof renderSpeakersPanel === 'function') renderSpeakersPanel();
 }
 
 // The buttons of the panel: unavailable ones only say why (their tooltip)
@@ -600,14 +683,16 @@ function rgCatalog() {
   return (state.whisperCatalog || []).filter(i => i.id !== 'merged' && i.id !== 'teams');
 }
 
-async function openRecogDialog(id) {
+// queued: the recording waits in the queue, the dialog changes what it is to be done with (saved, not run again)
+async function openRecogDialog(id, queued = false) {
   let m = state.activeMeeting;
-  if (id && (!m || m.id !== id)) {
+  if (queued || (id && (!m || m.id !== id))) {
     const r = await fetch(`/api/meetings/${id}`).catch(() => null);
     m = r && r.ok ? await r.json() : null;
   }
   if (!m) return;
-  if (!DONE_STATUSES.includes(m.status)) { showWarning(t('txWhyBusy')); return; }
+  if (queued && m.status !== 'queued') { showWarning(t('rgQueuedGone')); return; }
+  if (!queued && !DONE_STATUSES.includes(m.status)) { showWarning(t('txWhyBusy')); return; }
   const shown = (m.segments || []).length ? (m.transcript_model || '') : '';
   const settings = (state.system && state.system.settings) || {};
   const installed = rgCatalog().filter(i => i.installed).map(i => i.id);
@@ -616,7 +701,11 @@ async function openRecogDialog(id) {
   const mine = [shown, m.model_name, ...txMergedModels(m), settings.whisper_model].filter(x => x && x !== 'merged' && x !== 'teams');
   const own = mine.find(x => installed.includes(x) || x === 'auto') || mine[0] || installed[0] || 'large-v3-turbo';
   // several: the models of the merged version there, else the ones the precise mode would run (the settings' choice)
-  let several = txMergedModels(m).filter(x => installed.includes(x));
+  // in the queue: what the job waits with (its model, one or several), not the text shown (found in a review: a save
+  // that only changed the language turned a run by several models into one)
+  const proc0 = m.processing || {};
+  let several = (queued && proc0.ensemble ? [m.model_name, ...(proc0.ensemble_models || [])] : txMergedModels(m)).filter(x => installed.includes(x));
+  several = [...new Set(several)];
   if (several.length < 2) {
     const data = await fetch(`/api/meetings/${m.id}/precise-models`).then(r => (r.ok ? r.json() : null)).catch(() => null);
     several = ((data && data.models) || []).filter(x => installed.includes(x));
@@ -624,7 +713,8 @@ async function openRecogDialog(id) {
   if (several.length < 2) several = installed.slice(0, 2);
   const proc = m.processing || {};
   rg = {
-    m, how: shown === 'merged' || (!shown && proc.ensemble === true) ? 'several' : 'one', one: own, several: new Set(several),
+    m, queued, how: (queued ? proc.ensemble === true : shown === 'merged' || (!shown && proc.ensemble === true)) ? 'several' : 'one',
+    one: queued && m.model_name && m.model_name !== 'merged' ? m.model_name : own, several: new Set(several),
     language: m.language_choice || m.language || 'auto', speakers: Number(m.num_speakers_hint || 0),
     values: Object.fromEntries(RG_PROC.map(([k]) => [k, proc[k] !== false])),
   };
@@ -647,7 +737,7 @@ function drawRecogDialog() {
   const speakers = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
   if (!speakers.includes(rg.speakers)) speakers.push(rg.speakers);
   wrap.innerHTML = `<div class="an-dlg rg-dlg modal-card">
-      ${vxHead('wave', t(again ? 'rgTitle' : 'rgTitleFirst'), { sub: m.title || '', close: 'data-a="no"', id: 'recog-dlg-title' })}
+      ${vxHead('wave', t(rg.queued ? 'rgTitleQueued' : again ? 'rgTitle' : 'rgTitleFirst'), { sub: m.title || '', close: 'data-a="no"', id: 'recog-dlg-title' })}
       <section class="rg-sec">
         <h3 class="rg-h">${escapeHtml(t('rgHow'))}</h3>
         <label class="rg-how"><input type="radio" name="recog-how" value="one" data-rg="how"${rg.how === 'one' ? ' checked' : ''}>
@@ -676,7 +766,7 @@ function drawRecogDialog() {
         <button type="button" data-a="models" class="rg-link">${escapeHtml(t('txRcModelsSettings'))}</button>
         <span class="flex-1"></span>
         <button type="button" data-a="no" class="an-btn">${escapeHtml(t('cancel'))}</button>
-        <button type="button" data-a="ok" class="an-btn an-btn-primary">${escapeHtml(t('rgRun'))}</button>
+        <button type="button" data-a="ok" class="an-btn an-btn-primary">${escapeHtml(t(rg.queued ? 'rgSave' : 'rgRun'))}</button>
       </div></div>`;
   const close = () => { removeWithExit(wrap); document.removeEventListener('keydown', onKey, true); rg = null; };
   const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
@@ -758,7 +848,7 @@ function syncRecogDialog() {
   }
   // the line under: what is kept and what is replaced
   const note = box.querySelector('.rg-note');
-  note.textContent = rg.how === 'several' ? t('rgReuse')
+  note.textContent = rg.queued ? t('rgQueuedNote') : rg.how === 'several' ? t('rgReuse')
     : versions.has(rg.one) ? t('rgReplaceOne').replace('{model}', () => formatModelName(rg.one)) : versions.size ? t('rgKeepOthers') : '';
   const ok = box.querySelector('[data-a="ok"]');
   const blocked = rg.how === 'several' && (!severalOk || rg.several.size < 2);
@@ -776,14 +866,21 @@ async function submitRecogDialog(btn, close) {
   const model = several ? (models.includes(m.model_name) ? m.model_name : models[0]) : rg.one;
   if (!model) return;
   btn.disabled = true;
-  const res = await fetch(`/api/meetings/${m.id}/reconfigure`, {
+  const res = await fetch(`/api/meetings/${m.id}/${rg.queued ? 'queued-settings' : 'reconfigure'}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model_name: model, language: rg.language || 'auto', num_speakers_hint: rg.speakers,
       processing: { ...rg.values, ensemble: several }, ...(several ? { ensemble_models: models } : {}) }),
   }).catch(() => null);
   // refused (the recording is busy, a model not downloaded): said, and the dialog stays with its choices
   if (!res || !res.ok) { btn.disabled = false; showError(res ? errorText(await readJson(res), res) : t('errNoNetwork')); return; }
+  const queued = rg.queued;
   close();
+  if (queued) {  // saved for the job waiting: nothing starts now
+    await loadMeetingsList();
+    if (typeof loadQueue === 'function') loadQueue().catch(() => {});
+    showToast(t('rgQueuedSaved'), null, 'success');
+    return;
+  }
   await loadMeetingsList();
   if (state.activeMeeting && state.activeMeeting.id === m.id) await selectMeeting(m.id, false);
   // During a meeting a transcription waits for its end; it starts now only on the user's «Да» (asked by the user)

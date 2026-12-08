@@ -1027,6 +1027,48 @@ def api_reconfigure_meeting(meeting_id: int, payload: MeetingReconfigurePayload)
     enqueue_meeting_job(meeting_id, manual=True)
     return get_meeting(meeting_id)
 
+@router.post("/api/meetings/{meeting_id}/queued-settings")
+def api_queued_settings(meeting_id: int, payload: MeetingReconfigurePayload) -> Dict[str, Any]:
+    """What a recording waiting in the queue is to be transcribed with, changed before its job begins (asked by the
+    user: the language, the model, the steps chosen while it waits): stored, not queued again; the job reads them when
+    it begins, the steps when it comes to them (app/transcriber.set_queue_step keeps «Итоги» and its row of the queue
+    together)."""
+    from app.database import meeting_processing, set_meeting_processing
+    from app.transcriber import edit_waiting, set_queue_step, transcription_waiting
+
+    m = get_meeting(meeting_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="Встреча не найдена")
+    if not transcription_waiting(meeting_id):
+        raise HTTPException(status_code=409, detail="Обработка уже началась: параметры меняются только до её начала")
+    _check_model(payload.model_name)
+    model_name = payload.model_name.strip() or "large-v3-turbo"
+    processing: Optional[Dict[str, Any]] = dict(payload.processing) if payload.processing is not None else None
+    if processing is not None and processing.get("ensemble") and payload.ensemble_models is not None:
+        chosen = _ensemble_models_for(payload.ensemble_models, model_name)
+        model_name = chosen[0]
+        processing["ensemble_models"] = chosen
+    language = payload.language.strip() or "auto"
+    # what the text is made with: changed, a part recognized before a pause is recognized again (edit_waiting)
+    before = meeting_processing(meeting_id)
+    sound_keys = ("denoise", "loudnorm", "leveling", "vad", "ensemble")
+    restart = (model_name != (m.get("model_name") or "")
+               or language != ((m.get("language_choice") or m.get("language") or "auto").strip() or "auto")
+               or (processing is not None and any(bool(processing.get(k, before.get(k))) != bool(before.get(k)) for k in sound_keys)))
+
+    def write() -> None:
+        update_meeting_fields(meeting_id, model_name=model_name, language=language, language_choice=language,
+                              num_speakers_hint=max(0, min(20, int(payload.num_speakers_hint))))
+        if processing is not None:
+            set_meeting_processing(meeting_id, processing)
+
+    if not edit_waiting(meeting_id, write, restart):
+        raise HTTPException(status_code=409, detail="Обработка уже началась: параметры меняются только до её начала")
+    if processing is not None:
+        set_queue_step(meeting_id, "summary", bool(processing.get("summary", True)))
+    return get_meeting(meeting_id)
+
+
 class TranscriptVersionPayload(BaseModel):
     model: str
 
@@ -1042,6 +1084,21 @@ def api_switch_transcript_version(meeting_id: int, payload: TranscriptVersionPay
     if not switch_transcript_version(meeting_id, payload.model.strip()):
         raise HTTPException(status_code=404, detail="Этой моделью запись ещё не расшифрована")
     return get_meeting(meeting_id)
+
+
+@router.get("/api/meetings/{meeting_id}/transcript-versions/{model}")
+def api_read_transcript_version(meeting_id: int, model: str) -> Dict[str, Any]:
+    """One stored version to read, nothing changed: while the recording is processed by its other
+    models the versions made already can be looked at (the page shows them read-only)."""
+    from app.database import read_transcript_version
+
+    if not get_meeting(meeting_id):
+        raise HTTPException(status_code=404, detail="Встреча не найдена")
+    data = read_transcript_version(meeting_id, model)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Этой моделью запись ещё не расшифрована")
+    return {"model": model, "segments": data.get("segments") or [], "speakers": data.get("speakers") or {},
+            "language": data.get("language") or "", "at": data.get("at") or ""}
 
 
 @router.delete("/api/meetings/{meeting_id}/transcript-versions/{model}")
