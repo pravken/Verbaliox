@@ -224,13 +224,16 @@ await step('read a recording', async () => {
   await sleep(200);
   const more = await page.$$eval('#text-menu button', els => els.map(e => e.textContent));
   expect(more.some(x => /Распознать заново…/.test(x)) && more.some(x => /Удалить версию/.test(x))
-    && more.some(x => /Показать панель распознавания/.test(x)), `the «⋯» menu: ${more.join(' | ')}`);
-  await page.click('#text-menu button:has-text("Показать панель распознавания")');
-  expect(await page.isVisible('#tx-model-bar'), '«Показать панель распознавания» does not open the panel');
-  await page.click('#tx-more-btn');
-  await sleep(200);
-  await page.click('#text-menu button:has-text("Свернуть панель распознавания")');
-  expect(!(await page.isVisible('#tx-model-bar')), 'the row does not fold back');
+    && !more.some(x => /панель распознавания/.test(x)), `the «⋯» menu: ${more.join(' | ')}`);
+  await page.keyboard.press('Escape');
+  // the panel has its own button beside «Текст: …» (asked by the user: it was hidden in «⋯»), pressed while open
+  const pb = await page.evaluate(() => { const b = document.getElementById('tx-panel-btn'), c = document.getElementById('tx-more-btn');
+    const r = b.getBoundingClientRect(), q = c.getBoundingClientRect(); return { h: r.height, w: r.width, ch: q.height, top: r.top - q.top, icon: !!b.querySelector('svg') }; });
+  expect(pb.icon && pb.h === pb.ch && Math.abs(pb.top) < 1 && pb.w === pb.h, `the panel button: ${JSON.stringify(pb)}`);
+  await page.click('#tx-panel-btn');
+  expect(await page.isVisible('#tx-model-bar') && await page.getAttribute('#tx-panel-btn', 'aria-pressed') === 'true', 'the panel button does not open the panel');
+  await page.click('#tx-panel-btn');
+  expect(!(await page.isVisible('#tx-model-bar')) && await page.getAttribute('#tx-panel-btn', 'aria-pressed') === 'false', 'the row does not fold back');
   expect(!(await page.isVisible('#chapters-bar')), 'the chapters are shown twice');
   await page.click('#tx-view-btn');
   const items = await page.$$eval('#tx-view-menu button', els => els.map(e => e.textContent.trim()));
@@ -5335,7 +5338,7 @@ await step('recognition in one place', async () => {
   }));
   await fake('merged');
   const quick = await page.evaluate(() => [...document.querySelectorAll('#tx-quick button')].filter(b => b.getClientRects().length).map(b => b.id));
-  expect(quick.join() === 'tx-model-chip,tx-more-btn', `the top bar: ${quick}`);
+  expect(quick.join() === 'tx-model-chip,tx-panel-btn,tx-more-btn', `the top bar: ${quick}`);
   expect(!/Свести/.test(await page.textContent('#tx-subbar')), 'a merge button in the top bar');
   const onMerged = await acts();
   expect(onMerged.every(a => !a.off), `an action is off on «Сведённая»: ${JSON.stringify(onMerged)}`);

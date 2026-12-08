@@ -719,6 +719,9 @@
                 data-i18n="recRedo" data-i18n-title="tipCtxReconfigure" title="Выбрать модели и обработку и распознать запись заново">Распознать заново…</button>
               <button id="tx-model-chip" data-click="openTxVersionMenu" data-click-args='[{"$": "el"}]' class="tx-model-chip ui-full-only" aria-haspopup="menu"
                 data-i18n-title="tipTxModelChip" title="Версия текста: модель, которой он распознан. Показать другую"></button>
+              <!-- the «Распознавание» panel on and off (asked by the user: it was hidden in «⋯»); pressed while open -->
+              <button id="tx-panel-btn" data-click="toggleTxModelBar" type="button" class="tx-model-chip tx-more tx-panel-btn ui-full-only" aria-pressed="false"
+                data-i18n-title="txShowModels" title="Показать панель распознавания" data-i18n-aria="txShowModels" aria-label="Показать панель распознавания"></button>
               <button id="tx-more-btn" data-click="openTxMoreMenu" data-click-args='[{"$": "el"}]' class="tx-model-chip tx-more ui-full-only" aria-haspopup="menu"
                 data-i18n-title="txMoreTip" title="Распознавание: распознать заново, голоса, версии" data-i18n-aria="txMoreTip" aria-label="Распознавание: распознать заново, голоса, версии">⋯</button>
             </div>

@@ -5275,6 +5275,8 @@ html[data-ui-level="basic"] #speaker-pills-container { display: none; }
   background: var(--elevated); color: #E6E7EA; font-size: var(--fs-ui); }
 .tx-quick .tx-model-chip:hover:not(:disabled) { background: #34373B; color: #FFFFFF; }
 .tx-quick .tx-more { width: var(--ctl-h, 32px); padding: 0; }
+.tx-panel-btn svg { width: 15px; height: 15px; }
+.tx-panel-btn[aria-pressed="true"] { background: rgb(var(--accent-rgb) / 0.16); border-color: rgb(var(--accent-rgb) / 0.45); color: var(--accent-text); }
 .tx-quick .tx-model-chip .tb-ai { width: 14px; height: 14px; flex: none; }
 #tx-tools .ui-btn { height: var(--ctl-h, 32px); padding: 0 12px; border-radius: var(--ctl-r, 8px); font-size: var(--fs-ui); gap: 6px; }
 #tx-tools .tx-layout { height: var(--ctl-h, 32px); box-sizing: border-box; align-items: center; }

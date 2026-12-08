@@ -307,15 +307,23 @@ function renderTxModelBar() {
   if (subbar) subbar.classList.toggle('hidden', noText);
   const progress = noText && busy;  // the mix or the recognition of a recording without a text: its progress
   const working = busy ? (m.status === 'merging' ? 'merged' : m.status === 'splitting' || m.status === 'mixing' ? '' : m.asr_now || m.model_name) : '';
-  const versions = txVersionItems(m, list, done, working);
+  const waiting = busy ? txWaitingVersions(m, done, working) : [];
+  const versions = txVersionItems(m, list, done, working, waiting);
   document.getElementById('tx-rc-close').classList.toggle('hidden', noText);
   document.getElementById('tx-rc-pick').classList.toggle('hidden', progress || !versions.length);
   document.getElementById('tx-rc-foot').classList.toggle('hidden', progress);
   document.getElementById('tx-rc-prog').classList.toggle('hidden', !progress);
   document.getElementById('tx-quick').classList.toggle('hidden', !shown);
   txSetAction(document.getElementById('tx-redo-basic'), txActionWhy('recog', m), t('tipCtxReconfigure'));
+  const pb = document.getElementById('tx-panel-btn');
+  if (pb) {
+    if (!pb.firstElementChild) pb.innerHTML = pultIcon('text');
+    const label = t(open ? 'txHideModels' : 'txShowModels');
+    pb.setAttribute('aria-pressed', String(!!open));
+    if (pb.title !== label) { pb.title = label; pb.setAttribute('aria-label', label); }
+  }
   chip.innerHTML = `<span class="tx-model-chip-more">${escapeHtml(t('txVersion'))}</span><span>${escapeHtml(formatModelName(shown))}</span><svg class="vx-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
-  renderTxModelChips(m, versions, shown, busy, working);
+  renderTxModelChips(m, versions, shown, busy, working, waiting);
   // the head: what the card is about now
   const parts = progress ? txStageParts(m) : null;
   document.getElementById('tx-rc-ic').innerHTML = pultIcon(progress ? (m.status === 'mixing' ? 'wave' : 'spark') : 'text');
@@ -436,7 +444,6 @@ function openTxMoreMenu(el) {
   const act = (kind, label, run) => { const why = txActionWhy(kind, m); return { label: t(label), disabled: !!why, title: why, run }; };
   const items = [act('recog', 'recRedo', () => openRecogDialog()), act('resplit', 'txResplit', () => openResplitDialog())];
   if (txCanMerge(m, done)) items.push(act('merge', 'txMerge', () => mergeTranscripts()));
-  items.push({ sep: true }, { label: t(state.txBarOpen ? 'txHideModels' : 'txShowModels'), run: () => toggleTxModelBar() });
   items.push({ sep: true }, { ...act('delete', 'txDeleteVersion', () => deleteShownVersion()), danger: true });
   const r = el.getBoundingClientRect();
   setTimeout(() => openTextMenuAt(items, r.left, r.bottom + 6), 0);
