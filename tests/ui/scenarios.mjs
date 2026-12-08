@@ -2315,6 +2315,45 @@ await step('captions keep the last lines', async () => {
   expect(got.gone === 120 && got.goneFirst === 'Строка 1', `the text let go is lost: ${JSON.stringify(got)}`);
 });
 
+// An hour of captions: more lines than the document shows. The rows stay in order as lines come (found by the
+// user: the lines let go above were drawn again at the bottom, the text jumped up and down), and «К новым репликам»
+// brings the end into view and follows the next lines (it scrolled smoothly, and its first step read as reading above)
+await step('captions: past the rows shown, the order holds and «К новым» follows', async () => {
+  await page.evaluate(() => switchAppView('studio'));
+  const got = await page.evaluate(async () => {
+    const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    liveCap.lines.clear();
+    capReset();
+    capView.instant = true;
+    const add = id => liveCap.lines.set(id, { id, text: `Line ${id} with a few words`, lang: 'en', translation: `Строка ${id}`, at: id });
+    for (let id = 1; id <= 200; id++) add(id);
+    syncStudioCaptions();
+    for (let id = 201; id <= 205; id++) { add(id); syncStudioCaptions(); await frame(); }
+    const ids = [...document.querySelectorAll('#studio-cap-rows > .cap-row')].map(x => +x.querySelector('.cap-orig').textContent.match(/\d+/)[0]);
+    const ordered = ids.every((v, i) => !i || v === ids[i - 1] + 1);
+    const box = document.getElementById('studio-captions');
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: -400 }));
+    box.scrollTop = 0;
+    await frame();
+    add(206); syncStudioCaptions(); await frame();
+    const shown = !document.getElementById('studio-cap-jump').classList.contains('hidden');
+    capJumpToNew();
+    await frame();
+    for (let id = 207; id <= 209; id++) { add(id); syncStudioCaptions(); await frame(); }
+    const gap = box.scrollHeight - box.scrollTop - box.clientHeight;
+    const out = { n: ids.length, first: ids[0], last: ids[ids.length - 1], ordered, shown, stick: capView.stick, gap: Math.round(gap),
+      hidden: document.getElementById('studio-cap-jump').classList.contains('hidden') };
+    capView.instant = false;
+    liveCap.lines.clear();
+    capReset();
+    syncStudioCaptions();
+    return out;
+  });
+  await page.evaluate(() => switchAppView('library'));
+  expect(got.n === 150 && got.first === 56 && got.last === 205 && got.ordered, `the rows shown are the last ones, in order: ${JSON.stringify(got)}`);
+  expect(got.shown && got.stick && got.gap < 2 && got.hidden, `«К новым» reaches the end and follows it: ${JSON.stringify(got)}`);
+});
+
 await step('captions do not start by themselves', async () => {
   // «Не мешать на встречах» holds them on a meeting only: a voice note recorded by hand starts with them
   const held = await page.evaluate(() => [

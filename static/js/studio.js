@@ -2252,17 +2252,33 @@ function capReleaseSizes() {
 
 
 // Scrolled up to read: the new lines no longer pull the text down (it jumped to the end at every
-// line); back at the bottom, or «К новым», it follows again
-document.getElementById('studio-captions')?.addEventListener('scroll', e => {
-  const box = e.currentTarget;
-  capView.stick = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+// line); back at the bottom, or «К новым», it follows again. Only a move up lets go of the bottom: a scroll
+// on the way down (the page's own, the lines trimmed above) never does (reported by the user: «К новым»
+// scrolled smoothly, its first step down read as reading above, and the text went up and down at each click)
+// Only a move the user made: the browser shifts the scroll by itself when the oldest row above is let go (and
+// the new line below is not followed yet), and that read as reading above (found by the browser scenario)
+let capLastTop = 0, capUserAt = 0, capPointer = false;
+const capBox = document.getElementById('studio-captions');
+const capUser = () => { capUserAt = performance.now(); };
+['wheel', 'touchmove', 'keydown'].forEach(ev => capBox?.addEventListener(ev, capUser, { passive: true }));
+capBox?.addEventListener('pointerdown', () => { capPointer = true; capUser(); }, { passive: true });
+window.addEventListener('pointerup', () => { if (capPointer) { capPointer = false; capUser(); } }, { passive: true });
+capBox?.addEventListener('scroll', e => {
+  const box = e.currentTarget, top = box.scrollTop, up = top < capLastTop - 2;
+  capLastTop = top;
+  const byUser = capPointer || performance.now() - capUserAt < 1000;
+  if (box.scrollHeight - top - box.clientHeight < 48) capView.stick = true;
+  else if (up && byUser) capView.stick = false;
   if (capView.stick) document.getElementById('studio-cap-jump')?.classList.add('hidden');
 }, { passive: true });
 
+// At once, not smoothly: the lines keep coming while a smooth scroll runs, and its end is no longer the end
 function capJumpToNew() {
   capView.stick = true;
+  capUserAt = 0;  // the click on it was the user's: the shifts of the browser after it are not a move up
+  capPointer = false;
   const box = document.getElementById('studio-captions');
-  box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+  box.scrollTop = box.scrollHeight;
   document.getElementById('studio-cap-jump').classList.add('hidden');
 }
 
@@ -2393,8 +2409,14 @@ function syncStudioCaptions() {
     capReleaseSizes();
   }
 
-  const lines = [...liveCap.lines.values()].sort((a, b) => a.id - b.id);
-  const fresh = lines.filter(ln => !capView.rows.has(ln.id));
+  // The document shows the last CAP_MAX_ROWS lines; a line is new to it only when it is newer than every line
+  // shown. A line let go above (the page keeps twice as many) is never drawn again: it was taken for new at each
+  // update, added at the bottom and the oldest row cut, so the rows went round and the text jumped up and down
+  // (reported by the user after an hour of captions)
+  const lines = [...liveCap.lines.values()].sort((a, b) => a.id - b.id).slice(-CAP_MAX_ROWS);
+  let newest = -Infinity;
+  for (const k of capView.rows.keys()) if (typeof k === 'number' && k > newest) newest = k;
+  const fresh = lines.filter(ln => !capView.rows.has(ln.id) && ln.id > newest);
   // Many lines at once (the window came back and the page did not say it was hidden): drawn without
   // the fade too
   const wasInstant = capView.instant;
