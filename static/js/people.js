@@ -350,7 +350,9 @@ function renderSpeakersPanel(opts = {}) {
   const fresh = !!m && spCtx.id === m.id && spCtx.busy === spTranscribing(m);
   const ctx = fresh ? spCtx.data : null;
   if (m && !ctx && !(fresh && spCtx.loading)) {
-    loadSpeakersContext(spCtx.id === m.id).then(() => { if (state.activeMeeting === m) renderSpeakersPanel({ background: true }); });
+    // the same recording by its id: read again while it is recognized, the object is replaced meanwhile, and the
+    // list of names stayed empty (found on a PC)
+    loadSpeakersContext(spCtx.id === m.id).then(() => { if (state.activeMeeting?.id === m.id) renderSpeakersPanel({ background: true }); });
   }
   const mode = spRenderAttendees(m, ctx);
   // While it is recognized every line is «Участник 1» (the voices are split at the end): no cards to rename
