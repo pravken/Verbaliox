@@ -3336,14 +3336,14 @@ await step('recording capsule leads to the studio', async () => {
   await fake();
   await sleep(200);
   expect(await page.isVisible('#tb-rec-studio') && !(await page.isVisible('#tb-rec-hint')), 'the hint came back after a reload');
-  // the time opens the studio and does not stop; there the capsule keeps its width, its way to the studio inert
+  // the time opens the studio and does not stop; there the capsule leaves the top bar, the way to the studio inert
   const wHome = await page.evaluate(() => document.getElementById('tb-rec-wrap').getBoundingClientRect().width);
   await page.click('#tb-rec-clock');
   await sleep(300);
   const r = await page.evaluate(() => [state.appView, window.__stops, document.getElementById('tb-rec-studio').getAttribute('aria-disabled'),
     document.getElementById('tb-rec-wrap').getBoundingClientRect().width]);
   expect(r[0] === 'studio' && r[1] === 0, `the time did not open the studio alone: ${r}`);
-  expect(r[2] === 'true' && Math.abs(r[3] - wHome) < 1, `in the studio the chip is not inert or the capsule changed its width: ${r} / ${wHome}`);
+  expect(r[2] === 'true' && r[3] === 0 && wHome > 0, `in the studio the chip is not inert or the capsule is still there: ${r} / ${wHome}`);
   await page.evaluate(() => switchAppView('libtable'));
   await page.click('#tb-rec-studio');
   await sleep(300);
@@ -3367,10 +3367,10 @@ await step('recording time opens the studio', async () => {
   await sleep(300);
   r = await page.evaluate(() => [state.appView, window.__stops]);
   expect(r[0] === 'studio' && r[1] === 0, `the dot stopped the recording: ${r}`);
-  // in the studio the capsule gives way to the studio's own buttons (hidden, inert, its place kept); elsewhere
+  // in the studio the capsule leaves the top bar for the studio's own buttons; elsewhere
   // «Стоп», a button of its own, stops
   await page.evaluate(() => recButtonClick());
-  const away = await page.evaluate(() => { const w = document.getElementById('tb-rec-wrap'); return w.hasAttribute('inert') && getComputedStyle(w).visibility === 'hidden'; });
+  const away = await page.evaluate(() => { const w = document.getElementById('tb-rec-wrap'); return w.hasAttribute('inert') && getComputedStyle(w).display === 'none'; });
   expect(away, 'the capsule still shows in the studio');
   await page.evaluate(() => switchAppView('home'));
   await page.click('#tb-rec-stop');
@@ -3386,7 +3386,7 @@ await step('recording time opens the studio', async () => {
 });
 
 // Not recording, «Студия» stays in the capsule (asked by the user: no quick way to the studio without a recording): it
-// opens the studio, where it is the current place, inert; the capsule keeps its width
+// opens the studio, where it is the current place, inert; the capsule leaves the top bar there
 await step('studio entry without a recording', async () => {
   await page.evaluate(() => { switchAppView('libtable'); updateRecordButtonState(); });
   expect(await page.isVisible('#tb-rec-studio'), 'no «Студия» in the capsule while not recording');
@@ -3395,7 +3395,7 @@ await step('studio entry without a recording', async () => {
   await until(() => state.appView === 'studio', '«Студия» did not open the studio without a recording');
   const r = await page.evaluate(() => [isRecording(), document.getElementById('tb-rec-studio').getAttribute('aria-current'),
     document.getElementById('tb-rec-wrap').getBoundingClientRect().width]);
-  expect(!r[0] && r[1] === 'page' && Math.abs(r[2] - w0) < 1, `in the studio: recording, not current or the width moved: ${r} / ${w0}`);
+  expect(!r[0] && r[1] === 'page' && r[2] === 0 && w0 > 0, `in the studio: recording, not current or the capsule still there: ${r} / ${w0}`);
   await page.evaluate(() => switchAppView('home'));
 });
 
@@ -4705,13 +4705,13 @@ await step('today asks for the user\'s name once', async () => {
   expect(!withName.me && withName.due === 1 && withName.wait === 1, `with a name: ${JSON.stringify(withName)}`);
 });
 
-// In the studio its own «Начать запись» is right below: the red capsule of the top bar gives way (keeping its place,
-// nothing beside it moves) and «Студия» shows as the place the user is in (a PC check: two start buttons)
+// In the studio its own «Начать запись» is right below: the red capsule leaves the top bar (no empty slot: asked by the
+// user) and «Студия» shows as the place the user is in (a PC check: two start buttons); back, all as before
 await step('studio: one start button, «Студия» shown as current', async () => {
   const box = () => page.evaluate(() => {
     const r = id => { const b = document.getElementById(id).getBoundingClientRect(); return Math.round(b.left); };
     const wrap = document.getElementById('tb-rec-wrap'), chip = document.getElementById('tb-rec-studio');
-    return { imp: r('strip-import'), studio: r('tb-rec-studio'), vis: getComputedStyle(wrap).visibility, inert: wrap.inert,
+    return { imp: r('strip-import'), studio: r('tb-rec-studio'), vis: getComputedStyle(wrap).display, inert: wrap.inert,
       here: chip.classList.contains('is-here'), start: !!document.getElementById('studio-start-btn').offsetParent };
   });
   await page.evaluate(() => switchAppView('library'));
@@ -4723,10 +4723,11 @@ await step('studio: one start button, «Студия» shown as current', async 
   await page.evaluate(() => switchAppView('library'));
   await sleep(300);
   const back = await box();
-  expect(out.vis === 'visible' && !out.here && inn.vis === 'hidden' && inn.inert && inn.here && inn.start,
+  expect(out.vis !== 'none' && !out.here && inn.vis === 'none' && inn.inert && inn.here && inn.start,
     `the studio: ${JSON.stringify({ out, inn })}`);
-  expect(inn.imp === out.imp && inn.studio === out.studio, `the buttons moved: ${JSON.stringify({ out, inn })}`);
-  expect(back.vis === 'visible' && !back.inert, `the capsule did not come back: ${JSON.stringify(back)}`);
+  expect(inn.imp > out.imp, `«Импорт» did not take the capsule's place: ${JSON.stringify({ out, inn })}`);
+  expect(back.vis !== 'none' && !back.inert && back.imp === out.imp && back.studio === out.studio,
+    `the capsule did not come back as before: ${JSON.stringify(back)}`);
 });
 
 // Without a calendar the strip shows its chip and «Подключить» only: the long hint was cut to «По…» at 1100 px (a PC

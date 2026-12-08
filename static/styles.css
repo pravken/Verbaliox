@@ -6202,7 +6202,8 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 .st-pill.tb-studio .st-pill-ic { width: 15px; height: 15px; }
 .st-pill.tb-studio .st-pill-chev { display: none; }
 .st-pill.tb-studio.is-here { cursor: default; color: var(--accent-text); background: rgb(var(--accent-rgb) / 0.16); border-color: rgb(var(--accent-rgb) / 0.6); }
-.tb-rec-wrap.tb-rec-away { visibility: hidden; }
+/* in the studio the capsule is gone, not an empty slot (asked by the user: the hole beside «Импорт» looked odd) */
+.tb-rec-wrap.tb-rec-away { display: none; }
 .st-pill.tb-studio.hidden { display: none; }
 /* «＋ Импорт ▾» in the accent, as «＋ Задача» (asked by the user: it was hard to find among the grey buttons) */
 .imp-split { background: var(--accent-lo); border-color: transparent; }
