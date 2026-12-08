@@ -244,6 +244,65 @@ await step('read a recording', async () => {
   await page.evaluate(() => txViewToggle('fillers'));
 });
 
+// Recognized by three models (reported by the user: only the two begun were shown): the one still to come and the
+// merge after them are among the versions, waiting
+await step('recognition by several models: the versions to come are shown', async () => {
+  // the recording's own model leads, Whisper Pro runs, a third model waits (GigaAM, or Turbo if GigaAM is its own)
+  const [id, own] = await page.evaluate(() => [state.activeMeeting.id, state.activeMeeting.transcript_model]);
+  const third = own === 'gigaam-v3' ? 'large-v3-turbo' : 'gigaam-v3';
+  await page.route(`**/api/meetings/${id}/precise-models`, r => r.fulfill({ json: { models: [own, 'large-v3', third] } }));
+  await page.route(`**/api/meetings/${id}/transcript-versions/large-v3`, r => r.request().method() === 'GET'
+    ? r.fulfill({ json: { model: 'large-v3', at: '2026-12-08 10:00:00', language: 'ru', speakers: { SPEAKER_00: { name: 'Анна' } },
+      segments: [{ id: 1, start: 0, end: 2, speaker: 'SPEAKER_00', text: 'Версия второй модели' }] } }) : r.fallback());
+  const chips = () => page.evaluate(() => [...document.querySelectorAll('#tx-model-chips .tx-seg-btn')]
+    .map(b => [b.textContent.trim().replace(/^✓/, ''), b.className.match(/is-(busy|wait|done|shown)/)[1], b.disabled, b.getAttribute('aria-checked')]));
+  try {
+    // Whisper Pro at work: GigaAM and the merge wait their turn
+    await page.evaluate(async () => {
+      const m = state.activeMeeting;
+      window.__txWas = { ...m };
+      Object.assign(m, { status: 'transcribing', asr_now: 'large-v3', processing: { ...(m.processing || {}), ensemble: true } });
+      state.txPlan = null; state.txBarOpen = true;
+      renderTxModelBar();
+      for (let i = 0; i < 40 && !(state.txPlan && state.txPlan.models); i++) await new Promise(r => setTimeout(r, 50));
+      await new Promise(r => setTimeout(r, 50));
+    });
+    let c = await chips();
+    const st = Object.fromEntries(c.map(([n, s]) => [n, s]));
+    const thirdName = await page.evaluate(x => formatModelName(x), third);
+    expect(st['Whisper Pro'] === 'busy' && st[thirdName] === 'wait' && c.filter(x => x[1] === 'wait').length === 2,
+      `the versions while three models run: ${JSON.stringify(c)}`);
+    // the third at work, Whisper Pro made: it opens to read (asked by the user: the ones ready could not be clicked)
+    await page.evaluate(x => { window.__txThird = x; }, third);
+    await page.evaluate(() => {
+      const m = state.activeMeeting;
+      Object.assign(m, { asr_now: window.__txThird, transcript_versions: [...(m.transcript_versions || []), { model: 'large-v3', at: '2026-12-08 10:00:00', lines: 1 }] });
+      renderTxModelBar();
+    });
+    c = await chips();
+    const pro = c.find(x => x[0] === 'Whisper Pro'), giga = c.find(x => x[0] === thirdName);
+    expect(pro && pro[2] === false && giga && giga[1] === 'busy' && giga[2] === true, `ready versions are not open while the next runs: ${JSON.stringify(c)}`);
+    await page.click('#tx-model-chips .tx-seg-btn:has-text("Whisper Pro")');
+    await until(() => document.getElementById('transcript-container').textContent.includes('Версия второй модели'), 'the ready version did not open');
+    c = await chips();
+    expect(c.find(x => x[0] === 'Whisper Pro')[3] === 'true', `the version read is not marked: ${JSON.stringify(c)}`);
+    // the recording's own text comes back with its chip
+    const own = await page.evaluate(() => formatModelName(state.activeMeeting.__txOwn.transcript_model));
+    await page.click(`#tx-model-chips .tx-seg-btn:has-text("${own}")`);
+    await until(() => !document.getElementById('transcript-container').textContent.includes('Версия второй модели') && !state.activeMeeting.__txOwn,
+      'the own text did not come back');
+  } finally {
+    await page.unroute(`**/api/meetings/${id}/precise-models`);
+    await page.unroute(`**/api/meetings/${id}/transcript-versions/large-v3`);
+    await page.evaluate(() => {
+      const m = state.activeMeeting, was = window.__txWas;
+      txDropPreview(m); state.txPreview = null;
+      Object.keys(m).forEach(k => { if (!(k in was)) delete m[k]; });
+      Object.assign(m, was); state.txPlan = null; state.txBarOpen = false; renderTxModelBar(); renderTranscript();
+    });
+  }
+});
+
 // A recording without a text (reported by the user: the old «РАСПОЗНАВАНИЕ» panel and a band with two percents):
 // one card in the content column; while the tracks are mixed it shows the stage and one labelled percent, never
 // «Идёт расшифровка»; the tools of a text are not shown; idle, it offers the model and «Расшифровать» (32px)

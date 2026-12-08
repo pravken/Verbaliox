@@ -1077,6 +1077,21 @@ def api_switch_transcript_version(meeting_id: int, payload: TranscriptVersionPay
     return get_meeting(meeting_id)
 
 
+@router.get("/api/meetings/{meeting_id}/transcript-versions/{model}")
+def api_read_transcript_version(meeting_id: int, model: str) -> Dict[str, Any]:
+    """One stored version to read, nothing changed: while the recording is processed by its other
+    models the versions made already can be looked at (the page shows them read-only)."""
+    from app.database import read_transcript_version
+
+    if not get_meeting(meeting_id):
+        raise HTTPException(status_code=404, detail="Встреча не найдена")
+    data = read_transcript_version(meeting_id, model)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Этой моделью запись ещё не расшифрована")
+    return {"model": model, "segments": data.get("segments") or [], "speakers": data.get("speakers") or {},
+            "language": data.get("language") or "", "at": data.get("at") or ""}
+
+
 @router.delete("/api/meetings/{meeting_id}/transcript-versions/{model}")
 def api_delete_transcript_version(meeting_id: int, model: str) -> Dict[str, Any]:
     """Deletes one model's transcript; the texts of the other models stay."""

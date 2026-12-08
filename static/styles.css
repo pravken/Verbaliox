@@ -5260,6 +5260,9 @@ html[data-ui-level="basic"] #speaker-pills-container { display: none; }
 .tx-seg-btn.is-picked:hover:not(:disabled) { background: var(--elevated); }
 .tx-seg-btn:disabled { cursor: default; opacity: 0.55; }
 .tx-seg-btn.is-busy:disabled, .tx-seg-btn.is-picked:disabled { opacity: 1; }
+/* a version still to come (a model of several waiting its turn, the merge after them): a dashed empty dot, dim */
+.tx-chip-wait { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px dashed rgba(255, 255, 255, 0.35); }
+.tx-seg-btn.is-wait:disabled { opacity: 0.6; }
 .tx-seg-btn.is-in-merge { color: var(--accent-text); }
 .tx-seg-ok { font-size: 11px; line-height: 1; color: #30D158; }
 /* at work: one bar of the whole job (the shared look of a progress bar), the percent, the time, «Отменить» */

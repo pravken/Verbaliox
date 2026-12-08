@@ -1316,6 +1316,18 @@ def switch_transcript_version(meeting_id: int, model: str) -> bool:
             conn.close()
 
 
+def read_transcript_version(meeting_id: int, model: str) -> Optional[Dict[str, Any]]:
+    """A stored version as it is, without showing it (the page reads one made while the recording is
+    still processed by its other models). None when there is no such version."""
+    conn = get_connection()
+    try:
+        got = conn.execute("SELECT data FROM transcript_versions WHERE meeting_id = ? AND model = ?",
+                           (meeting_id, model)).fetchone()
+    finally:
+        conn.close()
+    return _version_data(meeting_id, model, got["data"]) if got else None
+
+
 def _version_data(meeting_id: int, model: str, raw: Optional[str]) -> Optional[Dict[str, Any]]:
     """A stored version read back; None (and a line in the log) for a damaged one: one bad row made
     switching or deleting versions fail with an error."""
