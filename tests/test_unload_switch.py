@@ -28,10 +28,14 @@ class NoTorchToLookTest(unittest.TestCase):
                 "vram.vram_snapshot()\n"
                 "idle_unload.release_speech_models()\n"
                 "vram.release_idle_speech_models()\n"
-                "sys.modules.pop('torch', None)\n"
+                # the stand-in is dropped, so an import by clear_vram shows; the real torch (on a PC `import tests` has
+                # it already) stays: imported a second time it failed to register itself (found on a PC)
+                "t = sys.modules.get('torch')\n"
+                "if t is not None and 'stubs' in str(getattr(t, '__file__', \"\")): sys.modules.pop('torch')\n"
+                "had_torch = 'torch' in sys.modules\n"
                 "from app import hardware\n"
                 "hardware.clear_vram()\n"
-                "print('app.diarizer' in sys.modules or 'torch' in sys.modules, vram.ecapa_loaded_on())\n"
+                "print('app.diarizer' in sys.modules or (not had_torch and 'torch' in sys.modules), vram.ecapa_loaded_on())\n"
                 "from app import diarizer\n"
                 "diarizer._ecapa_model, diarizer._ecapa_device = object(), 'cuda'\n"
                 "print(vram.ecapa_loaded_on())\n")
