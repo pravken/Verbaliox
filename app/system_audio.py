@@ -98,6 +98,36 @@ def _com_done(inited: bool) -> None:
         except Exception:
             pass
 WAIT_SEC = 0.3  # the mix is written this far behind the clock: a device's block that comes a little late still joins
+IDLE_POLL_SEC = 0.01  # how often a device with nothing to give is asked again
+
+
+class _IdleTime:
+    """`time` for soundcard's Windows backend: while a device gives no frames (nothing plays) it asks again every
+    quarter of the device period, about 0.75 ms, and each silent device took about 3 % of a core (found on a PC). In
+    the threads of the tracks the wait is at least IDLE_POLL_SEC (the buffer holds BLOCK, far more); anywhere else
+    (dictation's microphone) it is left as it was."""
+
+    def __init__(self, real):
+        self._real = real
+
+    def sleep(self, sec: float) -> None:
+        if getattr(_track_thread, "on", False):
+            sec = max(sec, IDLE_POLL_SEC)
+        self._real.sleep(sec)
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+_track_thread = threading.local()
+
+
+def _calm_idle_polling(sc) -> None:
+    """Puts _IdleTime in soundcard's Windows backend, once; on other systems there is nothing to do."""
+    mf = getattr(sc, "mediafoundation", None)
+    t = getattr(mf, "time", None)
+    if mf is not None and t is not None and not isinstance(t, _IdleTime):
+        mf.time = _IdleTime(t)
 
 
 def _is_relay(name: str) -> bool:
@@ -125,6 +155,8 @@ class _Track:
 
         rec = None
         com = _com_init()
+        _calm_idle_polling(sc)
+        _track_thread.on = True
         try:
             mic = sc.get_microphone(id=self.id, include_loopback=True)
             rec = mic.recorder(samplerate=SR, channels=2, blocksize=BLOCK)

@@ -171,6 +171,53 @@ class DevicesTest(unittest.TestCase):
 
 
 @unittest.skipIf(system_audio is None, "app dependencies not installed")
+@unittest.skipIf(system_audio is None, "app dependencies not installed")
+class IdlePollingTest(unittest.TestCase):
+    """Found on a PC: soundcard asks a silent device for frames every ~0.75 ms (a quarter of its period), and each
+    silent output device took about 3 % of a core. In the threads of the tracks it asks at most every 10 ms."""
+
+    def _backend(self):
+        slept = []
+        real = types.SimpleNamespace(sleep=lambda s: slept.append(s), perf_counter_ns=lambda: 7)
+        return types.SimpleNamespace(mediafoundation=types.SimpleNamespace(time=real)), slept
+
+    def test_a_tracks_thread_waits_longer_and_others_do_not(self):
+        sc, slept = self._backend()
+        system_audio._calm_idle_polling(sc)
+        system_audio._calm_idle_polling(sc)  # twice: wrapped once
+        t = sc.mediafoundation.time
+        self.assertIsInstance(t, system_audio._IdleTime)
+        self.assertNotIsInstance(t._real, system_audio._IdleTime)
+        self.assertEqual(t.perf_counter_ns(), 7)  # the rest of `time` is the real one
+        t.sleep(0.00075)  # this thread is not a track's (dictation's microphone): as it was
+        import threading
+
+        def track():
+            system_audio._track_thread.on = True
+            t.sleep(0.00075)
+            t.sleep(0.05)
+        th = threading.Thread(target=track)
+        th.start()
+        th.join()
+        self.assertEqual(slept, [0.00075, system_audio.IDLE_POLL_SEC, 0.05])
+
+    def test_the_track_reads_with_the_calm_polling(self):
+        seen = []
+        a = _Dev("A", 0.1)
+        record = _Rec.record
+
+        def watched(rec, numframes):
+            seen.append(getattr(system_audio._track_thread, "on", False))
+            return record(rec, numframes)
+        sc, _ = self._backend()
+        fake = _fake({"dev": a}, [])
+        fake.mediafoundation = sc.mediafoundation
+        with mock.patch.object(_Rec, "record", watched):
+            _record(fake, [(0.5, None)])
+        self.assertTrue(seen and all(seen))
+        self.assertIsInstance(fake.mediafoundation.time, system_audio._IdleTime)
+
+
 class ClockTest(unittest.TestCase):
     """Found in an audit: the time written was counted on the wall clock, so a clock moved forward (synced, or by
     hand) put that much silence into the track at once — after a night's sleep, one array of gigabytes."""
