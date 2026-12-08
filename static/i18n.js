@@ -3624,6 +3624,7 @@ const I18N = {
     // «Уведомления»: the bell of the strip and its drawer (static/js/notices.js)
     ntTitle: 'Уведомления',
     ntReadAll: 'Отметить всё прочитанным',
+    ntMarkRead: 'Отметить прочитанным',
     ntNew: 'Новое',
     ntEarlier: 'Ранее',
     ntEmpty: 'Уведомлений нет',
@@ -7605,6 +7606,7 @@ const I18N = {
     mdOpenTip: 'Open «Models»: what downloads now, what comes next and what is installed',
     ntTitle: 'Notifications',
     ntReadAll: 'Mark all as read',
+    ntMarkRead: 'Mark as read',
     ntNew: 'New',
     ntEarlier: 'Earlier',
     ntEmpty: 'No notifications',

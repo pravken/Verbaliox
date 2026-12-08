@@ -520,8 +520,8 @@ function updateRecordButtonState() {
   const wrap = document.getElementById('tb-rec-wrap');
   wrap.classList.toggle('tb-rec-live', recording);
   wrap.classList.toggle('tb-rec-here', here);
-  // in the studio its own «Начать запись» / «Остановить» and timer are right below: the capsule gives way there, keeping its
-  // place so nothing beside it moves (a PC check: two start buttons on one screen)
+  // in the studio its own «Начать запись» / «Остановить» and timer are right below: the capsule leaves the top bar there
+  // (a PC check: two start buttons on one screen); not an empty slot of its width (asked by the user: the hole looked odd)
   wrap.classList.toggle('tb-rec-away', inStudio);
   wrap.toggleAttribute('inert', inStudio);
   const tip = recording ? t('tbRecOpenStudio') : t('tipTbRecord');

@@ -219,6 +219,18 @@ def _split_property(line: str) -> Tuple[str, str]:
     return line, ""
 
 
+
+# A meeting cancelled by its organizer that the calendar still holds as an ordinary one (found by the user: Outlook kept
+# «Canceled: …» in the calendar, «идёт · осталось 57 мин» with «Записать», until the cancellation was opened): Outlook
+# and Exchange put the word before the title
+_CANCELLED_TITLE = re.compile(r"^\s*(?:canceled|cancelled|отменено|отменена|отменён|отменен|abgesagt|annulé|annulée)\s*:", re.I)
+
+
+def cancelled_title(title: str) -> bool:
+    """The title of a meeting its organizer cancelled («Canceled: …», «Отменено: …»)."""
+    return bool(_CANCELLED_TITLE.match(title or ""))
+
+
 def parse(text: str) -> List[Dict[str, Any]]:
     """Events as dicts: {uid, title, start, end, attendees, rrule, exdates, all_day, location, online, join}.
     `online`: the event has a link (in its place, description or URL): a call, not a room; `join`: the
@@ -272,7 +284,7 @@ def parse(text: str) -> List[Dict[str, Any]]:
         if line == "END:VEVENT":
             if cur and cur["recurrence_id"] and cur["uid"]:
                 moved.append((cur["uid"], cur["recurrence_id"]))
-            if cur and cur["start"] and cur["status"].upper() != "CANCELLED":
+            if cur and cur["start"] and cur["status"].upper() != "CANCELLED" and not cancelled_title(cur["title"]):
                 if not cur["end"] or cur["end"] < cur["start"]:
                     try:
                         cur["end"] = cur["start"] + (timedelta(days=1) if cur["all_day"] else timedelta(hours=1))

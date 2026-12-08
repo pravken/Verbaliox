@@ -5136,16 +5136,10 @@ html[data-ui-level="basic"] #speaker-pills-container { display: none; }
 @keyframes mark-sway { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(-3deg); } 60% { transform: rotate(2deg); } }
 .about-logo:focus, .about-card:focus { outline: none; }  /* the easter egg is not in the tab order (tabindex -1): the window's focus goes on */
 
-/* Settings fill a wide window like the other sections (asked by the user: on 2000px they kept a 980px column
-   and an empty half): from 1280px of the content the cards of a section go into two columns, each card whole;
-   the head of the section spans both. Narrower, one column up to the width of the content. */
-.settings-page .sx-inner { max-width: none; }
-@container sxmain (min-width: 1280px) {
-  .settings-page .sx-section:not(.hidden) { columns: 2; column-gap: 16px; }
-  .settings-page .sx-section > * { break-inside: avoid; margin-top: 0 !important; margin-bottom: 12px !important; }
-  .settings-page .sx-section > .sx-section-head { column-span: all; }
-  .settings-page .sx-reset-row { max-width: none; }
-}
+/* Settings in one column of a fixed width, in the middle of the page (asked by the user: in two columns the cards
+   moved from one column to the other as a card grew or the window changed, and stretched without end on a wide
+   screen): each card stays in its place whatever the window */
+.settings-page .sx-inner { max-width: 860px; margin: 0 auto; }
 
 /* «Сегодня»: today's date tile in a green frame, another day's in the usual one (asked by the user) */
 .td-tile.td-tile-today { border-color: #32D74B; box-shadow: 0 0 0 1px rgb(50 215 75 / 0.35), 0 0 12px rgb(50 215 75 / 0.18); }
@@ -5443,12 +5437,6 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .ld-v.ld-mine { color: var(--accent-text); }
 .ld-note { margin-left: 68px; }
 
-/* Settings in two columns: a section with a single card no longer leaves the right column empty (asked by the user:
-   «Обновления» stood alone on the left) — that card spans both columns */
-@container sxmain (min-width: 1280px) {
-  .settings-page .sx-section:not(.hidden):not(:has(> :nth-child(3))) { columns: 1; }
-}
-
 /* «Рабочий день»: the hours in fields of the windows' look, not black boxes (reported by the user) */
 .hm-pop .hm-select { background: var(--elevated); border: 1px solid var(--line); font-family: inherit; font-variant-numeric: tabular-nums;
   font-size: var(--fs-ui); font-weight: 500; padding: 0 10px; }
@@ -5641,7 +5629,13 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .nt-b small { color: #8E9198; font-size: var(--fs-label); line-height: 1.35; overflow-wrap: anywhere; }
 .nt-act { margin-top: 3px; padding: 1px 0; font-size: var(--fs-caption); font-weight: 500; color: var(--accent-text); }
 .nt-act:hover { text-decoration: underline; text-underline-offset: 3px; }
-.nt-t { width: 64px; flex: none; text-align: right; white-space: nowrap; color: #8E9198; font-size: var(--fs-label); padding-top: 2px; }
+/* the time and, on a new one, «Отметить прочитанным» under it: the column one width on every row */
+.nt-r { width: 64px; flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.nt-t { text-align: right; white-space: nowrap; color: #8E9198; font-size: var(--fs-label); padding-top: 2px; }
+.nt-seen { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: #8E9198; }
+.nt-seen svg { width: 14px; height: 14px; }
+.nt-seen:hover { color: var(--accent-text); background: rgb(var(--accent-rgb) / 0.12); }
+.nt-seen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .nt.unread .nt-t::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; vertical-align: 1px; border-radius: 50%; background: var(--accent-hi); }
 
 /* The card of a new version: in «Уведомления» and at the top of Settings → Обновления */
@@ -6214,7 +6208,8 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 .st-pill.tb-studio .st-pill-ic { width: 15px; height: 15px; }
 .st-pill.tb-studio .st-pill-chev { display: none; }
 .st-pill.tb-studio.is-here { cursor: default; color: var(--accent-text); background: rgb(var(--accent-rgb) / 0.16); border-color: rgb(var(--accent-rgb) / 0.6); }
-.tb-rec-wrap.tb-rec-away { visibility: hidden; }
+/* in the studio the capsule is gone, not an empty slot (asked by the user: the hole beside «Импорт» looked odd) */
+.tb-rec-wrap.tb-rec-away { display: none; }
 .st-pill.tb-studio.hidden { display: none; }
 /* «＋ Импорт ▾» in the accent, as «＋ Задача» (asked by the user: it was hard to find among the grey buttons) */
 .imp-split { background: var(--accent-lo); border-color: transparent; }
@@ -6266,27 +6261,36 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 .wm-setup-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .wm-card { transition: none; } }
 
-.wm-plan { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.035);
+/* one padding folded or not: the row of the mode stays where it is (asked by the user: it moved at «Развернуть») */
+.wm-plan { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.035);
   border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.07)); }
 .wm-plan.hidden { display: none; }
-.wm-plan-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.wm-plan-h { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px 10px; min-width: 0; }
 .wm-plan-h b { font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; }
 .wm-why { font-size: var(--fs-caption); color: var(--accent-text); }
-/* folded (asked by the user: the block took much of the screen): one row, the icon of the mode and what it does */
-.wm-plan.wm-min { padding: 8px 12px; }
-.wm-plan.wm-min .wm-head, .wm-plan.wm-min #td-mode-steps { display: none; }
-.wm-plan-ic, .wm-plan-does { display: none; }
-.wm-plan.wm-min .wm-plan-h { align-items: center; flex-wrap: nowrap; }
-.wm-plan.wm-min .wm-plan-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px;
+/* folded (asked by the user: the block took much of the screen): the row alone, the icon of the mode and what it
+   does in it whether folded or not; the cards and the steps below open and fold smoothly (the row's height eased) */
+.wm-plan-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px;
   border-radius: 50%; background: rgb(var(--accent-rgb) / 0.3); color: #F5F5F7; }
 .wm-plan-ic svg { width: 14px; height: 14px; }
-.wm-plan.wm-min .wm-plan-h b { flex: none; }
-.wm-plan.wm-min .wm-plan-does { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+.wm-plan-h b { flex: none; }
+.wm-plan-does { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
-.wm-plan.wm-min .wm-why { flex: none; white-space: nowrap; }
-.wm-more-ic { transition: transform 0.15s; }
+.wm-plan .wm-why { flex: none; white-space: nowrap; }
+.wm-fold { display: grid; grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows 0.24s ease, opacity 0.2s ease; }
+.wm-plan.wm-min .wm-fold { grid-template-rows: 0fr; opacity: 0; }
+/* the room of a focus ring (2px past the cards) inside the clip, at the sides; the space above the cards is the gap
+   after an empty first item, not a padding: a padding stays when folded (the row was 10px taller) */
+.wm-fold-in { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; padding: 0 4px; margin: 0 -4px; }
+.wm-fold-in::before { content: ''; }
+.wm-setup-btn { user-select: none; }
+/* «Развернуть» and «Свернуть» in one cell: the button as wide as the longer, whichever is shown (it does not move) */
+.wm-more-t { display: inline-grid; }
+.wm-more-t > span { grid-area: 1 / 1; text-align: center; }
+.wm-plan.wm-min .wm-more-fo, .wm-plan:not(.wm-min) .wm-more-un { visibility: hidden; }
+.wm-more-ic { transition: transform 0.2s ease; }
 .wm-plan:not(.wm-min) .wm-more-ic { transform: rotate(180deg); }
-@media (prefers-reduced-motion: reduce) { .wm-more-ic { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .wm-fold, .wm-more-ic { transition: none; } }
 .wm-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .wm-step { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 11px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
 .wm-step h4 { margin: 0; font-size: var(--fs-label); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hc-dim, #8E8E93); }

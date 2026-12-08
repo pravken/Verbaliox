@@ -33,18 +33,24 @@
           <div class="wm-plan-row">
             <div id="td-mode-head" class="wm-plan-h" aria-live="polite"></div>
             <button type="button" id="td-mode-more" class="wm-setup-btn" data-click="wmFoldToggle" aria-expanded="false" aria-controls="td-modes td-mode-steps">
-              <span id="td-mode-more-t" data-i18n="wmUnfold">Развернуть</span><svg class="wm-more-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+              <span class="wm-more-t"><span class="wm-more-un" data-i18n="wmUnfold">Развернуть</span><span class="wm-more-fo" data-i18n="wmFold">Свернуть</span></span><svg class="wm-more-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
             </button>
             <button type="button" id="td-modes-gear" class="wm-setup-btn" data-click="openModesEditor" data-i18n-title="wmSetupCap" title="Режимы, расписание и правила">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span data-i18n="wmSetupShort">Настроить…</span>
             </button>
           </div>
+          <!-- the cards and the steps fold away smoothly (asked by the user: the block jumped open); the row above stays
+               as it is in both states, so «Развернуть» and «Настроить…» do not move -->
+          <div id="td-mode-fold" class="wm-fold" inert>
+          <div class="wm-fold-in">
           <div class="wm-head hidden">
             <div class="wm-cards">
               <div id="td-modes" class="wm-cards-in" role="radiogroup" data-i18n-aria="wmSwitchLabel" aria-label="Режим работы" data-keydown="wmSegKey" data-keydown-args='[{"$": "event"}]'></div>
             </div>
           </div>
           <div id="td-mode-steps" aria-live="polite"></div>
+          </div>
+          </div>
         </section>
         <!-- «Основное» (ui_level basic): the mode in one line with «Изменить» (renderModeBasic in static/js/modes.js), and
              the captions of a recording and their translation in one click (studioBasicSync in static/js/studio.js) -->

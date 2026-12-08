@@ -916,6 +916,24 @@ await step('assistant sources', async () => {
   expect(r.refs.join() === '▶ 00:24,▶ 00:12' && r.rows === 1 && r.send, `assistant: ${JSON.stringify(r)}`);
 });
 
+// Настройки in one column of a fixed width in the middle (asked by the user: in two columns the cards moved from
+// one column to the other and stretched on a wide screen): every card of a section at one left edge and one width
+await step('settings: one column in the middle', async () => {
+  await page.evaluate(() => switchAppView('settings'));
+  await sleep(500);
+  const r = await page.evaluate(() => {
+    const inner = document.querySelector('.settings-page .sx-inner'), main = document.querySelector('.settings-page .sx-main');
+    const sec = [...document.querySelectorAll('.settings-page .sx-section')].find(x => !x.classList.contains('hidden'));
+    const cards = [...sec.children].filter(c => !c.classList.contains('sx-section-head') && c.getClientRects().length)
+      .map(c => c.getBoundingClientRect()).map(b => [Math.round(b.left), Math.round(b.width)]);
+    const a = inner.getBoundingClientRect(), m = main.getBoundingClientRect();
+    return { cards, width: Math.round(a.width), off: Math.round(Math.abs((a.left + a.right) / 2 - (m.left + m.left + main.clientWidth) / 2)) };
+  });
+  expect(r.cards.length > 1 && r.cards.every(c => c[0] === r.cards[0][0] && c[1] === r.cards[0][1]) && r.width <= 860 && r.off <= 2,
+    `settings not in one column in the middle: ${JSON.stringify(r)}`);
+  await page.evaluate(() => switchAppView('home'));
+});
+
 // Настройки: eight sections with their line icons, «Календарь» one of them; the cards with the icon of their section
 await step('settings sections', async () => {
   await page.evaluate(() => openModal('settings', 'calendar'));
@@ -2297,6 +2315,45 @@ await step('captions keep the last lines', async () => {
   expect(got.gone === 120 && got.goneFirst === 'Строка 1', `the text let go is lost: ${JSON.stringify(got)}`);
 });
 
+// An hour of captions: more lines than the document shows. The rows stay in order as lines come (found by the
+// user: the lines let go above were drawn again at the bottom, the text jumped up and down), and «К новым репликам»
+// brings the end into view and follows the next lines (it scrolled smoothly, and its first step read as reading above)
+await step('captions: past the rows shown, the order holds and «К новым» follows', async () => {
+  await page.evaluate(() => switchAppView('studio'));
+  const got = await page.evaluate(async () => {
+    const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    liveCap.lines.clear();
+    capReset();
+    capView.instant = true;
+    const add = id => liveCap.lines.set(id, { id, text: `Line ${id} with a few words`, lang: 'en', translation: `Строка ${id}`, at: id });
+    for (let id = 1; id <= 200; id++) add(id);
+    syncStudioCaptions();
+    for (let id = 201; id <= 205; id++) { add(id); syncStudioCaptions(); await frame(); }
+    const ids = [...document.querySelectorAll('#studio-cap-rows > .cap-row')].map(x => +x.querySelector('.cap-orig').textContent.match(/\d+/)[0]);
+    const ordered = ids.every((v, i) => !i || v === ids[i - 1] + 1);
+    const box = document.getElementById('studio-captions');
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: -400 }));
+    box.scrollTop = 0;
+    await frame();
+    add(206); syncStudioCaptions(); await frame();
+    const shown = !document.getElementById('studio-cap-jump').classList.contains('hidden');
+    capJumpToNew();
+    await frame();
+    for (let id = 207; id <= 209; id++) { add(id); syncStudioCaptions(); await frame(); }
+    const gap = box.scrollHeight - box.scrollTop - box.clientHeight;
+    const out = { n: ids.length, first: ids[0], last: ids[ids.length - 1], ordered, shown, stick: capView.stick, gap: Math.round(gap),
+      hidden: document.getElementById('studio-cap-jump').classList.contains('hidden') };
+    capView.instant = false;
+    liveCap.lines.clear();
+    capReset();
+    syncStudioCaptions();
+    return out;
+  });
+  await page.evaluate(() => switchAppView('library'));
+  expect(got.n === 150 && got.first === 56 && got.last === 205 && got.ordered, `the rows shown are the last ones, in order: ${JSON.stringify(got)}`);
+  expect(got.shown && got.stick && got.gap < 2 && got.hidden, `«К новым» reaches the end and follows it: ${JSON.stringify(got)}`);
+});
+
 await step('captions do not start by themselves', async () => {
   // «Не мешать на встречах» holds them on a meeting only: a voice note recorded by hand starts with them
   const held = await page.evaluate(() => [
@@ -3318,14 +3375,14 @@ await step('recording capsule leads to the studio', async () => {
   await fake();
   await sleep(200);
   expect(await page.isVisible('#tb-rec-studio') && !(await page.isVisible('#tb-rec-hint')), 'the hint came back after a reload');
-  // the time opens the studio and does not stop; there the capsule keeps its width, its way to the studio inert
+  // the time opens the studio and does not stop; there the capsule leaves the top bar, the way to the studio inert
   const wHome = await page.evaluate(() => document.getElementById('tb-rec-wrap').getBoundingClientRect().width);
   await page.click('#tb-rec-clock');
   await sleep(300);
   const r = await page.evaluate(() => [state.appView, window.__stops, document.getElementById('tb-rec-studio').getAttribute('aria-disabled'),
     document.getElementById('tb-rec-wrap').getBoundingClientRect().width]);
   expect(r[0] === 'studio' && r[1] === 0, `the time did not open the studio alone: ${r}`);
-  expect(r[2] === 'true' && Math.abs(r[3] - wHome) < 1, `in the studio the chip is not inert or the capsule changed its width: ${r} / ${wHome}`);
+  expect(r[2] === 'true' && r[3] === 0 && wHome > 0, `in the studio the chip is not inert or the capsule is still there: ${r} / ${wHome}`);
   await page.evaluate(() => switchAppView('libtable'));
   await page.click('#tb-rec-studio');
   await sleep(300);
@@ -3349,10 +3406,10 @@ await step('recording time opens the studio', async () => {
   await sleep(300);
   r = await page.evaluate(() => [state.appView, window.__stops]);
   expect(r[0] === 'studio' && r[1] === 0, `the dot stopped the recording: ${r}`);
-  // in the studio the capsule gives way to the studio's own buttons (hidden, inert, its place kept); elsewhere
+  // in the studio the capsule leaves the top bar for the studio's own buttons; elsewhere
   // «Стоп», a button of its own, stops
   await page.evaluate(() => recButtonClick());
-  const away = await page.evaluate(() => { const w = document.getElementById('tb-rec-wrap'); return w.hasAttribute('inert') && getComputedStyle(w).visibility === 'hidden'; });
+  const away = await page.evaluate(() => { const w = document.getElementById('tb-rec-wrap'); return w.hasAttribute('inert') && getComputedStyle(w).display === 'none'; });
   expect(away, 'the capsule still shows in the studio');
   await page.evaluate(() => switchAppView('home'));
   await page.click('#tb-rec-stop');
@@ -3368,7 +3425,7 @@ await step('recording time opens the studio', async () => {
 });
 
 // Not recording, «Студия» stays in the capsule (asked by the user: no quick way to the studio without a recording): it
-// opens the studio, where it is the current place, inert; the capsule keeps its width
+// opens the studio, where it is the current place, inert; the capsule leaves the top bar there
 await step('studio entry without a recording', async () => {
   await page.evaluate(() => { switchAppView('libtable'); updateRecordButtonState(); });
   expect(await page.isVisible('#tb-rec-studio'), 'no «Студия» in the capsule while not recording');
@@ -3377,7 +3434,7 @@ await step('studio entry without a recording', async () => {
   await until(() => state.appView === 'studio', '«Студия» did not open the studio without a recording');
   const r = await page.evaluate(() => [isRecording(), document.getElementById('tb-rec-studio').getAttribute('aria-current'),
     document.getElementById('tb-rec-wrap').getBoundingClientRect().width]);
-  expect(!r[0] && r[1] === 'page' && Math.abs(r[2] - w0) < 1, `in the studio: recording, not current or the width moved: ${r} / ${w0}`);
+  expect(!r[0] && r[1] === 'page' && r[2] === 0 && w0 > 0, `in the studio: recording, not current or the capsule still there: ${r} / ${w0}`);
   await page.evaluate(() => switchAppView('home'));
 });
 
@@ -4687,13 +4744,13 @@ await step('today asks for the user\'s name once', async () => {
   expect(!withName.me && withName.due === 1 && withName.wait === 1, `with a name: ${JSON.stringify(withName)}`);
 });
 
-// In the studio its own «Начать запись» is right below: the red capsule of the top bar gives way (keeping its place,
-// nothing beside it moves) and «Студия» shows as the place the user is in (a PC check: two start buttons)
+// In the studio its own «Начать запись» is right below: the red capsule leaves the top bar (no empty slot: asked by the
+// user) and «Студия» shows as the place the user is in (a PC check: two start buttons); back, all as before
 await step('studio: one start button, «Студия» shown as current', async () => {
   const box = () => page.evaluate(() => {
     const r = id => { const b = document.getElementById(id).getBoundingClientRect(); return Math.round(b.left); };
     const wrap = document.getElementById('tb-rec-wrap'), chip = document.getElementById('tb-rec-studio');
-    return { imp: r('strip-import'), studio: r('tb-rec-studio'), vis: getComputedStyle(wrap).visibility, inert: wrap.inert,
+    return { imp: r('strip-import'), studio: r('tb-rec-studio'), vis: getComputedStyle(wrap).display, inert: wrap.inert,
       here: chip.classList.contains('is-here'), start: !!document.getElementById('studio-start-btn').offsetParent };
   });
   await page.evaluate(() => switchAppView('library'));
@@ -4705,10 +4762,11 @@ await step('studio: one start button, «Студия» shown as current', async 
   await page.evaluate(() => switchAppView('library'));
   await sleep(300);
   const back = await box();
-  expect(out.vis === 'visible' && !out.here && inn.vis === 'hidden' && inn.inert && inn.here && inn.start,
+  expect(out.vis !== 'none' && !out.here && inn.vis === 'none' && inn.inert && inn.here && inn.start,
     `the studio: ${JSON.stringify({ out, inn })}`);
-  expect(inn.imp === out.imp && inn.studio === out.studio, `the buttons moved: ${JSON.stringify({ out, inn })}`);
-  expect(back.vis === 'visible' && !back.inert, `the capsule did not come back: ${JSON.stringify(back)}`);
+  expect(inn.imp > out.imp, `«Импорт» did not take the capsule's place: ${JSON.stringify({ out, inn })}`);
+  expect(back.vis !== 'none' && !back.inert && back.imp === out.imp && back.studio === out.studio,
+    `the capsule did not come back as before: ${JSON.stringify(back)}`);
 });
 
 // Without a calendar the strip shows its chip and «Подключить» only: the long hint was cut to «По…» at 1100 px (a PC
@@ -4920,21 +4978,31 @@ await step('work modes: switch, editor, strip', async () => {
   // folded at first (asked by the user: the block took much of the screen): one row with the mode, what it does,
   // «Развернуть» and «Настроить…»; «Развернуть» shows the cards and the steps, the choice kept after a reload of the view
   await page.evaluate(() => { try { localStorage.removeItem('verbaliox_modes_open'); } catch (e) {} renderModeStrip(); });
-  const fold = () => page.evaluate(() => {
-    const box = document.getElementById('td-mode'), btn = document.getElementById('td-mode-more');
-    const shown = el => !!el && el.getClientRects().length > 0;
-    return { h: Math.round(box.getBoundingClientRect().height), cards: shown(document.querySelector('#td-modes [role="radio"]')),
-      steps: shown(document.querySelector('#td-mode-steps .wm-steps')), does: shown(box.querySelector('.wm-plan-does')),
-      expanded: btn.getAttribute('aria-expanded'), label: btn.textContent.trim() };
-  });
+  // the cards fold away smoothly (their room eased to nothing, out of Tab's reach); the row of the mode and its buttons
+  // stay where they are in both states (asked by the user: «Развернуть» moved them)
+  const fold = async () => {
+    await page.waitForTimeout(400);
+    return page.evaluate(() => {
+      const box = document.getElementById('td-mode'), btn = document.getElementById('td-mode-more'), f = document.getElementById('td-mode-fold');
+      const at = el => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top - box.getBoundingClientRect().top), Math.round(r.width)].join(','); };
+      return { h: Math.round(box.getBoundingClientRect().height), fold: Math.round(f.getBoundingClientRect().height), inert: f.inert,
+        cards: !!document.querySelector('#td-mode-fold #td-modes [role="radio"]'), steps: !!document.querySelector('#td-mode-fold #td-mode-steps .wm-steps'),
+        does: box.querySelector('.wm-plan-does').getClientRects().length > 0, more: at(btn), gear: at(document.getElementById('td-modes-gear')),
+        expanded: btn.getAttribute('aria-expanded'), label: btn.innerText.trim(), sel: getComputedStyle(btn).userSelect };
+    });
+  };
   const folded = await fold();
-  expect(folded.h <= 56 && !folded.cards && !folded.steps && folded.does && folded.expanded === 'false' && folded.label === 'Развернуть',
-    `the modes are not folded to one row: ${JSON.stringify(folded)}`);
+  expect(folded.h <= 56 && folded.fold === 0 && folded.inert && folded.does && folded.expanded === 'false' && folded.label === 'Развернуть'
+    && folded.sel === 'none', `the modes are not folded to one row: ${JSON.stringify(folded)}`);
   await page.click('#td-mode-more');
+  const half = await page.evaluate(() => new Promise(r => setTimeout(() => r(Math.round(document.getElementById('td-mode-fold').getBoundingClientRect().height)), 90)));
   await page.evaluate(() => renderModeStrip());
   const open = await fold();
-  expect(open.cards && open.steps && !open.does && open.expanded === 'true' && open.label === 'Свернуть',
+  expect(open.cards && open.steps && open.fold > 100 && !open.inert && open.does && open.expanded === 'true' && open.label === 'Свернуть',
     `«Развернуть» did not show the modes: ${JSON.stringify(open)}`);
+  expect(half > 0 && half < open.fold, `the modes do not open smoothly: ${half} of ${open.fold}`);
+  expect(open.gear === folded.gear && open.more === folded.more,
+    `the row of the mode moved at «Развернуть»: ${JSON.stringify([folded.more, folded.gear, open.more, open.gear])}`);
   const cards = () => page.evaluate(() => [...document.querySelectorAll('#td-modes [role="radio"]')].map(c => {
     const r = c.getBoundingClientRect();
     return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(',');
@@ -6451,6 +6519,14 @@ await step('notifications', async () => {
     expect(await page.textContent('#tb-bell-n') === '1', 'the retried one is still new');
     await page.click('#tb-bell');
     await until(() => nt.open, 'the bell does not open the drawer again');
+    // one read by its own button (asked by the user: without opening the recording): under «Ранее», the drawer open
+    expect(await page.locator('#nt-new .nt-seen').count() === 1 && await page.locator('#nt-old .nt-seen').count() === 0,
+      'a new row has no «Отметить прочитанным», or a read one has');
+    await page.click('#nt-new .nt-seen');
+    await until(() => document.getElementById('tb-bell-n').classList.contains('hidden'), '«Отметить прочитанным» left a count');
+    expect(await page.evaluate(() => nt.open) && await page.isVisible('#nt-pop') && await page.locator('#nt-old .nt').count() === 2 && retried === 1,
+      'the one marked read did not go under «Ранее», or the drawer closed, or it was sent again');
+    await page.evaluate(() => { nt.items[0].read = false; ntSave(); renderNoticeBell(); renderNoticeDrawer(); });
     await page.click('#nt-pop .nt-read-all');
     await until(() => document.getElementById('tb-bell-n').classList.contains('hidden'), '«Отметить всё прочитанным» left a count');
     expect(await page.locator('#nt-old .nt').count() === 2 && await page.locator('#nt-new').count() === 0, 'the read ones are not under «Ранее»');

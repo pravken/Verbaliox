@@ -289,8 +289,12 @@ def parse(text: str) -> List[Dict[str, Any]]:
         data = data.get("items") or []
     if isinstance(data, dict):  # PowerShell 5 gives one object instead of a list of one
         data = [data]
+    from app.calendar_ics import cancelled_title
+
     out = []
     for it in data or []:
+        if cancelled_title(str(it.get("title") or "")):  # cancelled, still in the calendar as an ordinary meeting
+            continue
         try:
             start = datetime.fromisoformat(str(it["start"]))
             end = datetime.fromisoformat(str(it["end"]))
