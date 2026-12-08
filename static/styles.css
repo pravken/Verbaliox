@@ -5629,7 +5629,13 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .nt-b small { color: #8E9198; font-size: var(--fs-label); line-height: 1.35; overflow-wrap: anywhere; }
 .nt-act { margin-top: 3px; padding: 1px 0; font-size: var(--fs-caption); font-weight: 500; color: var(--accent-text); }
 .nt-act:hover { text-decoration: underline; text-underline-offset: 3px; }
-.nt-t { width: 64px; flex: none; text-align: right; white-space: nowrap; color: #8E9198; font-size: var(--fs-label); padding-top: 2px; }
+/* the time and, on a new one, «Отметить прочитанным» under it: the column one width on every row */
+.nt-r { width: 64px; flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.nt-t { text-align: right; white-space: nowrap; color: #8E9198; font-size: var(--fs-label); padding-top: 2px; }
+.nt-seen { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: #8E9198; }
+.nt-seen svg { width: 14px; height: 14px; }
+.nt-seen:hover { color: var(--accent-text); background: rgb(var(--accent-rgb) / 0.12); }
+.nt-seen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .nt.unread .nt-t::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; vertical-align: 1px; border-radius: 50%; background: var(--accent-hi); }
 
 /* The card of a new version: in «Уведомления» and at the top of Settings → Обновления */

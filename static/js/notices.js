@@ -125,6 +125,17 @@ async function ntRetryMeeting(mid) {
   if (typeof loadMeetingsList === 'function') await loadMeetingsList();
   if (typeof loadQueue === 'function') loadQueue().catch(() => {});
 }
+// One notification read without opening it (asked by the user: only a click on the row, which opens the
+// recording, or «Отметить всё прочитанным» did it); it goes under «Ранее», the drawer stays open
+function ntMarkRead(id) {
+  const item = nt.items.find(x => x.id === id);
+  if (!item || item.read) return;
+  item.read = true;
+  ntSave();
+  renderNoticeBell();
+  renderNoticeDrawer();
+  document.querySelector('#nt-pop .nt-read-all:not(:disabled), #nt-pop .q-close')?.focus();  // the button pressed is gone
+}
 function ntReadAll() {
   nt.items.forEach(x => { x.read = true; });
   nt.updRead = ntUpdSig();
@@ -223,7 +234,9 @@ function ntRow(x) {
   return `<div class="nt${x.read ? '' : ' unread'}${link}" ${pageCall('click', 'ntItemClick', [x.id])} role="button" tabindex="0">`
     + `<span class="nt-ic nt-${escapeHtml(x.kind)}" aria-hidden="true">${icon}</span>`
     + `<span class="nt-b"><b>${escapeHtml(title)}</b>${text ? `<small>${escapeHtml(text)}</small>` : ''}${act}</span>`
-    + `<span class="nt-t">${escapeHtml(ntTime(x.at))}</span></div>`;
+    + `<span class="nt-r"><span class="nt-t">${escapeHtml(ntTime(x.at))}</span>${x.read ? '' : `<button type="button" class="nt-seen" `
+      + `${pageCall('click', 'stopThen', [{ $: 'event' }, 'ntMarkRead', x.id])} title="${escapeHtml(t('ntMarkRead'))}" aria-label="${escapeHtml(t('ntMarkRead'))}">`
+      + `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>`}</span></div>`;
 }
 function renderNoticeDrawer() {
   const pop = document.getElementById('nt-pop');

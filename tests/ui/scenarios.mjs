@@ -6519,6 +6519,14 @@ await step('notifications', async () => {
     expect(await page.textContent('#tb-bell-n') === '1', 'the retried one is still new');
     await page.click('#tb-bell');
     await until(() => nt.open, 'the bell does not open the drawer again');
+    // one read by its own button (asked by the user: without opening the recording): under «Ранее», the drawer open
+    expect(await page.locator('#nt-new .nt-seen').count() === 1 && await page.locator('#nt-old .nt-seen').count() === 0,
+      'a new row has no «Отметить прочитанным», or a read one has');
+    await page.click('#nt-new .nt-seen');
+    await until(() => document.getElementById('tb-bell-n').classList.contains('hidden'), '«Отметить прочитанным» left a count');
+    expect(await page.evaluate(() => nt.open) && await page.isVisible('#nt-pop') && await page.locator('#nt-old .nt').count() === 2 && retried === 1,
+      'the one marked read did not go under «Ранее», or the drawer closed, or it was sent again');
+    await page.evaluate(() => { nt.items[0].read = false; ntSave(); renderNoticeBell(); renderNoticeDrawer(); });
     await page.click('#nt-pop .nt-read-all');
     await until(() => document.getElementById('tb-bell-n').classList.contains('hidden'), '«Отметить всё прочитанным» left a count');
     expect(await page.locator('#nt-old .nt').count() === 2 && await page.locator('#nt-new').count() === 0, 'the read ones are not under «Ранее»');
