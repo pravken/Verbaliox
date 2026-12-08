@@ -142,6 +142,9 @@ class SearchIndexTest(unittest.TestCase):
         self.assertEqual(found("reports"), [])
         self.assertEqual(database._search_stem("план"), "план")  # a short word stays whole
         self.assertEqual(database._search_stem("meetings"), "meeting")
+        # English: the ending only, not the word under it (a review: «notes» became «not», «cases» became «cas»)
+        self.assertEqual([database._search_stem(w) for w in ("notes", "cases", "based", "series", "boxes", "tasks", "class")],
+                         ["note", "case", "based", "serie", "box", "task", "class"])
 
     def test_the_words_of_a_query_in_lines_next_to_each_other(self):
         """A PC check: «давайте тема» did not find the recording where the two words are in replies next to each

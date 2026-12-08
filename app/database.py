@@ -2536,15 +2536,26 @@ def _substring_hits(conn: sqlite3.Connection, q_fold: str, max_hits_per_meeting:
 # a word beginning, so it is never shorter than three letters
 _RU_ENDINGS = sorted("""ыми ими ями ами его ого ему ому ая яя ое ее ые ие ый ий ой ую юю ых их ым им ах ях ов ев ей
     ом ем ам ям ть а я о е ы и у ю ь й""".split(), key=len, reverse=True)
-_EN_ENDINGS = ("ing", "ies", "es", "ed", "s")
+def _en_stem(word: str) -> str:
+    """English: only the endings that do not eat the word («notes» → «note», not «not»; «cases» → «case»):
+    -ing/-ed with at least 4 letters left, -es after s/x/ch/sh, else a plural -s (not -ss)."""
+    for end in ("ing", "ed"):
+        if word.endswith(end) and len(word) - len(end) >= 4:
+            return word[:-len(end)]
+    if word.endswith("es") and re.search(r"(ss|x|ch|sh)es$", word) and len(word) >= 5:
+        return word[:-2]
+    if word.endswith("s") and not word.endswith("ss") and len(word) >= 5:
+        return word[:-1]
+    return word
 
 
 def _search_stem(word: str) -> str:
     """The beginning of a word that its other forms share (see _RU_ENDINGS); a short word is kept whole."""
     if len(word) < 4:
         return word
-    ends = _RU_ENDINGS if re.search(r"[а-яё]", word) else _EN_ENDINGS if len(word) >= 5 else ()
-    for end in ends:
+    if not re.search(r"[а-яё]", word):
+        return _en_stem(word)
+    for end in _RU_ENDINGS:
         if word.endswith(end) and len(word) - len(end) >= 3:
             return word[:-len(end)]
     return word
@@ -2564,19 +2575,31 @@ def _fts_match_expression(query: str) -> str:
 
 
 NEAR_SEC = 60.0  # the words of a query found in the lines around each other: within this many seconds
+NEAR_MAX_MEETINGS = 300  # the newest recordings looked at for words in neighbouring lines
 
 
 def _near_hits(conn: sqlite3.Connection, terms: List[str], skip: set, max_hits_per_meeting: int) -> List[sqlite3.Row]:
     """The words of a query that are not in one line but in lines next to each other ("давайте" in one reply, "тема"
     in the next): every word within NEAR_SEC of the first one's line. The recordings in `skip` matched already."""
+    # first the recordings that hold every word somewhere (ids only, no limit: a common word such as «это» fills any
+    # fixed number of lines with the oldest recordings, and the newer ones were never looked at), the newest first
+    ids: Optional[set] = None
+    for term in terms:
+        got = {int(r[0]) for r in conn.execute("SELECT DISTINCT meeting_id FROM segments_fts WHERE segments_fts MATCH ?",
+                                               (f'"{term}"*',))}
+        ids = got if ids is None else ids & got
+        if not ids:
+            return []
+    cand = sorted((ids or set()) - skip, reverse=True)[:NEAR_MAX_MEETINGS]
+    if not cand:
+        return []
+    marks = ",".join("?" * len(cand))
     per_term: List[Dict[int, List[sqlite3.Row]]] = []
     for term in terms:
         found: Dict[int, List[sqlite3.Row]] = {}
         for r in conn.execute("SELECT meeting_id, segment_id, start, speaker, text FROM segments_fts "
-                              "WHERE segments_fts MATCH ? LIMIT 20000", (f'"{term}"*',)):
-            mid = int(r["meeting_id"])
-            if mid not in skip:
-                found.setdefault(mid, []).append(r)
+                              f"WHERE segments_fts MATCH ? AND meeting_id IN ({marks})", (f'"{term}"*', *cand)):
+            found.setdefault(int(r["meeting_id"]), []).append(r)
         if not found:
             return []
         per_term.append(found)
