@@ -4590,6 +4590,26 @@ await step('notices clear of the player and the question', async () => {
   expect(!player.length && !ask.length, `covered by a notice: ${[...player, ...ask]}`);
 });
 
+// A recording at night does not stretch the day's scale over the empty hours up to the working day: two or more empty
+// hours outside it fold into one band (a PC check)
+await step('today folds the empty hours of the night', async () => {
+  const r = await page.evaluate(() => {
+    const keep = { m: state.meetings, s: { ...state.system.settings }, cal: home.calConfigured, anchor: TD.cal.anchor };
+    const p2 = n => String(n).padStart(2, '0'), d = new Date();
+    const at = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} 00:05:00`;
+    Object.assign(state.system.settings, { work_day_start: '20', work_day_end: '23' });
+    home.calConfigured = false; TD.cal.anchor = null;
+    state.meetings = [{ id: 9931, title: 'Ночная запись', duration: 600, recorded_at: at, created_at: at, status: 'completed' }];
+    switchAppView('home'); renderHomeMeetings();
+    const folds = [...document.querySelectorAll('#hm-timeline .hm-fold')].map(f => f.getAttribute('aria-label'));
+    const h = document.getElementById('hm-timeline').getBoundingClientRect().height;
+    state.meetings = keep.m; state.system.settings = keep.s; home.calConfigured = keep.cal; TD.cal.anchor = keep.anchor;
+    renderHomeMeetings();
+    return { folds, h };
+  });
+  expect(r.folds.length >= 1 && r.folds.every(f => /\d\d:00.*\d\d:00/.test(f)) && r.h < 12 * 44, `the night: ${JSON.stringify(r)}`);
+});
+
 // Without the user's name «Сегодня» asks for it once: one card, not «Срочные задачи» and «Ожидаю от других» with the
 // same text and button (a PC check); with a name both are there
 await step('today asks for the user\'s name once', async () => {

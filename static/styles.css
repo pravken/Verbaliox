@@ -1352,6 +1352,9 @@ input[type="range"].rp-volume::-webkit-slider-thumb { -webkit-appearance: none; 
 .hm-hour { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 8px; pointer-events: none; }
 .hm-hour > span { width: 38px; font-family: var(--font-mono); font-size: var(--fs-label); line-height: 1.35; color: var(--hc-dim, #8A8A90); transform: translateY(-50%); }
 .hm-hour > i { flex: 1; height: 1px; background: rgba(255, 255, 255, 0.05); }
+.hm-fold { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 8px; pointer-events: none; }
+.hm-fold > span { width: 38px; text-align: center; font-size: var(--fs-label); letter-spacing: 0.1em; color: var(--hc-dim, #8A8A90); }
+.hm-fold > i { flex: 1; height: 0; border-top: 1px dashed rgba(255, 255, 255, 0.12); }
 /* a tint over a solid base: the line of "now" goes under a meeting, not through its text */
 .hm-mt {
   --hm-tint: rgb(var(--accent-rgb) / 0.1);
