@@ -347,7 +347,8 @@ async def api_upload_meetings(
     for i, uf in enumerate(files):
         orig_name = uf.filename or "recording.mp4"
         ext = Path(orig_name).suffix.lower() or ".mp4"
-        safe_stem = _UNSAFE_NAME_RE.sub("_", Path(orig_name).stem)[:120] or "recording"
+        # stripped: a file named «  .wav» was listed with a blank title (found on a PC)
+        safe_stem = _UNSAFE_NAME_RE.sub("_", Path(orig_name).stem).strip()[:120] or "recording"
         dest_path = target_dir / f"{uuid.uuid4().hex[:8]}_{safe_stem}{ext}"
 
         def _save(src=uf.file, dst=dest_path) -> None:
@@ -608,7 +609,7 @@ def api_add_local_path(payload: LocalPathPayload) -> Dict[str, Any]:
             existing.append(same)
             continue
         if copy:
-            safe_stem = _UNSAFE_NAME_RE.sub("_", mf.stem)[:120] or "recording"
+            safe_stem = _UNSAFE_NAME_RE.sub("_", mf.stem).strip()[:120] or "recording"
             dest = UPLOADS_DIR / f"{uuid.uuid4().hex[:8]}_{safe_stem}{mf.suffix.lower()}"
             free = _free_bytes(UPLOADS_DIR)
             size = mf.stat().st_size

@@ -361,6 +361,15 @@ class LibraryApiTest(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
         self.assertEqual(len(c.get("/api/meetings").json()), before)  # nothing of the batch was stored
 
+    def test_a_file_named_with_spaces_only_gets_a_title(self):
+        # found on a PC: «  .wav» was listed with a blank title
+        c = self._client()
+        r = c.post("/api/meetings/upload", files={"files": ("  .wav", b"RIFF", "audio/wav")})
+        self.assertEqual(r.status_code, 200, r.text)
+        m = r.json()["created"][0]
+        self.assertEqual(m["title"], "recording")
+        self.assertTrue(m["media_path"].endswith("_recording.wav"))
+
     def test_folder_endpoints_and_details(self):
         c = self._client()
         f = c.post("/api/folders", json={"name": "Клиенты"}).json()
