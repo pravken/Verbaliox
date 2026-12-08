@@ -1016,8 +1016,13 @@ await step('settings sections', async () => {
     nav: document.querySelectorAll('#settings-nav .sx-nav-btn svg').length,
     on: document.getElementById('stab-calendar').classList.contains('is-active'),
     icons: [...document.querySelectorAll('#modal-settings [data-stab="calendar"] .settings-card')].every(c => !c.querySelector('h4') || c.querySelector('.sx-card-hd > .pcd-ic')),
+    // each card of a section its own icon (found in a review: the cards of «Общие» had one and the same)
+    alike: [...document.querySelectorAll('#modal-settings [data-stab]')].filter(sec => {
+      const ics = [...sec.querySelectorAll('.sx-card-hd > .pcd-ic')].map(x => x.innerHTML);
+      return new Set(ics).size !== ics.length;
+    }).map(sec => sec.dataset.stab),
   }));
-  expect(r.nav === 8 && r.on && r.icons, `settings sections: ${JSON.stringify(r)}`);
+  expect(r.nav === 8 && r.on && r.icons && !r.alike.length, `settings sections: ${JSON.stringify(r)}`);
   await page.evaluate(() => closeModal('settings'));
   await sleep(300);
 });

@@ -4105,11 +4105,22 @@ function copyMcpConfig(which) {
 const SETTINGS_CARD_IC = { general: 'set', updates: 'spark', about: 'text', record: 'rec', hotkeys: 'key', recognition: 'wave',
   models: 'wave', dictionary: 'book', analysis: 'spark', calendar: 'meet', export: 'link', privacy: 'lock', advanced: 'flask',
   bench: 'chart', dub: 'globe' };
+// each card its own icon (found in a review: «Интерфейс», «Запуск и трей», «Память» and «Фоновая обработка» had the
+// same one, the cards ran together); a card not named here takes its section's
+const SETTINGS_CARD_OWN_IC = {
+  sxInterfaceTitle: 'screen', startupTitle: 'power', idleUnloadTitle: 'mem', queueWhenTitle: 'clock',
+  recSettingsTitle: 'mic', micAutoTitle: 'wave', liveCapTitle: 'text', autoRecTitle: 'rec', fileNameTitle: 'folder', importCardTitle: 'down',
+  deviceTitle: 'chip', processingTitle: 'people', impSound: 'dub', sxTranscriptTitle: 'note',
+  whisperSectionTitle: 'wave',
+  ollamaSectionTitle: 'spark', afterTitle: 'task', anQualityTitle: 'mark', trSectionTitle: 'globe',
+  calendarTitle: 'cal', rdSasWorkdayTitle: 'clock', holTitle: 'tag', rdSasWorktimeTitle: 'chart',
+  obsTitle: 'book', mcpTitle: 'link', privacyTitle: 'lock', backupTitle: 'redo', sdubTitle: 'dub',
+};
 function decorateSettingsCards() {
   document.querySelectorAll('#modal-settings [data-stab] .settings-card').forEach(card => {
     const h = card.querySelector('h4');
     if (!h || h.previousElementSibling?.classList.contains('pcd-ic')) return;
-    const ic = SETTINGS_CARD_IC[card.closest('[data-stab]').dataset.stab] || 'set';
+    const ic = SETTINGS_CARD_OWN_IC[h.dataset.i18n] || SETTINGS_CARD_IC[card.closest('[data-stab]').dataset.stab] || 'set';
     // beside the title, not in it: the title's text is put anew when the language changes
     h.parentElement.classList.add('sx-card-hd');
     h.insertAdjacentHTML('beforebegin', `<span class="pcd-ic">${pultIcon(ic)}</span>`);
