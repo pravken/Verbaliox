@@ -132,6 +132,26 @@ class SearchIndexTest(unittest.TestCase):
         res = {r["meeting_id"]: r for r in database.search_all_meetings("капуст борщ")}
         self.assertEqual([h["segment_id"] for h in res[mid]["hits"]], [1])
 
+    def test_another_form_of_a_word_is_found(self):
+        """A PC check: «сроки» did not find «По срокам нужно уточнить», «темы» did not find «вторая тема»."""
+        mid = self._meeting("Формы", ["По срокам нужно уточнить", "Перейдём ко второй теме", "Отчёты готовы"])
+        found = lambda q: [h["segment_id"] for h in {r["meeting_id"]: r for r in database.search_all_meetings(q)}.get(mid, {}).get("hits", [])]
+        self.assertEqual(found("сроки"), [1])
+        self.assertEqual(found("темы"), [2])
+        self.assertEqual(found("отчёт"), [3])
+        self.assertEqual(found("reports"), [])
+        self.assertEqual(database._search_stem("план"), "план")  # a short word stays whole
+        self.assertEqual(database._search_stem("meetings"), "meeting")
+
+    def test_the_words_of_a_query_in_lines_next_to_each_other(self):
+        """A PC check: «давайте тема» did not find the recording where the two words are in replies next to each
+        other; words far apart (here 90 s) do not make a hit."""
+        near = self._meeting("Рядом", ["Давайте начнём", "Первая тема — бюджет", "Погода", "Погода", "Погода",
+                                       "Погода", "Погода", "Погода", "Погода", "Погода", "Вторая неделя"])
+        res = {r["meeting_id"]: r for r in database.search_all_meetings("давайте тема")}
+        self.assertEqual([h["segment_id"] for h in res[near]["hits"]], [1, 2])
+        self.assertNotIn(near, {r["meeting_id"] for r in database.search_all_meetings("давайте неделя")})
+
     def _index_rows(self, mid):
         conn = database.get_connection()
         try:
