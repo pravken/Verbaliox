@@ -4371,6 +4371,16 @@ await step('caption names stay', async () => {
 // come and the rest of today drawn as planned (grey, not hatched), «по плану» in their hints, the days above the
 // norm by fact and by plan (reported by the user: the meetings still ahead of the week read as hours already spent).
 // The week before: a tick at its hours of each day, in place, and the difference beside the day's hours
+// The load window: Verbaliox's share of the GPU, «≈» apart from the number (glued to «0» it read as «8»)
+await step('load window: the GPU share of Verbaliox reads plainly', async () => {
+  const v = await page.evaluate(() => [0.31, 0.01, 0, null].map(g => {
+    const box = document.createElement('div');
+    box.innerHTML = ldRowsHtml({ cpu_percent: 5 }, { gpu_gb: g, gpu_exact: false }, { used_gb: 2, total_gb: 8 }, null, null, null);
+    return box.querySelectorAll('.ld-mine')[1].textContent;
+  }));
+  expect(v[0] === '≈\u00A00,3 ГБ' && v[1] === '< 0,1 ГБ' && v[2] === '0 ГБ' && v[3] === '—', `the GPU share: ${JSON.stringify(v)}`);
+});
+
 await step('load of the week: plan', async () => {
   const p2 = await browser.newPage({ viewport: { width: 1300, height: 860 }, timezoneId: 'Europe/Berlin' });
   try {
