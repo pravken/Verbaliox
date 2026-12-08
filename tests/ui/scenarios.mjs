@@ -6827,6 +6827,18 @@ await step('update card', async () => {
       return { shown: !!slot.querySelector('.vcard') && slot.getClientRects().length > 0, first: slot.previousElementSibling.classList.contains('sx-section-head') };
     });
     expect(set.shown && set.first, `the card of the settings: ${JSON.stringify(set)}`);
+    // as wide as the card of settings under it, its buttons at the right; the row under it does not repeat the card
+    const fit = await page.evaluate(() => {
+      const c = document.querySelector('#upd-card-set .vcard').getBoundingClientRect();
+      const s = document.querySelector('#upd-card-set + .settings-card').getBoundingClientRect();
+      const b = [...document.querySelectorAll('#upd-card-set .qd-acts button')].pop().getBoundingClientRect();
+      return { l: Math.round(c.left - s.left), r: Math.round(c.right - s.right), btn: Math.round(c.right - b.right),
+        dup: !document.getElementById('update-install-btn').classList.contains('hidden'), text: document.getElementById('update-status-text').textContent };
+    });
+    expect(!fit.l && !fit.r && fit.btn === 17 && !fit.dup && fit.text === 'Установлена версия 0.9.8.', `the card in the settings: ${JSON.stringify(fit)}`);
+    // shown while the settings are open: it comes in with a fade
+    await page.evaluate(() => { const i = updateState.info; updateState.info = { ...i, available: false }; renderUpdateStatus(); updateState.info = i; renderUpdateStatus(); });
+    expect(await page.evaluate(() => document.getElementById('upd-card-set').classList.contains('vcard-in')), 'the card did not fade in');
     // downloading: the percent on «Скачано», no restart yet
     info.download = { active: true, done: false, progress: 40 };
     await page.evaluate(async () => { updateState.info = await (await fetch('/api/update')).json(); renderUpdateStatus(); });
