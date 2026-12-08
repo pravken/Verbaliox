@@ -366,6 +366,19 @@ async def api_upload_meetings(
         except OSError as e:
             dest_path.unlink(missing_ok=True)  # no half file left behind
             raise HTTPException(status_code=507, detail=f"Не удалось сохранить «{orig_name}»: {e}")
+        if not Path(orig_name).suffix:
+            # no extension in its name: the one its first bytes say (an MP3 stored as «.mp4» misled; ffmpeg reads
+            # either way, so a file not recognized keeps «.mp4»)
+            from app.audio_utils import sniff_media_suffix
+
+            real = sniff_media_suffix(dest_path)
+            if real and real != ext:
+                renamed = dest_path.with_suffix(real)
+                try:
+                    dest_path.rename(renamed)
+                    dest_path = renamed
+                except OSError:
+                    pass
 
         recorded_at, recorded_from = "", ""
         if not is_recording:

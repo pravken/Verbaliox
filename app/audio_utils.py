@@ -148,6 +148,51 @@ def ffmpeg_reason(stderr: str, path: Path | None = None) -> str:
     return (lines[-1] if lines else "неизвестная ошибка FFmpeg")[:300]
 
 
+def sniff_media_suffix(path: str | Path) -> str:
+    """The extension a sound or video file's first bytes say it has, or "" when they say nothing known. For a file
+    taken in without an extension: it was stored as «.mp4» whatever it was (a PC check), and an MP3 or WAV under that
+    name misled in the data folder and «Показать файл»."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4096)
+    except OSError:
+        return ""
+    if len(head) < 12:
+        return ""
+    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        return ".wav"
+    if head[:4] == b"RIFF" and head[8:12] == b"AVI ":
+        return ".avi"
+    if head[:4] in (b"RF64", b"BW64") and head[8:12] == b"WAVE":
+        return ".wav"
+    if head[:4] == b"fLaC":
+        return ".flac"
+    if head[:4] == b"OggS":
+        return ".opus" if b"OpusHead" in head[:200] else ".ogg"
+    if head[:3] == b"ID3" or (head[0] == 0xFF and head[1] & 0xE0 == 0xE0 and head[1] & 0x06):
+        return ".mp3"
+    if head[0] == 0xFF and head[1] & 0xF6 == 0xF0:
+        return ".aac"
+    if head[:6] == b"#!AMR\n":
+        return ".amr"
+    if head[:4] == b"FORM" and head[8:12] in (b"AIFF", b"AIFC"):
+        return ".aiff"
+    if head[:4] == b"\x1a\x45\xdf\xa3":
+        return ".webm" if b"webm" in head[:64] else ".mkv"
+    if head[:4] == b"\x30\x26\xb2\x75":  # ASF: Windows Media
+        return ".wma" if b"V\x00i\x00d\x00e\x00o" not in head else ".wmv"
+    if head[4:8] == b"ftyp":
+        brand = head[8:12]
+        if brand in (b"M4A ", b"M4B ", b"M4P "):
+            return ".m4a"
+        if brand == b"qt  ":
+            return ".mov"
+        if brand[:3] == b"3gp" or brand[:3] == b"3g2":
+            return ".3gp"
+        return ".mp4"
+    return ""
+
+
 def get_media_duration(media_path: str | Path) -> float:
     """
     Returns duration of media file in seconds using ffprobe or soundfile fallback.

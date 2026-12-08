@@ -936,3 +936,26 @@ class ListFlagsTest(unittest.TestCase):
             conn.close()
         database.init_db()
         self.assertEqual(flags(), (True, False))
+
+
+class SniffMediaSuffixTest(unittest.TestCase):
+    def test_the_first_bytes_name_the_format(self):
+        import tempfile
+        from pathlib import Path
+
+        from app.audio_utils import sniff_media_suffix
+
+        cases = {
+            b"RIFF\x00\x00\x00\x00WAVE": ".wav", b"ID3\x04" + b"\x00" * 8: ".mp3", b"\xff\xfb\x90\x00" + b"\x00" * 8: ".mp3",
+            b"\xff\xf1\x50\x80" + b"\x00" * 8: ".aac", b"fLaC" + b"\x00" * 8: ".flac", b"OggS" + b"\x00" * 24 + b"OpusHead": ".opus",
+            b"OggS" + b"\x00" * 24 + b"\x01vorbis": ".ogg", b"\x00\x00\x00\x20ftypM4A " + b"\x00" * 4: ".m4a",
+            b"\x00\x00\x00\x20ftypisom" + b"\x00" * 4: ".mp4", b"\x00\x00\x00\x14ftypqt  " + b"\x00" * 4: ".mov",
+            b"\x1a\x45\xdf\xa3\x01\x00\x00\x00\x42\x82\x84webm": ".webm", b"\x1a\x45\xdf\xa3" + b"\x00" * 8 + b"matroska": ".mkv",
+            b"\x00" * 16: "", b"ab": "",
+        }
+        with tempfile.TemporaryDirectory() as d:
+            for i, (head, want) in enumerate(cases.items()):
+                f = Path(d) / f"f{i}"
+                f.write_bytes(head)
+                self.assertEqual(sniff_media_suffix(f), want, head)
+            self.assertEqual(sniff_media_suffix(Path(d) / "missing"), "")

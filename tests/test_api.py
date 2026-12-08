@@ -370,6 +370,25 @@ class LibraryApiTest(unittest.TestCase):
         self.assertEqual(m["title"], "recording")
         self.assertTrue(m["media_path"].endswith("_recording.wav"))
 
+    def test_a_file_without_an_extension_is_stored_with_its_real_one(self):
+        # a PC check: a file without an extension was stored as «.mp4» whatever it was
+        c = self._client()
+        wav = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 32
+        sent = [("files", ("voice_memo", wav, "application/octet-stream")),
+                ("files", ("clip", b"ID3\x04\x00\x00" + b"\x00" * 32, "application/octet-stream")),
+                ("files", ("odd", b"\x00" * 40, "application/octet-stream"))]
+        paths = []
+        for f in sent:
+            r = c.post("/api/meetings/upload", files=[f])
+            self.assertEqual(r.status_code, 200, r.text)
+            paths.append(r.json()["created"][0]["media_path"])
+        self.assertTrue(paths[0].endswith("_voice_memo.wav"), paths)
+        self.assertTrue(paths[1].endswith("_clip.mp3"), paths)
+        self.assertTrue(paths[2].endswith("_odd.mp4"), paths)  # not recognized: as before, ffmpeg reads it anyway
+        from pathlib import Path
+
+        self.assertTrue(all(Path(p).is_file() for p in paths))
+
     def test_folder_endpoints_and_details(self):
         c = self._client()
         f = c.post("/api/folders", json={"name": "Клиенты"}).json()
