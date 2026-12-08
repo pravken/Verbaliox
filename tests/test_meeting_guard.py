@@ -32,11 +32,19 @@ class MeetingGuardTest(unittest.TestCase):
         meeting_guard._state.update(busy="", quiet_since=0.0)
         for mid in meeting_guard.pending():
             meeting_guard.done(mid)
+        # what other tests left (a recording sent, or found without a model, under an id this test's recording takes
+        # again) and a call app holding the microphone of the runner are not this test's: the Release run on
+        # Windows sent nothing once
+        meeting_guard._sent.clear()
+        meeting_guard._no_model.clear()
         self.no_calendar = mock.patch("app.calendar_ics.current_meeting", return_value=None)
         self.no_calendar.start()
+        self.no_call = mock.patch.object(meeting_guard, "_in_call", return_value=False)
+        self.no_call.start()
 
     def tearDown(self):
         self.no_calendar.stop()
+        self.no_call.stop()
         app_status.set_recording(False)
 
     def test_a_recording_or_the_calendar_is_a_meeting(self):
