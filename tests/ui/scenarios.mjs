@@ -5569,7 +5569,7 @@ await step('queue window analysis row', async () => {
         meta: box.querySelector('.qd-stage').textContent.trim(), skip, stop };
     });
     expect(now.title === 'Обзор квартала', `the job running: ${now.title}`);
-    expect(now.steps.join() === 'Звук:done,Текст:on,Голоса:,Итоги:', `the steps: ${now.steps}`);
+    expect(now.steps.join() === 'Звук:done,Текст:on,Голоса:qd-can,Итоги:qd-can', `the steps: ${now.steps}`);
     expect(now.meta.endsWith('40%'), `the progress: ${now.meta}`);
     expect(now.skip.label === 'Без итогов' && !now.skip.off && now.skip.tip === 'Отменить только анализ: расшифровка продолжится', `«Без итогов»: ${JSON.stringify(now.skip)}`);
     expect(now.stop.label === 'Остановить' && Math.abs(now.skip.w - now.stop.w) < 0.5 && Math.abs(now.stop.mid - now.stop.text) <= 1 && Math.abs(now.skip.mid - now.skip.text) <= 1,
@@ -5598,6 +5598,66 @@ await step('queue window analysis row', async () => {
     await page.unroute('**/api/queue/*/analysis/cancel');
     await page.unroute('**/api/meetings/993*/cancel');
     await page.evaluate(() => loadQueue().catch(() => {}));
+  }
+});
+
+// «Голоса» and «Итоги» of the transcription running, not begun yet, are turned off and on by a click on the step (asked
+// by the user: what to prepare chosen in the card «Сейчас»); a step begun is no button; the steps keep their places
+await step('queue window: the steps to come are turned off and on', async () => {
+  let queue = [{ id: 9941, key: '9941:transcribe', state: 'running', kind: 'transcribe', follows: false, title: 'Разбор релиза', progress: 30, position: 0, stage_text: 'Распознавание речи...', voices: true },
+    { id: 9941, key: '9941:analysis', state: 'waiting', kind: 'analysis', follows: true, title: 'Разбор релиза', progress: 30, position: 0 }];
+  const posted = [];
+  const json = (r, body, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/queue', r => json(r, queue));
+  await page.route('**/api/queue/paused', r => json(r, { paused: false, meeting: false, hold: {}, window: {} }));
+  await page.route('**/api/queue/*/step', r => {
+    const b = r.request().postDataJSON();
+    posted.push(`${r.request().url().match(/queue\/(\d+)\//)[1]}:${b.step}:${b.on}`);
+    if (b.step === 'voices') queue[0] = { ...queue[0], voices: b.on };
+    if (b.step === 'summary') queue = b.on ? [queue[0], { ...queue[0], kind: 'analysis', follows: true, state: 'waiting', key: '9941:analysis' }] : [queue[0]];
+    return json(r, { ok: true });
+  });
+  const steps = () => page.evaluate(() => [...document.querySelectorAll('#q-pop .qd-now .qd-steps li')].map(li => {
+    const r = li.getBoundingClientRect(), b = li.querySelector('button');
+    const pop = document.getElementById('q-pop').getBoundingClientRect();
+    return { t: li.textContent.replace('✓', '').trim(), cls: li.className, btn: !!b, pressed: b ? b.getAttribute('aria-pressed') : '', tip: b ? b.title : '',
+      at: `${Math.round(r.left)},${Math.round(r.top)}`, pop: `${Math.round(pop.left)},${Math.round(pop.width)}` };
+  }));
+  try {
+    await page.evaluate(() => loadQueue());
+    await page.click('#q-btn');
+    await until(() => !!document.querySelector('#q-pop .qd-now .qd-st-btn'), 'the steps to come are no buttons');
+    await sleep(500);  // the drawer slides in
+    const a = await steps();
+    expect(a.map(x => `${x.t}:${x.btn}:${x.pressed}`).join() === 'Звук:false:,Текст:false:,Голоса:true:true,Итоги:true:true', `the steps: ${JSON.stringify(a)}`);
+    expect(a[2].tip === 'Не разделять по голосам' && a[3].tip === 'Не готовить итоги', `the hints: ${JSON.stringify(a)}`);
+    await page.click('#q-pop .qd-now .qd-steps li:nth-child(3) button');
+    await until(() => document.querySelector('#q-pop .qd-now .qd-steps li:nth-child(3)')?.classList.contains('skip'), '«Голоса» is not struck out');
+    await page.click('#q-pop .qd-now .qd-steps li:nth-child(4) button');
+    await until(() => document.querySelector('#q-pop .qd-now .qd-steps li:nth-child(4)')?.classList.contains('skip'), '«Итоги» is not struck out');
+    await sleep(300);
+    const b = await steps();
+    expect(b[2].pressed === 'false' && b[2].tip === 'Разделить по голосам' && b[3].pressed === 'false' && b[3].tip === 'Подготовить итоги', `off: ${JSON.stringify(b)}`);
+    expect(await page.isDisabled('#q-pop .qd-skip'), '«Без итогов» active with no analysis left');
+    expect(b.every((x, i) => x.at === a[i].at), `the steps moved: ${JSON.stringify([a, b])}`);
+    if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/queue-steps-off.png` });
+    await page.click('#q-pop .qd-now .qd-steps li:nth-child(4) button');
+    await until(() => !document.querySelector('#q-pop .qd-now .qd-steps li:nth-child(4)')?.classList.contains('skip'), '«Итоги» did not come back');
+    await page.click('#q-pop .qd-now .qd-steps li:nth-child(3) button');
+    await until(() => !document.querySelector('#q-pop .qd-now .qd-steps li:nth-child(3)')?.classList.contains('skip'), '«Голоса» did not come back');
+    expect(posted.join() === '9941:voices:false,9941:summary:false,9941:summary:true,9941:voices:true', `the requests: ${posted}`);
+    // the split by voices begun: «Голоса» is the step going on, no button; «Итоги» still one
+    queue[0] = { ...queue[0], progress: 70 };
+    await page.evaluate(() => { const m = state.meetings.find(x => x.id === 9941) || (state.meetings.push({ id: 9941, title: 'Разбор релиза' }), state.meetings.at(-1)); m.status = 'diarizing'; return loadQueue(); });
+    await until(() => document.querySelector('#q-pop .qd-now .qd-steps li:nth-child(3)')?.classList.contains('on'), '«Голоса» is not the step going on');
+    const c = await steps();
+    expect(!c[2].btn && c[3].btn, `a step begun is a button, or one to come is not: ${JSON.stringify(c)}`);
+    await page.evaluate(() => closeQueueDrawer());
+  } finally {
+    await page.unroute('**/api/queue');
+    await page.unroute('**/api/queue/paused');
+    await page.unroute('**/api/queue/*/step');
+    await page.evaluate(() => { state.meetings = state.meetings.filter(m => m.id !== 9941); return loadQueue().catch(() => {}); });
   }
 });
 

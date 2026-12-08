@@ -677,9 +677,20 @@ def queue_snapshot() -> List[Dict[str, Any]]:
                 "cancelling": q["id"] in cancelling,
                 "progress": m.get("progress", 0),
                 "stage_text": m.get("stage_text", ""),
+                # the split by voices to come (a step of the card «Сейчас», set_queue_step)
+                **({"voices": bool(_voices_of(q["id"]))} if q["kind"] == "transcribe" and not follows else {}),
             }
         )
     return out
+
+
+def _voices_of(meeting_id: int) -> bool:
+    from app.database import meeting_processing
+
+    try:
+        return bool(meeting_processing(meeting_id).get("diarization", True))
+    except Exception:
+        return True
 
 
 def _drop_work_audio(meeting_id: int, wav_path: Path) -> None:
@@ -888,6 +899,52 @@ def cancel_analysis(meeting_id: int) -> bool:
         _publish_queue_changed()
         return True
     return cancel_waiting(meeting_id) or request_cancel(meeting_id)
+
+
+# The steps of a transcription not begun yet, turned off or on in the queue (asked by the user: «Голоса» and «Итоги»
+# chosen on the card of the job): kept as the recording's processing, which the job reads when it comes to the step
+# (the split by voices, the analysis), so a job running or waiting follows it, and a run again does too
+_BEFORE_VOICES = ("queued", "downloading", "extracting_audio", "transcribing")
+QUEUE_STEPS = ("voices", "summary")
+
+
+def set_queue_step(meeting_id: int, step: str, on: bool) -> bool:
+    """«Голоса» (the split by voices) or «Итоги» (the analysis after the transcript) of a transcription in the queue,
+    off or on. False when the recording has no transcription in the queue, or the step began already."""
+    from app import meeting_guard
+    from app.database import meeting_briefs, set_processing_flag
+
+    if step not in QUEUE_STEPS:
+        raise ValueError(step)
+    status = (meeting_briefs([meeting_id]).get(meeting_id) or {}).get("status")
+
+    def _open() -> bool:  # call with _jobs_lock held: a transcription in the queue whose step has not begun
+        own = next((q for q in _queue if q["id"] == meeting_id and q["kind"] == "transcribe" and not q.get("follows")), None)
+        follow = next((q for q in _queue if q["id"] == meeting_id and q.get("follows")), None)
+        if own is None:
+            return False
+        if step == "voices":
+            return not own.get("started_at") or status in _BEFORE_VOICES
+        return not (follow is not None and follow.get("started_at"))  # running: «Без итогов» breaks it off
+
+    with _jobs_lock:
+        if not _open():
+            return False
+    # the database written outside the queue's lock: the two are not nested
+    set_processing_flag(meeting_id, "diarization" if step == "voices" else "summary", on)
+    if step == "summary":
+        if on:
+            meeting_guard.unskip(meeting_id)
+            with _jobs_lock:
+                _analysis_cancelled.discard(meeting_id)
+                own = next((q for q in _queue if q["id"] == meeting_id and q["kind"] == "transcribe" and not q.get("follows")), None)
+                if own is not None and not any(q["id"] == meeting_id and q.get("follows") for q in _queue):
+                    _add_follow(meeting_id, own["n"])
+        else:
+            cancel_analysis(meeting_id)  # its row goes, and it is not done by itself again
+    print(f"[queue] meeting {meeting_id}: {step} turned {'on' if on else 'off'} by the user", flush=True)
+    _publish_queue_changed()
+    return True
 
 
 def enqueue_meeting_job(meeting_id: int, manual: bool = False, progress: Optional[Dict[str, Any]] = None) -> bool:
@@ -3033,8 +3090,13 @@ def _process_meeting_job(meeting_id: int) -> None:
             clear_vram()
             _check_cancel(meeting_id)
 
-            # 3. Speaker Diarization (token-free ECAPA-TDNN clustering)
-            diarization_enabled = processing.get("diarization", True)
+            # 3. Speaker Diarization (token-free ECAPA-TDNN clustering): as chosen now (turned off or on in the queue
+            # while the text was recognized, set_queue_step); what the transcript says it was made with follows
+            from app.database import meeting_processing
+
+            diarization_enabled = meeting_processing(meeting_id).get("diarization", processing.get("diarization", True))
+            if diarization_enabled != processing.get("diarization", True):
+                made_with_now = json.dumps({**json.loads(made_with_now), "diarization": bool(diarization_enabled)}, sort_keys=True)
             num_speakers_hint = int(meeting.get("num_speakers_hint") or settings.get("num_speakers") or 0)
 
             update_meeting_progress(
@@ -3144,7 +3206,10 @@ def _process_meeting_job(meeting_id: int) -> None:
         skipped = _cancel_wanted(meeting_id)
 
         # 4. Automatic AI Summary via local Ollama (if enabled and Ollama has a model)
-        auto_summary = processing.get("summary", settings.get("auto_summary", "true").lower() == "true") and not skipped
+        # as chosen now: «Итоги» turned off or on in the queue during the transcription (set_queue_step)
+        from app.database import meeting_processing as _processing_now
+
+        auto_summary = _processing_now(meeting_id).get("summary", processing.get("summary", True)) and not skipped
         deferred, no_analysis = _analysis_step(meeting_id, settings, bool(auto_summary), merged_segments, speakers_meta,
                                                detected_lang)
 

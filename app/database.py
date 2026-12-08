@@ -2416,6 +2416,30 @@ def _flag(v: Any) -> bool:
     return bool(v)
 
 
+def meeting_processing(meeting_id: int) -> Dict[str, Any]:
+    """The processing of a recording as its job does it now: chosen for it, else the settings (effective_processing)."""
+    with _db_lock:
+        conn = get_connection()
+        row = conn.execute("SELECT processing_json FROM meetings WHERE id = ?", (int(meeting_id),)).fetchone()
+        conn.close()
+    return effective_processing(_loads_dict(row[0]) if row else None)
+
+
+def set_processing_flag(meeting_id: int, key: str, on: bool) -> None:
+    """One switch of a recording's processing, the others kept (a step turned off or on in the queue). Unlike
+    set_meeting_processing, an analysis cancelled in the queue stays cancelled."""
+    if key not in PROCESSING_KEYS:
+        raise ValueError(key)
+    with _db_lock:
+        conn = get_connection()
+        row = conn.execute("SELECT processing_json FROM meetings WHERE id = ?", (int(meeting_id),)).fetchone()
+        stored = _loads_dict(row[0]) if row else {}
+        stored[key] = bool(on)
+        conn.execute("UPDATE meetings SET processing_json = ? WHERE id = ?", (json.dumps(stored), int(meeting_id)))
+        conn.commit()
+        conn.close()
+
+
 def set_meeting_processing(meeting_id: int, processing: Dict[str, Any]) -> None:
     clean: Dict[str, Any] = {k: _flag(v) for k, v in (processing or {}).items() if k in PROCESSING_KEYS}
     models = (processing or {}).get(ENSEMBLE_MODELS_KEY)

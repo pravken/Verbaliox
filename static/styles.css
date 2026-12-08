@@ -5510,6 +5510,13 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .qd-steps .on .qd-dot { border-color: var(--accent-hi); }
 .qd-steps .on .qd-dot i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-hi); animation: qd-pulse 1.4s ease-in-out infinite; }
 .qd-steps .skip { text-decoration: line-through; opacity: 0.5; }
+/* a step to come that can be turned off or on (a transcription's «Голоса», «Итоги»): the whole step is the button */
+.qd-st-btn { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0 4px 2px; border-radius: 8px;
+  color: inherit; font: inherit; text-decoration: inherit; cursor: pointer; user-select: none; }
+.qd-st-btn:hover { color: #F5F5F7; }
+.qd-st-btn:hover .qd-dot { border-color: var(--accent-hi); }
+.qd-steps .skip .qd-st-btn .qd-dot { border-style: dashed; }
+.qd-st-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @keyframes qd-pulse { 50% { transform: scale(0.55); opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) { .qd-steps .on .qd-dot i { animation: none; } }
 .qd-prog { height: 6px; border-radius: 3px; background: var(--elevated); overflow: hidden; }

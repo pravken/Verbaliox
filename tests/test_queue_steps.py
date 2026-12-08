@@ -1,0 +1,101 @@
+"""«Голоса» and «Итоги» of a transcription in the queue, off or on before the step begins (asked by the user: the steps
+of the card «Сейчас» chosen there): kept as the recording's processing, which the job reads when it comes to the step
+(app/transcriber.set_queue_step, POST /api/queue/{id}/step)."""
+import tests  # noqa: F401 - keeps the real user data out of reach (see tests/__init__.py)
+import time
+import unittest
+
+try:
+    from fastapi.testclient import TestClient
+
+    from app import main, meeting_guard, transcriber
+    from app.database import create_meeting, init_db, meeting_processing, update_meeting_progress
+except ImportError:  # app dependencies are not installed
+    transcriber = None
+
+
+@unittest.skipIf(transcriber is None, "app dependencies not installed")
+class QueueStepsTest(unittest.TestCase):
+    def setUp(self):
+        init_db()
+        self.mid = create_meeting("Планёрка", "a.m4a", "/tmp/a.m4a", language="ru")["id"]
+        update_meeting_progress(self.mid, status="queued", progress=0)
+        self.c = TestClient(main.app, base_url="http://127.0.0.1:8790")
+        self.c.cookies.set("vs_session_8790", main.SESSION_TOKEN)
+        # a transcription waiting with its analysis after it, as enqueue_meeting_job leaves them (no worker runs them)
+        with transcriber._jobs_lock:
+            n = transcriber._queue_add(self.mid, "transcribe")
+            transcriber._add_follow(self.mid, n)
+
+    def tearDown(self):
+        with transcriber._jobs_lock:
+            transcriber._queue[:] = [q for q in transcriber._queue if q["id"] != self.mid]
+            transcriber._analysis_cancelled.discard(self.mid)
+        meeting_guard.unskip(self.mid)
+
+    def _step(self, step, on):
+        return self.c.post(f"/api/queue/{self.mid}/step", json={"step": step, "on": on})
+
+    def _mine(self):
+        return [q for q in transcriber.queue_snapshot() if q["id"] == self.mid]
+
+    def _follows(self):
+        return any(q.get("follows") for q in self._mine())
+
+    def test_the_voices_are_turned_off_and_on_again_and_kept_for_the_recording(self):
+        self.assertTrue(meeting_processing(self.mid)["diarization"])
+        self.assertTrue(next(q for q in self._mine() if q["kind"] == "transcribe")["voices"])
+        self.assertEqual(self._step("voices", False).status_code, 200)
+        self.assertFalse(meeting_processing(self.mid)["diarization"])
+        self.assertFalse(next(q for q in self._mine() if q["kind"] == "transcribe")["voices"])
+        self.assertTrue(self._follows(), "the analysis went with the voices")
+        self.assertEqual(self._step("voices", True).status_code, 200)
+        self.assertTrue(meeting_processing(self.mid)["diarization"])
+
+    def test_the_summary_turned_off_leaves_the_queue_and_comes_back_when_turned_on(self):
+        self.assertEqual(self._step("summary", False).status_code, 200)
+        self.assertFalse(self._follows())
+        self.assertFalse(meeting_processing(self.mid)["summary"])
+        self.assertTrue(transcriber.analysis_cancelled(self.mid))
+        self.assertTrue(meeting_guard.skipped(self.mid))
+        self.assertEqual(self._step("summary", True).status_code, 200)
+        self.assertTrue(self._follows())
+        self.assertTrue(meeting_processing(self.mid)["summary"])
+        self.assertFalse(transcriber.analysis_cancelled(self.mid))
+        self.assertFalse(meeting_guard.skipped(self.mid))
+        self.assertEqual(sum(1 for q in self._mine() if q.get("follows")), 1)
+        self.assertEqual(self._step("summary", True).status_code, 200)  # on twice: still one row
+        self.assertEqual(sum(1 for q in self._mine() if q.get("follows")), 1)
+
+    def test_turning_the_voices_off_keeps_a_summary_turned_off(self):
+        self._step("summary", False)
+        self._step("voices", False)
+        self.assertTrue(meeting_guard.skipped(self.mid))
+        self.assertFalse(self._follows())
+
+    def test_a_step_begun_is_not_changed(self):
+        with transcriber._jobs_lock:
+            for q in transcriber._queue:
+                if q["id"] == self.mid:
+                    q["started_at"] = time.time()  # the transcription runs, its analysis too
+        update_meeting_progress(self.mid, status="diarizing", progress=70)
+        self.assertEqual(self._step("voices", False).status_code, 409)
+        self.assertTrue(meeting_processing(self.mid)["diarization"])
+        self.assertEqual(self._step("summary", False).status_code, 409)
+        self.assertTrue(meeting_processing(self.mid)["summary"])
+
+    def test_while_the_text_is_recognized_the_voices_can_still_be_turned_off(self):
+        with transcriber._jobs_lock:
+            next(q for q in transcriber._queue if q["id"] == self.mid and not q.get("follows"))["started_at"] = time.time()
+        update_meeting_progress(self.mid, status="transcribing", progress=30)
+        self.assertEqual(self._step("voices", False).status_code, 200)
+        self.assertFalse(meeting_processing(self.mid)["diarization"])
+
+    def test_a_recording_not_in_the_queue_or_an_unknown_step_is_refused(self):
+        other = create_meeting("Другая", "b.m4a", "/tmp/b.m4a", language="ru")["id"]
+        self.assertEqual(self.c.post(f"/api/queue/{other}/step", json={"step": "voices", "on": False}).status_code, 409)
+        self.assertEqual(self._step("title", False).status_code, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()
