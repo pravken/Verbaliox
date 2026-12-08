@@ -5617,10 +5617,12 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .tb-bell-n.hidden { display: none; }
 
 /* The drawer «Уведомления»: «Новое» (the card of a new version first) and «Ранее»; an unread one is bold with a dot */
-.nt-read-all { margin-left: auto; align-self: center; padding: 2px 6px; border-radius: 6px; font-size: var(--fs-caption); font-weight: 500; color: var(--accent-text); }
-.nt-read-all:hover:not(:disabled) { background: rgb(var(--accent-rgb) / 0.12); }
-.nt-read-all:disabled { color: #6E7076; cursor: default; }
-.nt-read-all + .q-close { margin-left: 2px; }
+/* «Отметить всё прочитанным»: a button while something is new, faded out (its place kept) when all is read */
+.nt-read-all { margin-left: auto; align-self: center; opacity: 0; visibility: hidden; pointer-events: none; transform: scale(0.96);
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0s linear 0.18s; }
+.nt-read-all.is-on { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity 0.18s ease, transform 0.18s ease, visibility 0s; }
+.nt-read-all + .q-close { margin-left: 6px; }
+@media (prefers-reduced-motion: reduce) { .nt-read-all, .nt-read-all.is-on { transition: none; } }
 .nt { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 9px 6px; margin: 0 -6px; border-top: 1px solid var(--line); font-size: 13px; }
 .nt:first-child { border-top: 0; }
 .nt-link { cursor: pointer; }
@@ -5634,6 +5636,16 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .nt-b > b { font-weight: 500; color: #E6E7EA; overflow-wrap: anywhere; }
 .nt.unread .nt-b > b { font-weight: 600; color: #F5F5F7; }
 .nt-b small { color: #8E9198; font-size: var(--fs-label); line-height: 1.35; overflow-wrap: anywhere; }
+/* new and read apart at a glance: a new one on a tinted ground with an accent edge, a read one quiet (grey icon,
+   regular grey title, grey link) */
+.nt.unread { background: rgb(var(--accent-rgb) / 0.07); border-radius: 8px; box-shadow: inset 3px 0 0 var(--accent-hi); border-top-color: transparent; }
+.nt.unread + .nt { border-top-color: transparent; }
+.nt.nt-link.unread:hover { background: rgb(var(--accent-rgb) / 0.11); }
+.nt:not(.unread) .nt-ic { background: rgba(255, 255, 255, 0.06); color: #8E9198; }
+.nt:not(.unread) .nt-b > b { font-weight: 400; color: #A9ABB1; }
+.nt:not(.unread) .nt-b small { color: #74767C; }
+.nt:not(.unread) .nt-act { color: #A9ABB1; }
+.nt:not(.unread):hover .nt-b > b { color: #E6E7EA; }
 .nt-act { margin-top: 3px; padding: 1px 0; font-size: var(--fs-caption); font-weight: 500; color: var(--accent-text); }
 .nt-act:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* the time and, on a new one, «Отметить прочитанным» under it: the column one width on every row */

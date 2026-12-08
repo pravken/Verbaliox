@@ -6666,7 +6666,20 @@ await step('notifications', async () => {
     await until(() => document.getElementById('tb-bell-n').classList.contains('hidden'), '«Отметить прочитанным» left a count');
     expect(await page.evaluate(() => nt.open) && await page.isVisible('#nt-pop') && await page.locator('#nt-old .nt').count() === 2 && retried === 1,
       'the one marked read did not go under «Ранее», or the drawer closed, or it was sent again');
+    // all read: «Отметить всё прочитанным» fades out, its place kept (asked by the user: it showed with nothing new);
+    // a read row is quiet beside a new one
+    await until(() => !document.querySelector('#nt-pop .nt-read-all.is-on') && getComputedStyle(document.querySelector('#nt-pop .nt-read-all')).visibility === 'hidden',
+      '«Отметить всё прочитанным» stays with nothing new');
+    expect(!(await page.isVisible('#nt-pop .nt-read-all')), '«Отметить всё прочитанным» visible with nothing new');
     await page.evaluate(() => { nt.items[0].read = false; ntSave(); renderNoticeBell(); renderNoticeDrawer(); });
+    await until(() => document.querySelector('#nt-pop .nt-read-all.is-on') && getComputedStyle(document.querySelector('#nt-pop .nt-read-all')).opacity === '1',
+      '«Отметить всё прочитанным» did not come back with something new');
+    const look = await page.evaluate(() => {
+      const st = s => { const b = document.querySelector(s); return b && [getComputedStyle(b).fontWeight, getComputedStyle(b).color]; };
+      return { fresh: st('#nt-new .nt .nt-b > b'), old: st('#nt-old .nt .nt-b > b'), bg: getComputedStyle(document.querySelector('#nt-new .nt')).backgroundColor };
+    });
+    expect(look.fresh && look.old && look.fresh[0] === '600' && look.old[0] === '400' && look.fresh[1] !== look.old[1] && look.bg !== 'rgba(0, 0, 0, 0)',
+      `new and read rows look alike: ${JSON.stringify(look)}`);
     await page.click('#nt-pop .nt-read-all');
     await until(() => document.getElementById('tb-bell-n').classList.contains('hidden'), '«Отметить всё прочитанным» left a count');
     expect(await page.locator('#nt-old .nt').count() === 2 && await page.locator('#nt-new').count() === 0, 'the read ones are not under «Ранее»');
