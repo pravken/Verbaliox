@@ -909,7 +909,18 @@ def card(name: str) -> Optional[Dict[str, Any]]:
     tasks = [t for t in commitments.all_tasks()
              if canonical(t.get("who") or "", rows).lower() == want or canonical(t.get("to_whom") or "", rows).lower() == want]
     by_date = lambda x: x.get("date") or ""  # noqa: E731
-    spoke = sorted(spoke, key=by_date, reverse=True)
+    # one row per recording: the same name given to two voices of one recording, or the person under a name and its
+    # alias, made two rows, counted twice with half a share each (found in a review)
+    merged: Dict[int, Dict[str, Any]] = {}
+    for r in spoke:
+        e = merged.get(int(r["meeting_id"]))
+        if e is None:
+            merged[int(r["meeting_id"])] = dict(r)
+            continue
+        e["seconds"] = float(e.get("seconds") or 0) + float(r.get("seconds") or 0)
+        if r.get("first_at") is not None and (e.get("first_at") is None or float(r["first_at"]) < float(e["first_at"])):
+            e["first_at"] = r["first_at"]
+    spoke = sorted(merged.values(), key=by_date, reverse=True)
     # how the person takes part: the recordings, the time they speak and their share of each talk (the card filled its
     # width with two short lists: a PC check)
     shares = []
