@@ -6,6 +6,49 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 Описание каждой версии берётся отсюда в страницу релиза (раздел с её номером): сначала английский, затем
 русский. Бета-версии (`vX.Y.Z-beta.N`) показывают раздел своей будущей версии.
 
+## 0.9.12 — English
+
+### Recording and captions
+
+- **Long meetings: captions stay in order.** After about an hour (more lines than shown) old lines no longer come back at
+  the bottom, and the text no longer jumps up and down.
+- **«To new lines» brings the latest lines into view at once and keeps following them**; the captions stop following only
+  when the user scrolls up.
+- In the studio, the record button of the top bar gives way to the studio's own without leaving an empty gap.
+
+### Today and the calendar
+
+- **The block of work modes opens and folds smoothly**; its row and its buttons stay where they are.
+- A meeting whose title says it was cancelled («Canceled:», «Отменено:» …) is no longer offered for recording or counted.
+
+### Interface
+
+- **Each new notification can be marked read by its own button**, without opening the recording.
+- Settings: the cards stand in one column of a fixed width in the middle of the page and no longer move as the window
+  changes.
+
+## 0.9.12
+
+### Запись и субтитры
+
+- **Длинные встречи: субтитры идут по порядку.** Примерно после часа (когда строк больше, чем показано) старые реплики
+  больше не появляются внизу, и текст не прыгает вверх и вниз.
+- **«К новым репликам» сразу показывает последние реплики и дальше следует за ними**; субтитры перестают следовать за
+  текстом, только когда пользователь прокручивает вверх.
+- В студии кнопка записи в верхней панели уступает место кнопке студии без пустого промежутка.
+
+### Сегодня и календарь
+
+- **Блок рабочих режимов раскрывается и сворачивается плавно**; его строка и кнопки остаются на месте.
+- Встреча, в названии которой сказано, что она отменена («Canceled:», «Отменено:» и т. п.), больше не предлагается для
+  записи и не учитывается.
+
+### Интерфейс
+
+- **Каждое новое уведомление можно отметить прочитанным своей кнопкой**, не открывая запись.
+- Настройки: карточки стоят одной колонкой фиксированной ширины по центру страницы и не перестраиваются при изменении
+  размера окна.
+
 ## 0.9.11 — English
 
 ### Today
