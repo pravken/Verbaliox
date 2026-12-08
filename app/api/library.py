@@ -1027,6 +1027,39 @@ def api_reconfigure_meeting(meeting_id: int, payload: MeetingReconfigurePayload)
     enqueue_meeting_job(meeting_id, manual=True)
     return get_meeting(meeting_id)
 
+@router.post("/api/meetings/{meeting_id}/queued-settings")
+def api_queued_settings(meeting_id: int, payload: MeetingReconfigurePayload) -> Dict[str, Any]:
+    """What a recording waiting in the queue is to be transcribed with, changed before its job begins (asked by the
+    user: the language, the model, the steps chosen while it waits): stored, not queued again; the job reads them when
+    it begins, the steps when it comes to them (app/transcriber.set_queue_step keeps «Итоги» and its row of the queue
+    together)."""
+    from app.database import set_meeting_processing
+    from app.transcriber import set_queue_step, transcription_waiting
+
+    if not get_meeting(meeting_id):
+        raise HTTPException(status_code=404, detail="Встреча не найдена")
+    if not transcription_waiting(meeting_id):
+        raise HTTPException(status_code=409, detail="Обработка уже началась: параметры меняются только до её начала")
+    _check_model(payload.model_name)
+    model_name = payload.model_name.strip() or "large-v3-turbo"
+    processing: Optional[Dict[str, Any]] = dict(payload.processing) if payload.processing is not None else None
+    if processing is not None and processing.get("ensemble") and payload.ensemble_models is not None:
+        chosen = _ensemble_models_for(payload.ensemble_models, model_name)
+        model_name = chosen[0]
+        processing["ensemble_models"] = chosen
+    update_meeting_fields(
+        meeting_id,
+        model_name=model_name,
+        language=payload.language.strip() or "auto",
+        language_choice=payload.language.strip() or "auto",
+        num_speakers_hint=max(0, min(20, int(payload.num_speakers_hint))),
+    )
+    if processing is not None:
+        set_meeting_processing(meeting_id, processing)
+        set_queue_step(meeting_id, "summary", bool(processing.get("summary", True)))
+    return get_meeting(meeting_id)
+
+
 class TranscriptVersionPayload(BaseModel):
     model: str
 

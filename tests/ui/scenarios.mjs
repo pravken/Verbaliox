@@ -2054,6 +2054,62 @@ await step('records row buttons', async () => {
   }
 });
 
+// A recording waiting in the queue: its status offers «Параметры» (asked by the user: the language, the model, the
+// steps changed while it waits); the dialog of «Распознать заново» saves them for the job, nothing is queued again
+await step('library: a recording in the queue gets its settings changed', async () => {
+  await page.evaluate(() => { switchAppView('libtable'); ltSave({ view: 'table' }); });
+  const id = await page.evaluate(() => {
+    const m = state.meetings[state.meetings.length - 1];
+    m.status = 'queued';
+    renderLibTable();
+    return m.id;
+  });
+  const saved = [], again = [];
+  await page.route(`**/api/meetings/${id}`, async r => {
+    if (r.request().method() !== 'GET') return r.continue();
+    const real = await (await r.fetch()).json();
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...real, status: 'queued' }) });
+  });
+  await page.route(`**/api/meetings/${id}/queued-settings`, r => { saved.push(r.request().postDataJSON()); return r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
+  await page.route(`**/api/meetings/${id}/reconfigure`, r => { again.push(1); return r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
+  const st = `#lt-body [data-st-id="${id}"]`;
+  try {
+    await until(s => document.querySelector(s), 'the status «В очереди» offers no «Параметры»', 5000, st);
+    const chip = await page.evaluate(s => { const b = document.querySelector(s); return [b.dataset.stAct, b.querySelector('.lt-st-l').textContent, b.querySelector('.lt-st-a').textContent]; }, st);
+    expect(chip.join() === 'settings,В очереди,Параметры', `the chip: ${chip}`);
+    // its menu offers the settings, not «Распознать заново» (refused while it waits); being processed, neither
+    const menu = await page.evaluate(id => {
+      const m = state.meetings.find(x => x.id === id), item = () => document.getElementById('ctx-reconfigure-item');
+      const ev = () => new MouseEvent('contextmenu', { clientX: 200, clientY: 200 });
+      openRecordingContextMenu(ev(), id);
+      const queued = [item().classList.contains('hidden'), document.getElementById('ctx-reconfigure-label').textContent];
+      hideContextMenu();
+      m.status = 'transcribing'; openRecordingContextMenu(ev(), id);
+      const busy = item().classList.contains('hidden');
+      hideContextMenu(); m.status = 'queued';
+      return { queued, busy };
+    }, id);
+    expect(menu.queued.join() === 'false,Параметры обработки…' && menu.busy, `the menu: ${JSON.stringify(menu)}`);
+    await page.click(st);
+    await until(() => document.querySelector('#recog-dlg [data-a="ok"]'), '«Параметры» did not open the dialog', 5000);
+    const dlg = await page.evaluate(() => ({ title: document.getElementById('recog-dlg-title').textContent.trim(), ok: document.querySelector('#recog-dlg [data-a="ok"]').textContent.trim(),
+      note: document.querySelector('#recog-dlg .rg-note').textContent }));
+    expect(dlg.title === 'Параметры обработки' && dlg.ok === 'Сохранить' && /ждёт в очереди/.test(dlg.note), `the dialog: ${JSON.stringify(dlg)}`);
+    await page.selectOption('#recog-dlg [data-rg="language"]', 'en');
+    await page.uncheck('#recog-dlg [data-rg="proc"][data-k="summary"]');
+    await page.click('#recog-dlg [data-a="ok"]');
+    await until(() => !document.getElementById('recog-dlg'), 'the dialog did not close after «Сохранить»');
+    await until(() => document.getElementById('toast')?.textContent.includes('Параметры обработки сохранены'), '«Сохранить» said nothing');
+    expect(saved.length === 1 && saved[0].language === 'en' && saved[0].processing.summary === false && again.length === 0,
+      `the settings sent: ${JSON.stringify(saved)}, queued again: ${again.length}`);
+  } finally {
+    await page.unroute(`**/api/meetings/${id}`);
+    await page.unroute(`**/api/meetings/${id}/queued-settings`);
+    await page.unroute(`**/api/meetings/${id}/reconfigure`);
+    await page.evaluate(async id => { document.getElementById('recog-dlg')?.remove(); await loadMeetingsList(); }, id);
+  }
+});
+
 // Import: «＋ Импорт ▾» in the strip on top is a split button; its ▾ is a menu with an icon at each way to add;
 // Ctrl+O and files dragged over the window work from any screen, with the veil «Отпустите, чтобы добавить файлы»
 await step('import menu and drop veil', async () => {

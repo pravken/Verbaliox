@@ -386,6 +386,11 @@ function openRecordingContextMenu(e, meetingId) {
 
   document.getElementById('ctx-title-header').textContent = m.title;
   document.getElementById('ctx-cancel-item').classList.toggle('hidden', DONE_STATUSES.includes(m.status));
+  // only what can be done now: in the queue its settings before the start, being processed nothing to redo
+  const queued = m.status === 'queued', reco = document.getElementById('ctx-reconfigure-item');
+  reco.classList.toggle('hidden', !queued && !DONE_STATUSES.includes(m.status));
+  reco.title = t(queued ? 'ltStSettingsTip' : 'tipCtxReconfigure');
+  document.getElementById('ctx-reconfigure-label').textContent = t(queued ? 'ctxQueuedSettings' : 'ctxReconfigure');
   const hasBackup = state.activeMeeting && state.activeMeeting.id === m.id && state.activeMeeting.has_segments_backup;
   document.getElementById('ctx-restore-item').classList.toggle('hidden', !hasBackup);
   document.getElementById('ctx-translate-item').classList.toggle('hidden',
@@ -792,7 +797,8 @@ function ctxTranslate() {
 
 function ctxOpenReconfigureModal() {
   hideContextMenu();
-  if (state.contextMeetingId) openRecogDialog(state.contextMeetingId);
+  const m = state.meetings.find(x => x.id === state.contextMeetingId);
+  if (m) openRecogDialog(m.id, m.status === 'queued');
 }
 
 async function ctxCancelProcessing() {

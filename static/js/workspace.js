@@ -600,14 +600,16 @@ function rgCatalog() {
   return (state.whisperCatalog || []).filter(i => i.id !== 'merged' && i.id !== 'teams');
 }
 
-async function openRecogDialog(id) {
+// queued: the recording waits in the queue, the dialog changes what it is to be done with (saved, not run again)
+async function openRecogDialog(id, queued = false) {
   let m = state.activeMeeting;
-  if (id && (!m || m.id !== id)) {
+  if (queued || (id && (!m || m.id !== id))) {
     const r = await fetch(`/api/meetings/${id}`).catch(() => null);
     m = r && r.ok ? await r.json() : null;
   }
   if (!m) return;
-  if (!DONE_STATUSES.includes(m.status)) { showWarning(t('txWhyBusy')); return; }
+  if (queued && m.status !== 'queued') { showWarning(t('rgQueuedGone')); return; }
+  if (!queued && !DONE_STATUSES.includes(m.status)) { showWarning(t('txWhyBusy')); return; }
   const shown = (m.segments || []).length ? (m.transcript_model || '') : '';
   const settings = (state.system && state.system.settings) || {};
   const installed = rgCatalog().filter(i => i.installed).map(i => i.id);
@@ -624,7 +626,7 @@ async function openRecogDialog(id) {
   if (several.length < 2) several = installed.slice(0, 2);
   const proc = m.processing || {};
   rg = {
-    m, how: shown === 'merged' || (!shown && proc.ensemble === true) ? 'several' : 'one', one: own, several: new Set(several),
+    m, queued, how: shown === 'merged' || (!shown && proc.ensemble === true) ? 'several' : 'one', one: own, several: new Set(several),
     language: m.language_choice || m.language || 'auto', speakers: Number(m.num_speakers_hint || 0),
     values: Object.fromEntries(RG_PROC.map(([k]) => [k, proc[k] !== false])),
   };
@@ -647,7 +649,7 @@ function drawRecogDialog() {
   const speakers = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
   if (!speakers.includes(rg.speakers)) speakers.push(rg.speakers);
   wrap.innerHTML = `<div class="an-dlg rg-dlg modal-card">
-      ${vxHead('wave', t(again ? 'rgTitle' : 'rgTitleFirst'), { sub: m.title || '', close: 'data-a="no"', id: 'recog-dlg-title' })}
+      ${vxHead('wave', t(rg.queued ? 'rgTitleQueued' : again ? 'rgTitle' : 'rgTitleFirst'), { sub: m.title || '', close: 'data-a="no"', id: 'recog-dlg-title' })}
       <section class="rg-sec">
         <h3 class="rg-h">${escapeHtml(t('rgHow'))}</h3>
         <label class="rg-how"><input type="radio" name="recog-how" value="one" data-rg="how"${rg.how === 'one' ? ' checked' : ''}>
@@ -676,7 +678,7 @@ function drawRecogDialog() {
         <button type="button" data-a="models" class="rg-link">${escapeHtml(t('txRcModelsSettings'))}</button>
         <span class="flex-1"></span>
         <button type="button" data-a="no" class="an-btn">${escapeHtml(t('cancel'))}</button>
-        <button type="button" data-a="ok" class="an-btn an-btn-primary">${escapeHtml(t('rgRun'))}</button>
+        <button type="button" data-a="ok" class="an-btn an-btn-primary">${escapeHtml(t(rg.queued ? 'rgSave' : 'rgRun'))}</button>
       </div></div>`;
   const close = () => { removeWithExit(wrap); document.removeEventListener('keydown', onKey, true); rg = null; };
   const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
@@ -758,7 +760,7 @@ function syncRecogDialog() {
   }
   // the line under: what is kept and what is replaced
   const note = box.querySelector('.rg-note');
-  note.textContent = rg.how === 'several' ? t('rgReuse')
+  note.textContent = rg.queued ? t('rgQueuedNote') : rg.how === 'several' ? t('rgReuse')
     : versions.has(rg.one) ? t('rgReplaceOne').replace('{model}', () => formatModelName(rg.one)) : versions.size ? t('rgKeepOthers') : '';
   const ok = box.querySelector('[data-a="ok"]');
   const blocked = rg.how === 'several' && (!severalOk || rg.several.size < 2);
@@ -776,14 +778,21 @@ async function submitRecogDialog(btn, close) {
   const model = several ? (models.includes(m.model_name) ? m.model_name : models[0]) : rg.one;
   if (!model) return;
   btn.disabled = true;
-  const res = await fetch(`/api/meetings/${m.id}/reconfigure`, {
+  const res = await fetch(`/api/meetings/${m.id}/${rg.queued ? 'queued-settings' : 'reconfigure'}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model_name: model, language: rg.language || 'auto', num_speakers_hint: rg.speakers,
       processing: { ...rg.values, ensemble: several }, ...(several ? { ensemble_models: models } : {}) }),
   }).catch(() => null);
   // refused (the recording is busy, a model not downloaded): said, and the dialog stays with its choices
   if (!res || !res.ok) { btn.disabled = false; showError(res ? errorText(await readJson(res), res) : t('errNoNetwork')); return; }
+  const queued = rg.queued;
   close();
+  if (queued) {  // saved for the job waiting: nothing starts now
+    await loadMeetingsList();
+    if (typeof loadQueue === 'function') loadQueue().catch(() => {});
+    showToast(t('rgQueuedSaved'), null, 'success');
+    return;
+  }
   await loadMeetingsList();
   if (state.activeMeeting && state.activeMeeting.id === m.id) await selectMeeting(m.id, false);
   // During a meeting a transcription waits for its end; it starts now only on the user's «Да» (asked by the user)

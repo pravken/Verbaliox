@@ -374,6 +374,7 @@ const SERVER_TEXT_EN = {
   "анализ отменён": "analysis cancelled",
   "Анализа этой записи нет в очереди": "The analysis of this recording is not in the queue",
   "Неизвестный шаг обработки": "Unknown processing step",
+  "Обработка уже началась: параметры меняются только до её начала": "Processing has already begun: the settings can be changed only before it begins",
   "Этот шаг уже начался или записи нет в очереди": "This step has already begun, or the recording is not in the queue",
   "Анализ — после окончания встречи": "Analysis after the meeting ends",
   "Анализ — после паузы": "Analysis after the pause",

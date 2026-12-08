@@ -218,6 +218,9 @@ function ltFaces(m, max = 3) {
 // without an analysis; nothing while it is processed or once analysed
 function ltStatusAction(m) {
   if (LT_UNTRANSCRIBED.includes(m.status)) return 'transcribe';
+  // waiting in the queue: «Параметры» changes what it is to be done with before it begins (asked by the user)
+  // (begun meanwhile: the server says so)
+  if (m.status === 'queued') return 'settings';
   if (m.status === 'completed' && m.has_transcript && !m.has_summary) return 'analyse';
   return '';
 }
@@ -229,8 +232,8 @@ function ltStatusChip(m) {
   const act = ltStatusAction(m);
   if (!act) return `<span class="lt-st" style="--st:${color}" title="${escapeHtml(mixWaiting(m) ? mixWaitTip(m) : tip)}"><i></i><span class="lt-ell"${tick}>${escapeHtml(label)}</span></span>`;
   // a button with both texts in one cell of a grid: the wider one sets the width, so the hover changes no width
-  const word = t(act === 'analyse' ? 'ltStAnalyse' : 'ltStTranscribe');
-  const what = t(act === 'analyse' ? 'ltStAnalyseTip' : 'ltStTranscribeTip');
+  const word = t(act === 'analyse' ? 'ltStAnalyse' : act === 'settings' ? 'ltStSettings' : 'ltStTranscribe');
+  const what = t(act === 'analyse' ? 'ltStAnalyseTip' : act === 'settings' ? 'ltStSettingsTip' : 'ltStTranscribeTip');
   return `<button type="button" class="lt-st lt-st-act" data-st-act="${act}" data-st-id="${m.id}" style="--st:${color}" title="${escapeHtml(`${tip} · ${what}`)}" aria-label="${escapeHtml(`${label}. ${what}`)}">`
     + `<i></i><span class="lt-st-sw"><span class="lt-ell lt-st-l">${escapeHtml(label)}</span><span class="lt-ell lt-st-a" aria-hidden="true">${escapeHtml(word)}</span></span></button>`;
 }
@@ -238,6 +241,7 @@ function ltStatusChip(m) {
 // The action of one recording's status: «Распознать» as «Повторить» of the recording, «Анализ» to the queue of
 // the analysis (app/pending.py, as «Обработать всё» for this one)
 async function ltStatusDo(kind, id) {
+  if (kind === 'settings') { openRecogDialog(id, true); return; }
   if (kind === 'transcribe') {
     if (!requireRecognitionModel()) return;
     // what «Обработать всё» leaves alone on purpose (app/pending.py): results deleted by hand, or a failed or cancelled

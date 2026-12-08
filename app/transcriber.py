@@ -947,6 +947,14 @@ def set_queue_step(meeting_id: int, step: str, on: bool) -> bool:
     return True
 
 
+def transcription_waiting(meeting_id: int) -> bool:
+    """The recording's transcription is in the queue and has not begun: what it is done with (the model, the language,
+    the speakers, the processing) can still be changed, the job reads them when it begins."""
+    with _jobs_lock:
+        return any(q["id"] == meeting_id and q["kind"] == "transcribe" and not q.get("follows") and not q.get("started_at")
+                   for q in _queue)
+
+
 def enqueue_meeting_job(meeting_id: int, manual: bool = False, progress: Optional[Dict[str, Any]] = None) -> bool:
     """Queues a job unless the same recording is already queued or being processed. manual: the user asked for
     it (the import window, «Повторить»): «Фоновая обработка» does not hold it. progress: the recording's status

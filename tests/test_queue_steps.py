@@ -9,7 +9,7 @@ try:
     from fastapi.testclient import TestClient
 
     from app import main, meeting_guard, transcriber
-    from app.database import create_meeting, init_db, meeting_processing, update_meeting_progress
+    from app.database import create_meeting, get_meeting, init_db, meeting_processing, update_meeting_progress
 except ImportError:  # app dependencies are not installed
     transcriber = None
 
@@ -95,6 +95,39 @@ class QueueStepsTest(unittest.TestCase):
         other = create_meeting("Другая", "b.m4a", "/tmp/b.m4a", language="ru")["id"]
         self.assertEqual(self.c.post(f"/api/queue/{other}/step", json={"step": "voices", "on": False}).status_code, 409)
         self.assertEqual(self._step("title", False).status_code, 400)
+
+
+    # --- the settings of a recording waiting in the queue (POST /api/meetings/{id}/queued-settings) ---
+    def _settings(self, **body):
+        body = {"model_name": "large-v3-turbo", "language": "en", "num_speakers_hint": 3,
+                "processing": {"diarization": False, "summary": False}, **body}
+        return self.c.post(f"/api/meetings/{self.mid}/queued-settings", json=body)
+
+    def test_the_settings_of_a_waiting_recording_are_stored_and_it_is_not_queued_again(self):
+        before = [q["n"] for q in transcriber._queue if q["id"] == self.mid and not q.get("follows")]
+        self.assertEqual(self._settings().status_code, 200)
+        m = get_meeting(self.mid)
+        self.assertEqual((m["model_name"], m["language"], m["language_choice"], m["num_speakers_hint"]),
+                         ("large-v3-turbo", "en", "en", 3))
+        self.assertFalse(meeting_processing(self.mid)["diarization"])
+        self.assertFalse(meeting_processing(self.mid)["summary"])
+        self.assertFalse(self._follows(), "«Итоги» off left the analysis in the queue")
+        self.assertEqual([q["n"] for q in transcriber._queue if q["id"] == self.mid and not q.get("follows")], before)
+        self.assertEqual(m["status"], "queued")
+        # «Итоги» on again: its row comes back
+        self.assertEqual(self._settings(processing={"diarization": True, "summary": True}).status_code, 200)
+        self.assertTrue(self._follows())
+        self.assertFalse(transcriber.analysis_cancelled(self.mid))
+
+    def test_the_settings_of_a_recording_begun_are_refused(self):
+        with transcriber._jobs_lock:
+            next(q for q in transcriber._queue if q["id"] == self.mid and not q.get("follows"))["started_at"] = time.time()
+        r = self._settings()
+        self.assertEqual(r.status_code, 409)
+        self.assertNotEqual(get_meeting(self.mid)["language_choice"], "en")
+
+    def test_an_unknown_model_is_refused(self):
+        self.assertEqual(self._settings(model_name="no-such-model").status_code, 400)
 
 
 if __name__ == "__main__":

@@ -60,8 +60,9 @@
     <button id="ctx-translate-item" data-click="ctxTranslate" data-i18n-title="tipTranslateOpen" title="Перевести текст расшифровки через локальную Ollama, сделать субтитры" class="macos-menu-item hidden">
       <span data-i18n="ctxTranslate">Перевести…</span>
     </button>
-    <button data-click="ctxOpenReconfigureModal"data-i18n-title="tipCtxReconfigure" title="Изменить модель Whisper или число участников и запустить заново" class="macos-menu-item">
-      <span data-i18n="ctxReconfigure">Расшифровать заново…</span>
+    <!-- a recording in the queue: «Параметры обработки…» (the settings before its start); being processed: hidden -->
+    <button id="ctx-reconfigure-item" data-click="ctxOpenReconfigureModal" data-i18n-title="tipCtxReconfigure" title="Выбрать модели и обработку и распознать запись заново" class="macos-menu-item">
+      <span id="ctx-reconfigure-label" data-i18n="ctxReconfigure">Распознать заново…</span>
     </button>
     <button id="ctx-cancel-item" data-click="ctxCancelProcessing" data-i18n-title="tipCtxCancel" title="Остановить распознавание этой записи" class="macos-menu-item hidden">
       <span data-i18n="ctxCancel">Отменить обработку</span>
