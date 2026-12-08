@@ -209,6 +209,7 @@ async function toggleQueuePause() {
     // the switch in the drawer goes back (its HTML is the same as before the click: not drawn again otherwise)
     if (typeof qd !== 'undefined') qd.html = '';
     renderQueuePanel();
+    renderStatusbar();  // the drawer too (renderQueuePanel draws only the side panel: a review)
     return;
   }
   state.queuePaused = !!(await res.json()).paused;
