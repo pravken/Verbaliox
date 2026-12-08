@@ -4590,18 +4590,19 @@ await step('notices clear of the player and the question', async () => {
   expect(!player.length && !ask.length, `covered by a notice: ${[...player, ...ask]}`);
 });
 
-// The hint of the strip without a calendar gives way with «…» (it was cut mid-word at 1100 px)
-await step('strip hint ends with an ellipsis', async () => {
+// Without a calendar the strip shows its chip and «Подключить» only: the long hint was cut to «По…» at 1100 px (a PC
+// check); it is the chip's tooltip
+await step('strip without a calendar: chip and button only', async () => {
   await page.setViewportSize({ width: 1100, height: 700 });
   await sleep(500);
   const r = await page.evaluate(() => {
-    const g = document.getElementById('strip-grow'), meta = document.getElementById('strip-meta');
-    return { text: g.textContent, cut: g.scrollWidth > g.clientWidth, ell: getComputedStyle(g).textOverflow, meta: meta.textContent,
-      kind: strip.kind, configured: strip.configured };
+    const g = document.getElementById('strip-grow'), pill = document.getElementById('strip-pill');
+    const acts = document.getElementById('strip-acts');
+    return { text: g.textContent, tip: pill.title, btn: acts.textContent.trim(), kind: strip.kind, configured: strip.configured };
   });
   await page.setViewportSize({ width: 1300, height: 860 });
   if (r.kind !== 'free' || r.configured) return;  // a calendar in the data (an earlier step adds the demo one): no hint
-  expect(r.text.includes('календар') && !r.meta && r.ell === 'ellipsis', `the hint: ${JSON.stringify(r)}`);
+  expect(!r.text && r.tip.includes('календар') && r.btn === 'Подключить', `the strip: ${JSON.stringify(r)}`);
 });
 
 // The tab chosen shows the keyboard's ring
