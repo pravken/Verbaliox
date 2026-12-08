@@ -475,6 +475,9 @@ async function shellRecordStop() {
 }
 
 function showQuickRecDone(first, clock) {
+  // in the studio the capsule gives way (hidden, inert) and the studio shows the recording itself: the bubble under
+  // the capsule would be invisible there and appear later out of place (a review)
+  if (state.appView === 'studio') return;
   _quickRecResult = first || null;
   document.getElementById('tb-rec-saved-time').textContent = clock || '';
   document.getElementById('tb-rec-open').classList.toggle('hidden', !first);
