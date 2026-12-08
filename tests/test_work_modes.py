@@ -179,7 +179,9 @@ class WorkModesTest(unittest.TestCase):
         work_modes.ensure()
         work_modes.update("rec", {"rules": {"schedule": [{"days": [1], "from": "13:00", "to": "15:00"}]}})  # Tuesday
         work_modes.update("sub", {"rules": {"title": ["Lisbon"], "people": ["@partner.example"]}})
-        work_modes.pick("sum")
+        # picked at a time outside every rule: picked now, on a Tuesday between 13:00 and 15:00, the schedule above was in
+        # force and the pick held until 15:00 today, after the test's own Tuesday (failed on such a Tuesday)
+        work_modes.pick("sum", now=datetime(2026, 11, 30, 9).timestamp())  # a Monday morning
 
     def test_meeting_rule_beats_schedule_beats_hand(self):
         self._rules()
