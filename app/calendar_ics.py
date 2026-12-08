@@ -650,7 +650,14 @@ def events_between(start: datetime, end: datetime) -> List[Dict[str, Any]]:
     back = (today - start.date()).days
     ahead = max(1, (end.date() - today).days + 1)
     if back <= calendar_outlook.DAYS_BACK and ahead <= calendar_outlook.DAYS_AHEAD:
-        return events()  # the calendar read already holds it (a span from yesterday read it all again: a review)
+        # the calendar read already holds it (a span from yesterday read it all again: a review); a failed read is
+        # said, not taken for a day without meetings (a review: «Назвать по календарю» answered «none» for each)
+        evs = events()
+        with _lock:
+            error = _cache["error"] if _cache["source"] == source else ""
+        if error:
+            raise RuntimeError(error)
+        return evs
     back += 1
     with _fetch_lock:  # one read of Outlook at a time
         return calendar_outlook.fetch(days_back=min(max(back, 1), 366), days_ahead=ahead, limit=5000, timeout=300)

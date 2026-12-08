@@ -1,4 +1,5 @@
 import tests  # noqa: F401 - keeps the real user data out of reach (see tests/__init__.py)
+import time
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
@@ -179,6 +180,21 @@ class OutlookCalendarTest(unittest.TestCase):
             self.assertEqual(calendar_ics.current_meeting(datetime(2026, 10, 26, 10, 20))["title"], "Созвон")
             calendar_ics.events()  # cached: Outlook is not asked again
         fetch.assert_called_once()
+
+    def test_a_failed_outlook_read_is_said_for_a_recent_span(self):
+        """Found in a review: a span from yesterday is taken from the calendar read already; a read that failed
+        a moment ago answered «no meetings» for every recording instead of the error."""
+        from app import calendar_outlook
+
+        calendar_ics._cache.update(source="outlook", at=time.time(), events=[], error="Outlook не отвечает")
+        try:
+            with mock.patch.object(calendar_ics, "_source", return_value="outlook"), \
+                 mock.patch.object(calendar_outlook, "fetch", side_effect=RuntimeError("Outlook не отвечает")):
+                now = datetime.now()
+                with self.assertRaises(RuntimeError):
+                    calendar_ics.events_between(now - timedelta(days=1), now)
+        finally:
+            calendar_ics._cache.update(source="", at=0.0, events=[], error="")
 
     def test_a_failing_new_link_does_not_show_the_previous_calendar(self):
         ev = {"uid": "A", "title": "Старый", "start": datetime(2026, 10, 26, 10), "end": datetime(2026, 10, 26, 11),
