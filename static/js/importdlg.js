@@ -604,6 +604,9 @@ async function impSubmit() {
   const model = document.getElementById('upload-model').value;
   const language = document.getElementById('upload-language').value;
   const speakers = Number(document.getElementById('upload-speakers').value || 0);
+  // read now with the others: the window may be opened again for another import while the files are sent (a review)
+  const remember = document.getElementById('imp-remember').checked;
+  const noAsk = document.getElementById('imp-noask').checked;
   const whisper = impModelIsWhisper(model);
   // what does not apply to the chosen model is sent off, so the recording shows what was done
   const processing = { ...imp.proc, leveling: !whisper && imp.proc.leveling, vad: whisper && imp.proc.vad };
@@ -638,8 +641,6 @@ async function impSubmit() {
     return;
   }
   const files = imp.items.filter(x => x.kind === 'file').map(x => x.file);
-  const remember = document.getElementById('imp-remember').checked;
-  const noAsk = document.getElementById('imp-noask').checked;
   const values = {};
   if (remember) {
     Object.assign(values, {
