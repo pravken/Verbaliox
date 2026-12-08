@@ -86,6 +86,22 @@ class ProcessMeetingJobTest(unittest.TestCase):
             transcriber._process_meeting_job(self.mid)
         return get_meeting(self.mid)
 
+    def test_silence_does_not_take_whispers_random_language(self):
+        # found on a PC: 30 s of silence came out as «nn» (Norwegian) in the list
+        from types import SimpleNamespace
+
+        from app.database import update_meeting_fields
+
+        update_meeting_fields(self.mid, model_name="large-v3", language="auto")
+        with mock.patch.object(transcriber, "_get_whisper_model", return_value=(object(), False)), \
+                mock.patch.object(transcriber, "_start_transcription", return_value=(iter([]), SimpleNamespace(language="nn"))), \
+                mock.patch("app.model_manager.is_whisper_model_installed", return_value=True), \
+                mock.patch.object(transcriber, "_should_keep_whisper", return_value=True):
+            transcriber._process_meeting_job(self.mid)
+        m = get_meeting(self.mid)
+        self.assertEqual(m["status"], "completed", m.get("error_message"))
+        self.assertEqual(m["language"], "ru")
+
     def test_gpu_failure_is_done_again_on_the_cpu(self):
         self.gpu.return_value = True
         calls = []

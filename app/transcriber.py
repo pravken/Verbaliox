@@ -3000,6 +3000,10 @@ def _process_meeting_job(meeting_id: int) -> None:
                         asr_wav.unlink(missing_ok=True)
 
                 detected_lang = getattr(info, "language", None) or (language or "ru")
+                if not raw_segments and not language:
+                    # nothing was said (silence, a tone): Whisper's guess from no speech is random, and the list showed
+                    # «NN» (Norwegian) for 30 s of silence (found on a PC)
+                    detected_lang = "ru"
 
             # a pause from now on keeps the whole recognition: after it only the split by voices is done again
             asr_result = {"model": model_name, "segments": [dict(x) for x in raw_segments], "complete": True,
