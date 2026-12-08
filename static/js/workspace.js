@@ -51,7 +51,6 @@ async function selectMeeting(id, reloadPlayer = true) {
   const m = await readJson(res);
   const prevId = state.activeMeeting ? state.activeMeeting.id : null;
   state.activeMeeting = m;
-  txApplyPreview(m);
   if (prevId !== m.id) state.speakerFilter = null;
   if (prevId !== m.id && typeof navRecord === 'function') navRecord();  // «Назад» of the mouse comes back here
 
@@ -253,12 +252,16 @@ function txVersionItems(m, list, done, working, waiting = []) {
 // two begun were shown): the models the precise mode runs (app/api/library.py precise-models) not made nor at work,
 // and the merge after them. Asked once per recording; drawn again when the answer comes
 function txWaitingVersions(m, done, working) {
-  if (DONE_STATUSES.includes(m.status) || !(m.processing && m.processing.ensemble) || ['splitting', 'mixing', 'merging'].includes(m.status)) return [];
+  if (DONE_STATUSES.includes(m.status) || !(m.processing && m.processing.ensemble) || ['splitting', 'mixing', 'merging'].includes(m.status)) {
+    if (state.txPlan && state.txPlan.id === m.id && DONE_STATUSES.includes(m.status)) state.txPlan = null;  // a next run asks anew
+    return [];
+  }
   const plan = state.txPlan;
-  if (!plan || plan.id !== m.id) {
+  // asked once per run (dropped when it ends, above); a failed answer is asked again after a while
+  if (!plan || plan.id !== m.id || (plan.failed && Date.now() - plan.failed > 10000)) {
     state.txPlan = { id: m.id, models: null };
     fetch(`/api/meetings/${m.id}/precise-models`).then(r => (r.ok ? r.json() : null)).catch(() => null).then(data => {
-      if (state.txPlan && state.txPlan.id === m.id) state.txPlan.models = (data && data.models) || [];
+      if (state.txPlan && state.txPlan.id === m.id) Object.assign(state.txPlan, { models: (data && data.models) || [], failed: data ? 0 : Date.now() });
       if (state.activeMeeting && state.activeMeeting.id === m.id) renderTxModelBar();
     });
     return [];
@@ -489,7 +492,7 @@ function renderTxModelChips(m, versions, shown, busy, working = '', waiting = []
       + (inMerge.has(id) ? ` · ${t('txChipInMerge')}` : '');
     // while the recording is processed the versions made already are open to read (txPreviewVersion)
     return `<button type="button" role="radio" aria-checked="${id === shown}" class="tx-seg-btn is-${st}${id === shown ? ' is-picked' : ''}${inMerge.has(id) ? ' is-in-merge' : ''}"
-      ${busy && (st === 'busy' || st === 'wait') ? 'disabled' : ''} title="${escapeHtml(tip)}" data-click="showTxVersion" data-click-args='[${jsArg(id)}]'>${
+      ${busy && (st === 'busy' || st === 'wait' || !txPreviewOk(m)) ? 'disabled' : ''} title="${escapeHtml(tip)}" data-click="showTxVersion" data-click-args='[${jsArg(id)}]'>${
       st === 'busy' ? '<span class="tx-chip-spin" aria-hidden="true"></span>' : st === 'wait' ? '<span class="tx-chip-wait" aria-hidden="true"></span>'
         : '<span class="tx-seg-ok" aria-hidden="true">✓</span>'}<span>${escapeHtml(formatModelName(id))}</span></button>`;
   }).join('');
@@ -498,7 +501,7 @@ function renderTxModelChips(m, versions, shown, busy, working = '', waiting = []
 // A version chip, or the version menu: that text is shown (the one shown before is kept among the versions)
 async function showTxVersion(id) {
   const m = state.activeMeeting;
-  if (m && !DONE_STATUSES.includes(m.status)) return txPreviewVersion(id);
+  if (m && !DONE_STATUSES.includes(m.status)) return txPreviewOk(m) ? txPreviewVersion(id) : undefined;
   if (!m || id === m.transcript_model) return;
   const res = await fetch(`/api/meetings/${m.id}/transcript-version`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id }),
@@ -522,16 +525,33 @@ async function txPreviewVersion(id) {
   const data = await fetch(`/api/meetings/${m.id}/transcript-versions/${encodeURIComponent(id)}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
   if (!data || state.activeMeeting !== m) { if (!data) showError(t('errorGeneric')); return; }
   state.txPreview = { id: m.id, model: id, segments: data.segments || [], speakers: data.speakers || {}, at: data.at || '' };
+  txDropPreview(m);  // from one version read to another: the recording's own text kept, not the version left
   txApplyPreview(m);
   txPreviewDrawn();
 }
-// the preview put on a recording read again while it is processed; dropped once it is done
+// Only while the text is recognized (merged, split): the server refuses edits of the text then. During the analysis
+// it takes them, and an edit of the version read went to the line of the same number of the text shown (found in a
+// review): no preview there
+const TX_PREVIEW_STATUSES = ['queued', 'extracting_audio', 'transcribing', 'diarizing', 'merging', 'splitting'];
+function txPreviewOk(m) {
+  return !!m && TX_PREVIEW_STATUSES.includes(m.status);
+}
+// the preview put on the recording each time the page reads it again (any of its places: the setter below); dropped
+// once the recognition is over, or another recording is opened
 function txApplyPreview(m) {
   const p = state.txPreview;
-  if (!p) return;
-  if (!m || p.id !== m.id || DONE_STATUSES.includes(m.status)) { state.txPreview = null; return; }
+  if (!p || !m || m.__txOwn) return;
+  if (p.id !== m.id || !txPreviewOk(m)) { state.txPreview = null; return; }
   if (!m.__txOwn) m.__txOwn = { segments: m.segments, speakers: m.speakers, transcript_model: m.transcript_model, transcript_at: m.transcript_at };
   Object.assign(m, { segments: p.segments, speakers: p.speakers, transcript_model: p.model, transcript_at: p.at });
+}
+{
+  let open = state.activeMeeting;
+  Object.defineProperty(state, 'activeMeeting', {
+    configurable: true, enumerable: true,
+    get: () => open,
+    set: v => { open = v; txApplyPreview(v); },
+  });
 }
 function txDropPreview(m) {
   if (m && m.__txOwn) { Object.assign(m, m.__txOwn); delete m.__txOwn; }
@@ -681,7 +701,11 @@ async function openRecogDialog(id, queued = false) {
   const mine = [shown, m.model_name, ...txMergedModels(m), settings.whisper_model].filter(x => x && x !== 'merged' && x !== 'teams');
   const own = mine.find(x => installed.includes(x) || x === 'auto') || mine[0] || installed[0] || 'large-v3-turbo';
   // several: the models of the merged version there, else the ones the precise mode would run (the settings' choice)
-  let several = txMergedModels(m).filter(x => installed.includes(x));
+  // in the queue: what the job waits with (its model, one or several), not the text shown (found in a review: a save
+  // that only changed the language turned a run by several models into one)
+  const proc0 = m.processing || {};
+  let several = (queued && proc0.ensemble ? [m.model_name, ...(proc0.ensemble_models || [])] : txMergedModels(m)).filter(x => installed.includes(x));
+  several = [...new Set(several)];
   if (several.length < 2) {
     const data = await fetch(`/api/meetings/${m.id}/precise-models`).then(r => (r.ok ? r.json() : null)).catch(() => null);
     several = ((data && data.models) || []).filter(x => installed.includes(x));
@@ -689,7 +713,8 @@ async function openRecogDialog(id, queued = false) {
   if (several.length < 2) several = installed.slice(0, 2);
   const proc = m.processing || {};
   rg = {
-    m, queued, how: shown === 'merged' || (!shown && proc.ensemble === true) ? 'several' : 'one', one: own, several: new Set(several),
+    m, queued, how: (queued ? proc.ensemble === true : shown === 'merged' || (!shown && proc.ensemble === true)) ? 'several' : 'one',
+    one: queued && m.model_name && m.model_name !== 'merged' ? m.model_name : own, several: new Set(several),
     language: m.language_choice || m.language || 'auto', speakers: Number(m.num_speakers_hint || 0),
     values: Object.fromEntries(RG_PROC.map(([k]) => [k, proc[k] !== false])),
   };

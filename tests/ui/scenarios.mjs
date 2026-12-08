@@ -286,11 +286,21 @@ await step('recognition by several models: the versions to come are shown', asyn
     await until(() => document.getElementById('transcript-container').textContent.includes('Версия второй модели'), 'the ready version did not open');
     c = await chips();
     expect(c.find(x => x[0] === 'Whisper Pro')[3] === 'true', `the version read is not marked: ${JSON.stringify(c)}`);
+    // the recording read again (any place of the page): the version read stays
+    await page.evaluate(() => { const m = state.activeMeeting; state.activeMeeting = { ...m.__txOwn, ...Object.fromEntries(Object.entries(m).filter(([k]) => !['segments', 'speakers', 'transcript_model', 'transcript_at', '__txOwn'].includes(k))) }; renderTranscript(); });
+    expect(await page.evaluate(() => state.activeMeeting.transcript_model === 'large-v3' && !!state.activeMeeting.__txOwn), 'the version read was lost on a reload of the recording');
     // the recording's own text comes back with its chip
     const own = await page.evaluate(() => formatModelName(state.activeMeeting.__txOwn.transcript_model));
     await page.click(`#tx-model-chips .tx-seg-btn:has-text("${own}")`);
     await until(() => !document.getElementById('transcript-container').textContent.includes('Версия второй модели') && !state.activeMeeting.__txOwn,
       'the own text did not come back');
+    // during the analysis the server takes edits of the text: no version is opened then (found in a review)
+    const during = await page.evaluate(() => {
+      const m = state.activeMeeting; m.status = 'summarizing'; renderTxModelBar();
+      const pro = [...document.querySelectorAll('#tx-model-chips .tx-seg-btn')].find(b => b.textContent.includes('Whisper Pro'));
+      const out = !pro || pro.disabled; m.status = 'transcribing'; renderTxModelBar(); return out;
+    });
+    expect(during, 'a version opens to read during the analysis');
   } finally {
     await page.unroute(`**/api/meetings/${id}/precise-models`);
     await page.unroute(`**/api/meetings/${id}/transcript-versions/large-v3`);
@@ -2135,7 +2145,7 @@ await step('library: a recording in the queue gets its settings changed', async 
   await page.route(`**/api/meetings/${id}`, async r => {
     if (r.request().method() !== 'GET') return r.continue();
     const real = await (await r.fetch()).json();
-    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...real, status: 'queued' }) });
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...real, status: 'queued', model_name: 'large-v3' }) });
   });
   await page.route(`**/api/meetings/${id}/queued-settings`, r => { saved.push(r.request().postDataJSON()); return r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
   await page.route(`**/api/meetings/${id}/reconfigure`, r => { again.push(1); return r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
@@ -2159,6 +2169,9 @@ await step('library: a recording in the queue gets its settings changed', async 
     expect(menu.queued.join() === 'false,Параметры обработки…' && menu.busy, `the menu: ${JSON.stringify(menu)}`);
     await page.click(st);
     await until(() => document.querySelector('#recog-dlg [data-a="ok"]'), '«Параметры» did not open the dialog', 5000);
+    // it starts from what the job waits with, not from the text shown (found in a review)
+    const from = await page.evaluate(() => ({ how: rg.how, one: rg.one, model: rg.m.model_name, ens: !!(rg.m.processing || {}).ensemble }));
+    expect(from.how === (from.ens ? 'several' : 'one') && (from.ens || from.one === 'large-v3'), `the dialog starts from: ${JSON.stringify(from)}`);
     const dlg = await page.evaluate(() => ({ title: document.getElementById('recog-dlg-title').textContent.trim(), ok: document.querySelector('#recog-dlg [data-a="ok"]').textContent.trim(),
       note: document.querySelector('#recog-dlg .rg-note').textContent }));
     expect(dlg.title === 'Параметры обработки' && dlg.ok === 'Сохранить' && /ждёт в очереди/.test(dlg.note), `the dialog: ${JSON.stringify(dlg)}`);
