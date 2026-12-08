@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -91,6 +92,8 @@ class ModelHearingRouteTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def _client(self):
+        # Used with closing(), not as a context manager: entering it runs the app's lifespan, whose queue and
+        # media date reader opened talk.wav too, and on Windows its folder could not be removed (found on a PC)
         c = TestClient(main.app, base_url="http://127.0.0.1:8790")
         c.get(f"/?token={main.SESSION_TOKEN}")
         return c
@@ -102,7 +105,7 @@ class ModelHearingRouteTest(unittest.TestCase):
         database.set_meeting_processing(m, {"denoise": True, "loudnorm": True, "leveling": True, "vad": True})
         speech = [{"start": 0, "end": 16000 * 18}]  # 18 s kept of 60
         with mock.patch.object(model_hearing, "_speech_timestamps", return_value=lambda audio: speech), \
-                self._client() as c:
+                closing(self._client()) as c:
             r = c.get(f"/api/meetings/{m}/model-hearing?start=10")
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.headers["content-type"], "audio/wav")
@@ -123,7 +126,7 @@ class ModelHearingRouteTest(unittest.TestCase):
     def test_all_off_is_the_raw_sound_and_onnx_levels_without_vad(self):
         m = main.create_meeting(title="Raw", filename="talk.wav", media_path=str(self.src), model_name="gigaam-v3")["id"]
         database.set_meeting_processing(m, {"denoise": False, "loudnorm": False, "leveling": False, "vad": True})
-        with self._client() as c:
+        with closing(self._client()) as c:
             r = c.get(f"/api/meetings/{m}/model-hearing?start=80")
         self.assertEqual(r.status_code, 200, r.text)
         info = json.loads(r.headers["x-model-hearing"])
@@ -134,7 +137,7 @@ class ModelHearingRouteTest(unittest.TestCase):
 
     def test_missing_file_is_refused(self):
         m = main.create_meeting(title="Gone", filename="gone.wav", media_path=str(Path(self.tmp.name) / "gone.wav"))["id"]
-        with self._client() as c:
+        with closing(self._client()) as c:
             r = c.get(f"/api/meetings/{m}/model-hearing")
         self.assertEqual(r.status_code, 404)
         self.assertIn("прослушать звук перед распознаванием нельзя", r.json()["detail"])
