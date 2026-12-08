@@ -627,6 +627,8 @@ class LiveCaptionFailureTest(unittest.TestCase):
             [live._Seg(0.0, 2.0, "Let us review the tasks.")],
             [live._Seg(0.1, 0.5, "Thanks."), live._Seg(0.8, 2.5, "Then the budget.")],
             [live._Seg(3.0, 4.0, "Thanks, everyone.")],
+            [live._Seg(0.0, 0.4, "Thanks?"), live._Seg(0.6, 2.0, "Everyone, thanks.")],
+            [live._Seg(0.0, 1.8, "Thanks a lot, really.")],
         ])
 
         class Heard:
@@ -636,10 +638,13 @@ class LiveCaptionFailureTest(unittest.TestCase):
         s = live.LiveSession("en", None)
         s.onnx_model = None
         with mock.patch.object(live, "_caption_worker", lambda: Heard()):
-            for _ in range(3):
+            for _ in range(5):
                 s.add_pcm16((np.zeros(9 * live.SR, dtype="<i2")).tobytes())
                 s.step()
-        self.assertEqual([x["text"] for x in s.lines], ["Let us review the tasks.", "Then the budget.", "Thanks, everyone."])
+        # the fourth window: «Thanks?» (one short word like «everyone.») is not a repeat; the fifth: a line of several
+        # words keeps its first one even when it repeats the last word before (real speech: «так. Так, …»)
+        self.assertEqual([x["text"] for x in s.lines], ["Let us review the tasks.", "Then the budget.", "Thanks, everyone.",
+                                                        "Thanks?", "Everyone, thanks.", "Thanks a lot, really."])
 
     def test_the_language_heard_for_sure_goes_with_the_next_windows(self):
         """With «auto» a window over music can be heard in another language (Korean over a Russian speaker,

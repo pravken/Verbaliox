@@ -45,6 +45,7 @@ PHRASE_STEP_SEC = 0.2     # by VAD phrases: every piece of audio the page sends 
 LIVE_WINDOW_SEC = 20.0    # longest audio kept undecided (forced to final beyond it)
 FINAL_MARGIN_SEC = 1.6    # a phrase ending this long before the window end is final
 SEAM_SEC = 0.5            # a window starting this close to the end of the line before: its first word may repeat it
+SEAM_WORD_SEC = 0.8       # ...when that word is a line of its own no longer than this
 # The window and the drafts of the phrase being spoken between its runs take together at most this share of the time of
 # the caption copy (its WINDOW_THREADS threads): with the drafts at a third of it on their own besides the window,
 # English captions took up to 63 % of a 4-thread copy. The drafts get what the window leaves (live_phrases.DraftPace,
@@ -487,13 +488,15 @@ class LiveSession:
             if prob > 0.8:
                 self._sure_lang = language
         self.error = ""
-        # The first words of the window that repeat the end of the line before it (the tail of a word heard
-        # again at the seam): not shown twice, and a line left with nothing is not shown at all
-        if segs and self._seam[0] and self.offset + segs[0].start - self._seam[1] < SEAM_SEC:
-            text = lp.drop_seam_repeat(self._seam[0], segs[0].text.strip(), most=1, similar=True)
-            if text != segs[0].text.strip():
-                _log_dropped(segs[0].text, "seam repeat")
-                segs = ([_Seg(segs[0].start, segs[0].end, text)] if text else []) + segs[1:]
+        # The tail of the last word of the line before heard once more at the seam («…tasks» → «Thanks.»): a short
+        # line of one word right at the start of the window, the same as that word or close to it, is not shown. A
+        # longer line keeps its first word (a review: «так. Так, следующий вопрос» is real speech)
+        first = segs[0] if segs else None
+        if (first and self._seam[0] and len(first.text.split()) == 1 and first.end - first.start < SEAM_WORD_SEC
+                and self.offset + first.start - self._seam[1] < SEAM_SEC
+                and not lp.drop_seam_repeat(self._seam[0], first.text.strip(), most=1, similar=True)):
+            _log_dropped(first.text, "seam repeat")
+            segs = segs[1:]
         force = win_sec > LIVE_WINDOW_SEC
         final_until = 0.0
         new_lines = []
