@@ -1608,8 +1608,16 @@ def run_section_job(meeting_id: int, work: Callable[[Callable[[str], None]], Any
     # next one; taken out of the queue while it waited (cancel_waiting), the job never ran
     while True:
         with _jobs_lock:
-            if not any(q.get("n") == token for q in _queue):
+            entry = next((q for q in _queue if q.get("n") == token), None)
+            if entry is None:
                 break
+            waiting = not entry.get("started_at") and _running_id != meeting_id
+        # the pause or «Только запись» began while it waited: the request is answered now, not held for the whole of it
+        # (found in a review); the job leaves the queue and the recording shows what it showed before
+        if waiting and (_paused[0] or economy.on()) and cancel_waiting(meeting_id):
+            update_meeting_progress(meeting_id, status=back, **box["before"])
+            raise SectionBusy("Очередь на паузе: продолжите её, чтобы выполнить задачу" if _paused[0]
+                              else "Режим «Только запись»: задачи модели выполнятся после его окончания")
         time.sleep(0.1)
     for _ in range(30):  # the job lets the recording go right after its entry
         with _jobs_lock:

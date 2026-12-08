@@ -193,6 +193,27 @@ class SectionQueueTest(unittest.TestCase):
         self.assertIn("Только запись", r.json()["detail"])
         self.assertEqual(get_meeting(self.mid)["status"], "completed")
 
+    def test_a_pause_begun_while_it_waits_answers_the_request(self):
+        """Found in a review: the pause checked only when the section was asked; one begun while it waited behind
+        another job held the request for the whole pause."""
+        other = create_meeting("Другая", "b.m4a", "/tmp/b.m4a", language="ru")["id"]
+        update_meeting_progress(other, status="completed", progress=100)
+        ahead = threading.Thread(target=lambda: transcriber.run_section_job(other, lambda stage: self.gate.wait(5)))
+        ahead.start()
+        _until(lambda: any(q["id"] == other and q.get("started_at") for q in transcriber.queue_snapshot()), "no job ahead")
+        th, out = self._start(f"/api/meetings/{self.mid}/title/generate")
+        _until(lambda: any(q["id"] == self.mid for q in transcriber.queue_snapshot()), "the section is not in the queue")
+        transcriber.pause_queue(True)
+        th.join(5)
+        self.assertFalse(th.is_alive())
+        self.assertEqual((out[0].status_code, out[0].json()["detail"]), (409, "Очередь на паузе: продолжите её, чтобы выполнить задачу"))
+        self.assertFalse(any(q["id"] == self.mid for q in transcriber.queue_snapshot()))
+        m = get_meeting(self.mid)
+        self.assertEqual((m["status"], m["stage_text"], m["progress"]), ("completed", "Готово. Участников: 1", 100))
+        transcriber.pause_queue(False)
+        self.gate.set()
+        ahead.join(5)
+
     def test_a_failed_recording_keeps_its_reason_after_a_task_by_hand(self):
         update_meeting_progress(self.mid, status="failed", progress=40, stage_text="Ошибка: не хватило памяти",
                                 error_message="не хватило памяти")
