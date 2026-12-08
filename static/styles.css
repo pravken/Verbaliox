@@ -6212,10 +6212,10 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 /* the cards of the modes (asked by the user: the segmented switch read as ordinary tabs): one grid across the strip,
    equal columns, as many as fit (a narrow window: two); more modes wrap to the next row, every mode in sight (a row
    scrolled sideways hid the modes past its edge). The radiogroup lays its cards out in the grid itself (display:
-   contents), the tile «Настроить…» last. Every card the same size whichever is on: one border width, the check and the
+   contents); «Настроить…» is a small button beside the title under them. Every card the same size whichever is on: one border width, the check and the
    tag of a rule in the top row every card has, the line of what the mode does two lines high on every card */
 .wm-head.hidden { display: none; }
-.wm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.wm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .wm-cards-in { display: contents; }
 .wm-card { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; box-sizing: border-box;
   padding: 10px 12px 11px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03);
@@ -6240,10 +6240,13 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
   font-size: var(--fs-caption); line-height: 16px; color: var(--hc-dim, #8E8E93); }
 .wm-card.on .wm-card-d { color: #D1D1D6; }
 /* «Настроить…»: a quiet tile, the dashed edge of a place to change things rather than a mode */
-.wm-card-setup { border-style: dashed; background: none; }
-.wm-card-setup .wm-card-ic { background: none; color: var(--hc-dim, #8E8E93); }
-.wm-card-setup .wm-card-n { font-weight: 500; color: var(--hc-dim, #AEAEB2); }
-.wm-card-setup:hover .wm-card-n, .wm-card-setup:hover .wm-card-ic { color: #F5F5F7; }
+.wm-plan-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.wm-plan-row .wm-plan-h { flex: 1; }
+.wm-setup-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 28px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: none; color: var(--hc-dim, #AEAEB2); font-size: var(--fs-caption); cursor: pointer; }
+.wm-setup-btn svg { width: 14px; height: 14px; }
+.wm-setup-btn:hover { color: #F5F5F7; background: rgba(255, 255, 255, 0.06); }
+.wm-setup-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .wm-card { transition: none; } }
 
 .wm-plan { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.035);
@@ -6252,7 +6255,6 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 .wm-plan-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
 .wm-plan-h b { font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; }
 .wm-why { font-size: var(--fs-caption); color: var(--accent-text); }
-.wm-sub { font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
 .wm-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .wm-step { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 11px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
 .wm-step h4 { margin: 0; font-size: var(--fs-label); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hc-dim, #8E8E93); }

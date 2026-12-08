@@ -238,7 +238,7 @@ function renderModeStrip() {
   const m = wmInForce();
   if (!m) { box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
-  const eff = WM.data.effective, auto = m.record !== 'none' && m.record !== 'manual';
+  const eff = WM.data.effective;
   const screenOk = !!WM.data.screen_supported;
   const when = [wmLi(m.record !== 'none', t(`wmRec_${m.record}`), 'wmOff_record'), wmLi(m.record !== 'none', t('wmPresetLine').replace('{name}', () => wmPresetName(m.preset)))];
   if (m.screen === 'none') when.push(wmLi(false, '', 'wmOff_screen'));
@@ -252,8 +252,8 @@ function renderModeStrip() {
   const after = [wmLi(tx, t(`wmTx_${m.transcribe}`), 'wmOff_tx'), wmLi(tx && !!m.summary, wmSummaryLabel(m.summary), 'wmOff_summary'),
     wmLi(tx && m.note, t('wmNoteOn'), 'wmOff_note')];
   const why = eff.reason === 'hand' ? '' : `<span class="wm-why">${escapeHtml(wmReason(eff))}</span>`;
-  const sub = m.record === 'none' ? t('wmSubNone') : auto ? t('wmSubAuto') : t('wmSubManual');
-  const head = `<b>${escapeHtml(t('wmModeTitle').replace('{name}', () => wmName(m)))}</b>${why}<span class="wm-sub">${escapeHtml(sub)}</span>`;
+  // the title and why it is in force; what it does is on its card right above (a PC check: the line repeated it)
+  const head = `<b>${escapeHtml(t('wmModeTitle').replace('{name}', () => wmName(m)))}</b>${why}`;
   const html = `<div class="wm-steps">
       <div class="wm-step"><h4>${escapeHtml(t('wmGrpWhen'))}</h4><ul>${when.join('')}</ul></div>
       <div class="wm-step"><h4>${escapeHtml(t('wmGrpDuring'))}</h4><ul>${during.join('')}</ul></div>

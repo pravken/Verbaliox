@@ -4820,12 +4820,12 @@ await step('work modes: switch, editor, strip', async () => {
   await page.evaluate(() => { document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(m => m.classList.add('hidden')); dbSave({ span: 'day' }); switchAppView('home'); });
   await until(() => document.querySelectorAll('#td-modes [role="radio"]').length >= 4 && !document.getElementById('td-mode').classList.contains('hidden'),
     'the mode cards or their strip are not drawn');
-  const cards = () => page.evaluate(() => [...document.querySelectorAll('#td-modes [role="radio"], #td-modes-gear')].map(c => {
+  const cards = () => page.evaluate(() => [...document.querySelectorAll('#td-modes [role="radio"]')].map(c => {
     const r = c.getBoundingClientRect();
     return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(',');
   }));
   const box = await page.evaluate(() => {
-    const all = [...document.querySelectorAll('#td-modes [role="radio"], #td-modes-gear')].map(c => c.getBoundingClientRect());
+    const all = [...document.querySelectorAll('#td-modes [role="radio"]')].map(c => c.getBoundingClientRect());
     const radios = [...document.querySelectorAll('#td-modes [role="radio"]')];
     const on = radios.filter(b => b.getAttribute('aria-checked') === 'true');
     return { widths: [...new Set(all.map(b => Math.round(b.width)))], heights: [...new Set(all.map(b => Math.round(b.height)))],
@@ -4839,9 +4839,20 @@ await step('work modes: switch, editor, strip', async () => {
         .map(c => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2))).size };
   });
   expect(box.inStrip && box.headRows === 1, `the cards are not in their strip or the head wraps: ${JSON.stringify(box)}`);
-  // four modes and «Настроить…» in one row at 1300 px, all of one size; every mode named and described; one marked
-  expect(box.widths.length === 1 && box.heights.length === 1 && box.tops.length === 1 && box.n >= 5 && box.named && box.marked,
+  // the modes in one row at 1300 px, all of one size; every mode named and described; one marked
+  expect(box.widths.length === 1 && box.heights.length === 1 && box.tops.length === 1 && box.n >= 4 && box.named && box.marked,
     `the mode cards are not aligned or not marked: ${JSON.stringify(box)}`);
+  // at 1100 px too: the modes in one row, «Настроить…» beside the title, not a card wrapping to a row of its own
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await sleep(300);
+  const narrow = await page.evaluate(() => {
+    const tops = new Set([...document.querySelectorAll('#td-modes [role="radio"]')].map(c => Math.round(c.getBoundingClientRect().top)));
+    const g = document.getElementById('td-modes-gear').getBoundingClientRect(), h = document.getElementById('td-mode-head').getBoundingClientRect();
+    return { rows: tops.size, gearByTitle: Math.abs((g.top + g.height / 2) - (h.top + h.height / 2)) < 6 && g.left > h.left };
+  });
+  await page.setViewportSize({ width: 1300, height: 860 });
+  await sleep(300);
+  expect(narrow.rows === 1 && narrow.gearByTitle, `at 1100 px: ${JSON.stringify(narrow)}`);
   const before = await cards();
   const first = await page.evaluate(() => document.querySelector('#td-modes [aria-checked="true"]').dataset.mode);
   // a click turns a mode on: its settings written, the strip says what it does
