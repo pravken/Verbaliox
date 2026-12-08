@@ -593,7 +593,7 @@ def _queue_start(meeting_id: int) -> None:
 
     idle_unload.touch()
     cancel_scope.reset(threading.get_ident())
-    with _jobs_lock:
+    with _queued_edit_lock, _jobs_lock:  # not while the settings of a waiting job are written (edit_waiting)
         _running_id = meeting_id
         _running_thread = threading.get_ident()
         for q in _queue:
@@ -945,6 +945,31 @@ def set_queue_step(meeting_id: int, step: str, on: bool) -> bool:
     print(f"[queue] meeting {meeting_id}: {step} turned {'on' if on else 'off'} by the user", flush=True)
     _publish_queue_changed()
     return True
+
+
+# Held while the settings of a waiting transcription are written (edit_waiting) and while a job is marked begun
+# (_queue_start): a job beginning in between read half of the new settings while the user was told they were saved
+_queued_edit_lock = threading.Lock()
+
+
+def edit_waiting(meeting_id: int, write, restart: bool) -> bool:
+    """Writes the settings of a transcription waiting in the queue (write()), the job not beginning meanwhile. False
+    (nothing written) when it is not waiting. restart: what the sound or the text is made with changed, so a part
+    recognized before a pause is recognized again (else that part kept the old language or processing and the rest
+    took the new one)."""
+    with _queued_edit_lock:
+        if not transcription_waiting(meeting_id):
+            return False
+        write()
+        if restart and _resume.pop(meeting_id, None) is not None:
+            print(f"[queue] meeting {meeting_id}: the settings changed while paused: recognized again from the start",
+                  flush=True)
+        return True
+
+
+def resumes(meeting_id: int) -> bool:
+    """A paused transcription keeps the part recognized before its pause (it goes on from there)."""
+    return meeting_id in _resume
 
 
 def transcription_waiting(meeting_id: int) -> bool:

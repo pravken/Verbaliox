@@ -1033,10 +1033,11 @@ def api_queued_settings(meeting_id: int, payload: MeetingReconfigurePayload) -> 
     user: the language, the model, the steps chosen while it waits): stored, not queued again; the job reads them when
     it begins, the steps when it comes to them (app/transcriber.set_queue_step keeps «Итоги» and its row of the queue
     together)."""
-    from app.database import set_meeting_processing
-    from app.transcriber import set_queue_step, transcription_waiting
+    from app.database import meeting_processing, set_meeting_processing
+    from app.transcriber import edit_waiting, set_queue_step, transcription_waiting
 
-    if not get_meeting(meeting_id):
+    m = get_meeting(meeting_id)
+    if not m:
         raise HTTPException(status_code=404, detail="Встреча не найдена")
     if not transcription_waiting(meeting_id):
         raise HTTPException(status_code=409, detail="Обработка уже началась: параметры меняются только до её начала")
@@ -1047,15 +1048,23 @@ def api_queued_settings(meeting_id: int, payload: MeetingReconfigurePayload) -> 
         chosen = _ensemble_models_for(payload.ensemble_models, model_name)
         model_name = chosen[0]
         processing["ensemble_models"] = chosen
-    update_meeting_fields(
-        meeting_id,
-        model_name=model_name,
-        language=payload.language.strip() or "auto",
-        language_choice=payload.language.strip() or "auto",
-        num_speakers_hint=max(0, min(20, int(payload.num_speakers_hint))),
-    )
+    language = payload.language.strip() or "auto"
+    # what the text is made with: changed, a part recognized before a pause is recognized again (edit_waiting)
+    before = meeting_processing(meeting_id)
+    sound_keys = ("denoise", "loudnorm", "leveling", "vad", "ensemble")
+    restart = (model_name != (m.get("model_name") or "")
+               or language != ((m.get("language_choice") or m.get("language") or "auto").strip() or "auto")
+               or (processing is not None and any(bool(processing.get(k, before.get(k))) != bool(before.get(k)) for k in sound_keys)))
+
+    def write() -> None:
+        update_meeting_fields(meeting_id, model_name=model_name, language=language, language_choice=language,
+                              num_speakers_hint=max(0, min(20, int(payload.num_speakers_hint))))
+        if processing is not None:
+            set_meeting_processing(meeting_id, processing)
+
+    if not edit_waiting(meeting_id, write, restart):
+        raise HTTPException(status_code=409, detail="Обработка уже началась: параметры меняются только до её начала")
     if processing is not None:
-        set_meeting_processing(meeting_id, processing)
         set_queue_step(meeting_id, "summary", bool(processing.get("summary", True)))
     return get_meeting(meeting_id)
 

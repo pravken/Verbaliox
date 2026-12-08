@@ -129,6 +129,42 @@ class QueueStepsTest(unittest.TestCase):
     def test_an_unknown_model_is_refused(self):
         self.assertEqual(self._settings(model_name="no-such-model").status_code, 400)
 
+@unittest.skipIf(transcriber is None, "app dependencies not installed")
+class QueuedSettingsPausedTest(unittest.TestCase):
+    """Settings of a paused transcription (found in a review): the part recognized before the pause is not mixed
+    with a new language or processing, and a job begun meanwhile writes nothing."""
+
+    def setUp(self):
+        init_db()
+        self.mid = create_meeting("Синк", "a.m4a", "/tmp/a.m4a", language="ru")["id"]
+        update_meeting_progress(self.mid, status="queued", progress=0)
+        with transcriber._jobs_lock:
+            transcriber._queue_add(self.mid, "transcribe")
+        transcriber._resume[self.mid] = {"model": "large-v3-turbo", "segments": [{"start": 0, "end": 5, "text": "а"}], "until": 5.0}
+
+    def tearDown(self):
+        with transcriber._jobs_lock:
+            transcriber._queue[:] = [q for q in transcriber._queue if q["id"] != self.mid]
+        transcriber._resume.pop(self.mid, None)
+
+    def test_a_changed_language_drops_the_part_before_the_pause(self):
+        wrote = []
+        self.assertTrue(transcriber.edit_waiting(self.mid, lambda: wrote.append(1), restart=False))
+        self.assertTrue(transcriber.resumes(self.mid))  # the speakers only: it goes on from the same place
+        self.assertTrue(transcriber.edit_waiting(self.mid, lambda: wrote.append(2), restart=True))
+        self.assertFalse(transcriber.resumes(self.mid))
+        self.assertEqual(wrote, [1, 2])
+
+    def test_a_job_begun_writes_nothing(self):
+        with transcriber._jobs_lock:
+            for q in transcriber._queue:
+                if q["id"] == self.mid:
+                    q["started_at"] = time.time()
+        wrote = []
+        self.assertFalse(transcriber.edit_waiting(self.mid, lambda: wrote.append(1), restart=True))
+        self.assertEqual(wrote, [])
+        self.assertTrue(transcriber.resumes(self.mid))
+
 
 if __name__ == "__main__":
     unittest.main()
