@@ -613,6 +613,34 @@ class LiveCaptionFailureTest(unittest.TestCase):
             s.step()
         self.assertEqual([x["text"] for x in s.lines], ["Thank you.", "Let us start."])
 
+    def test_the_tail_of_a_word_heard_again_at_the_seam_is_not_shown(self):
+        """Found on a PC: the next window starts where the line before ended, and Whisper heard the tail of its
+        last word once more («…tasks» → «Thanks.»): a line of it alone is not shown, a longer one loses the word;
+        a window starting well after the line keeps its first word."""
+        from unittest import mock
+
+        from app import live
+        from app.database import init_db
+
+        init_db()
+        windows = iter([
+            [live._Seg(0.0, 2.0, "Let us review the tasks.")],
+            [live._Seg(0.1, 0.5, "Thanks."), live._Seg(0.8, 2.5, "Then the budget.")],
+            [live._Seg(3.0, 4.0, "Thanks, everyone.")],
+        ])
+
+        class Heard:
+            def transcribe(self, audio, lang, known=None):
+                return next(windows), "en", 0.99
+
+        s = live.LiveSession("en", None)
+        s.onnx_model = None
+        with mock.patch.object(live, "_caption_worker", lambda: Heard()):
+            for _ in range(3):
+                s.add_pcm16((np.zeros(9 * live.SR, dtype="<i2")).tobytes())
+                s.step()
+        self.assertEqual([x["text"] for x in s.lines], ["Let us review the tasks.", "Then the budget.", "Thanks, everyone."])
+
     def test_the_language_heard_for_sure_goes_with_the_next_windows(self):
         """With «auto» a window over music can be heard in another language (Korean over a Russian speaker,
         found by the user): the worker gets the language heard for sure before, to hear an unsure window again."""

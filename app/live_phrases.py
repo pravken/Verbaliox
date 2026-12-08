@@ -22,6 +22,7 @@ quiet speech is otherwise taken for silence by the VAD.
 """
 
 from collections import deque
+from difflib import SequenceMatcher
 from pathlib import Path
 from time import perf_counter as _clock
 from typing import Any, List, Optional, Tuple
@@ -119,10 +120,18 @@ def last_word(text: str) -> str:
     return words[-1] if words else ""
 
 
-def drop_seam_repeat(prev_last: str, text: str, most: int = 2) -> str:
+def _heard_again(w: str, prev: str) -> bool:
+    """The end of the word before heard once more as a word of its own: «tasks» | «Thanks.», «встреча» | «Треча»."""
+    if len(w) < 3 or len(prev) < 3:
+        return False
+    return SequenceMatcher(None, w, prev).ratio() >= 0.7
+
+
+def drop_seam_repeat(prev_last: str, text: str, most: int = 2, similar: bool = False) -> str:
     """The text of the phrase after a forced cut without the word cut in half heard twice: its first words while
     they repeat the last word of the phrase before (any case and punctuation: «и» | «и вправду») or are the start
-    of it («которых» | «ко которых»), at most `most` of them."""
+    of it («которых» | «ко которых»), at most `most` of them. With `similar`, also a word only close to it: the
+    tail of the word heard again at the seam of two windows («…tasks» | «Thanks.»)."""
     prev = _word(prev_last)
     if not prev:
         return text
@@ -130,7 +139,7 @@ def drop_seam_repeat(prev_last: str, text: str, most: int = 2) -> str:
     dropped = 0
     while words and dropped < most:
         w = _word(words[0])
-        if not w or not (w == prev or len(w) >= 2 and prev.startswith(w)):
+        if not w or not (w == prev or len(w) >= 2 and prev.startswith(w) or similar and _heard_again(w, prev)):
             break
         words.pop(0)
         dropped += 1

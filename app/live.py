@@ -44,6 +44,7 @@ LIVE_STEP_SEC = 2.0
 PHRASE_STEP_SEC = 0.2     # by VAD phrases: every piece of audio the page sends (about every 0.25 s)
 LIVE_WINDOW_SEC = 20.0    # longest audio kept undecided (forced to final beyond it)
 FINAL_MARGIN_SEC = 1.6    # a phrase ending this long before the window end is final
+SEAM_SEC = 0.5            # a window starting this close to the end of the line before: its first word may repeat it
 # The window and the drafts of the phrase being spoken between its runs take together at most this share of the time of
 # the caption copy (its WINDOW_THREADS threads): with the drafts at a third of it on their own besides the window,
 # English captions took up to 63 % of a 4-thread copy. The drafts get what the window leaves (live_phrases.DraftPace,
@@ -311,6 +312,9 @@ class LiveSession:
             # Starts loading the translation model now, while the first phrase is being spoken
             self.translator = LiveTranslator(lambda: self.lang, translate_to, speed, self.pair)
         self._next_id = 1
+        # The last word of the last final line and where it ended (seconds of the stream): a window starts where
+        # that line ended, and Whisper can hear the tail of the word once more there (_transcribe_window)
+        self._seam: Tuple[str, float] = ("", 0.0)
 
     # -------------------------------------------------------------- audio in
     @property
@@ -471,7 +475,7 @@ class LiveSession:
         # One caption line per sentence (a phrase without pauses can hold several)
         from app.asr_onnx import _SENT_END, split_sentences_text
 
-        from app import vocab
+        from app import live_phrases as lp, vocab
 
         rules = vocab.current()
         segs = [_Seg(a, b, vocab.fix_text(t, rules)) for x in segs if not _noise(x.text, judged=judged)
@@ -483,6 +487,13 @@ class LiveSession:
             if prob > 0.8:
                 self._sure_lang = language
         self.error = ""
+        # The first words of the window that repeat the end of the line before it (the tail of a word heard
+        # again at the seam): not shown twice, and a line left with nothing is not shown at all
+        if segs and self._seam[0] and self.offset + segs[0].start - self._seam[1] < SEAM_SEC:
+            text = lp.drop_seam_repeat(self._seam[0], segs[0].text.strip(), most=1, similar=True)
+            if text != segs[0].text.strip():
+                _log_dropped(segs[0].text, "seam repeat")
+                segs = ([_Seg(segs[0].start, segs[0].end, text)] if text else []) + segs[1:]
         force = win_sec > LIVE_WINDOW_SEC
         final_until = 0.0
         new_lines = []
@@ -501,6 +512,8 @@ class LiveSession:
                 final_until = s.end
             else:
                 break
+        if new_lines:
+            self._seam = (lp.last_word(new_lines[-1]["text"]), new_lines[-1]["end"])
         if final_until > 0:
             with self._audio_lock:
                 self._cut(int(final_until * SR))
