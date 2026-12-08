@@ -3847,6 +3847,7 @@ html[data-ui-level="basic"] .ui-full-only, html:not([data-ui-level="basic"]) .ui
 /* no calendar: «Подключить» right beside its chip, the rest of the bar keeps its places on the right */
 .strip-free .strip-main { flex: 0 1 auto; }
 .strip-free .strip-acts { margin-right: auto; }
+.strip-free .strip-acts:empty { display: inline-flex; }  /* the spacer stays: «Импорт» and «Запись» keep their places */
 .strip .tb-rec-wrap { margin-left: 0; flex: none; }
 .st-pill { --c: 48, 209, 88; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border-radius: 14px;
   font-size: var(--fs-ui); font-weight: 600; white-space: nowrap; color: #9BEBB5; background: rgba(var(--c), 0.10); border: 1px solid rgba(var(--c), 0.35); }
