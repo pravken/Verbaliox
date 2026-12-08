@@ -64,6 +64,10 @@ const until = async (fn, what, ms = 5000, arg) => {
   }
 };
 
+// The Windows pickers of the import answer as on CI's Linux, «none here»: on Windows the scenarios opened a real folder
+// picker on the desktop, waited for it and failed (found on a PC). On the context: the steps' page.unrouteAll() keeps them
+await page.context().route('**/api/import/pick-folder', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"available": false, "path": ""}' }));
+await page.context().route('**/api/import/pick-files', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"available": false, "paths": []}' }));
 await page.goto(`${base}/?token=${token}`);
 await sleep(2000);
 await page.evaluate(() => document.getElementById('first-run-wizard')?.remove());
@@ -876,6 +880,23 @@ await step('people section', async () => {
   expect(r.view && r.rows >= 3 && r.cards >= 2 && r.on, `people: ${JSON.stringify(r)}`);
 });
 
+// A person's card: a full-width summary of their part in the talk (recordings, time, share, last), a bar per
+// recording that opens it
+await step('person card: part in the talk', async () => {
+  const r = await page.evaluate(async () => {
+    for (const row of document.querySelectorAll('#pv-list .pv-row')) {
+      row.click();
+      for (let i = 0; i < 20 && !document.querySelector('.pv-talk-card'); i++) await new Promise(res => setTimeout(res, 100));
+      if (document.querySelector('.pv-talk-card')) break;
+    }
+    const card = document.querySelector('.pv-talk-card'), grid = document.querySelector('#pv-card .pv-grid');
+    if (!card) return { card: false };
+    return { card: true, stats: card.querySelectorAll('.pv-talk-s').length, bars: card.querySelectorAll('.pv-talk-b').length,
+      recs: Number(card.querySelector('.pv-talk-s b').textContent), full: Math.abs(card.getBoundingClientRect().width - grid.getBoundingClientRect().width) < 2 };
+  });
+  expect(r.card && r.stats === 4 && r.bars === Math.min(12, r.recs) && r.full, `person talk: ${JSON.stringify(r)}`);
+});
+
 // Ассистент: the field has a send button; an answer's sources are moments «▶ 00:24» in the text, and under it
 // each recording by its full name with its moments
 await step('assistant sources', async () => {
@@ -1579,10 +1600,19 @@ await step('today open a day', async () => {
     let box = null;
     for (let i = 0; i < 30 && !box; i++) { box = await col.boundingBox().catch(() => null); if (!box) await sleep(100); }
     expect(!!box, 'the column of the day is gone');
-    // an empty spot low in the column that is in sight: the docked player (or the window's edge) may cover its foot
-    const edge = await page.evaluate(() => { const d = document.getElementById('player-dock');
-      const r = d && d.offsetParent ? d.getBoundingClientRect() : null; return r && r.height ? r.top : innerHeight; });
-    await page.mouse.click(box.x + box.width / 2, Math.min(box.y + box.height, edge) - 12);
+    // an empty spot of the column that is in sight, from its foot up: the docked player (or the window's edge) may cover
+    // the foot, and the demo recordings sit at times relative to now, so a fixed spot could land on one of them
+    const y = await page.evaluate(([k, x, top, bottom]) => {
+      const d = document.getElementById('player-dock');
+      const r = d && d.offsetParent ? d.getBoundingClientRect() : null;
+      for (let y = Math.min(bottom, r && r.height ? r.top : innerHeight) - 12; y > top; y -= 6) {
+        const e = document.elementFromPoint(x, y);
+        if (e && !e.closest('.cal-item') && e.closest('.cal-col')?.dataset.daykey === k) return y;
+      }
+      return null;
+    }, [key, box.x + box.width / 2, box.y, box.y + box.height]);
+    expect(y != null, 'no empty spot in the column of the day');
+    await page.mouse.click(box.x + box.width / 2, y);
     await sleep(900);
   }
   expect(await page.isVisible('#td-day') && !(await page.isVisible('#td-cal')), 'the click on a day did not open «День»');
@@ -2481,7 +2511,9 @@ await step('caption models not downloaded', async () => {
     d.installed = true;
     d.pull_state = fake.done ? { active: false, model: FAST, progress: 100, logs: [] }
       : { active: fake.progress > 0, model: FAST, progress: fake.progress, logs: [] };
-    d.translate_catalog = (d.translate_catalog || []).map(m => m.id === FAST && fake.done ? { ...m, installed: true, installed_as: 'hy-mt3-1.8b' } : m);
+    // the fast model downloaded only when this step says so: the Ollama of a PC that has it gave «installed» (found on a PC)
+    d.translate_catalog = (d.translate_catalog || []).map(m => m.id !== FAST ? m
+      : fake.done ? { ...m, installed: true, installed_as: 'hy-mt3-1.8b' } : { ...m, installed: false, installed_as: '' });
     await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(d) });
   });
   // a settings read replaces state.system: Ollama stays «installed» in it too, or «Скачать» asks to install it
@@ -2489,14 +2521,20 @@ await step('caption models not downloaded', async () => {
     const res = await r.fetch();
     const d = await res.json().catch(() => ({}));
     if (d.ollama) d.ollama.installed = true;
+    if (d.ollama?.translate_catalog) d.ollama.translate_catalog = d.ollama.translate_catalog.map(m => m.id !== FAST ? m
+      : fake.done ? { ...m, installed: true, installed_as: 'hy-mt3-1.8b' } : { ...m, installed: false, installed_as: '' });
     await r.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(d) });
   });
   try {
-    await page.evaluate(() => {
+    await page.evaluate((fast) => {
       state.system.ollama.installed = true;  // no question about installing Ollama
+      // the catalog read before the routes above: the fast model is not downloaded in it either
+      for (const o of [state.lastOllama, state.system.ollama]) {
+        if (o?.translate_catalog) o.translate_catalog = o.translate_catalog.map(m => m.id !== fast ? m : { ...m, installed: false, installed_as: '' });
+      }
       saveUiSetting('live_translate_model_fast', '');
       switchAppView('studio');
-    });
+    }, FAST);
     await sleep(600);
     await page.evaluate(() => {
       document.getElementById('live-translate-select').value = 'en';
@@ -2578,7 +2616,13 @@ await step('caption models not downloaded', async () => {
     fake.installed = [BIG];
     fake.done = false;
     fake.progress = 0;
-    await page.evaluate(() => { closeStudioModelsPop(); state.system.ollama.installed = true; saveUiSetting('live_translate_model_fast', ''); studioNeedSeen.dismissed = {}; studioTranslateModelsChanged(); });
+    await page.evaluate((fast) => {
+      closeStudioModelsPop(); state.system.ollama.installed = true; saveUiSetting('live_translate_model_fast', '');
+      for (const o of [state.lastOllama, state.system.ollama]) {  // the catalog read while it was downloaded
+        if (o?.translate_catalog) o.translate_catalog = o.translate_catalog.map(m => m.id !== fast ? m : { ...m, installed: false, installed_as: '' });
+      }
+      studioNeedSeen.dismissed = {}; studioTranslateModelsChanged();
+    }, FAST);
     await until(() => !document.getElementById('st-need-hint').classList.contains('hidden'), 'the callout did not come back');
     await page.click('#st-need-hint .st-attn-btn');
     for (let i = 0; i < 80 && fake.pulls.length < 2; i++) await sleep(100);
@@ -3305,8 +3349,12 @@ await step('recording time opens the studio', async () => {
   await sleep(300);
   r = await page.evaluate(() => [state.appView, window.__stops]);
   expect(r[0] === 'studio' && r[1] === 0, `the dot stopped the recording: ${r}`);
-  // in the studio the time does nothing more (inert); «Стоп», a button of its own, stops
+  // in the studio the capsule gives way to the studio's own buttons (hidden, inert, its place kept); elsewhere
+  // «Стоп», a button of its own, stops
   await page.evaluate(() => recButtonClick());
+  const away = await page.evaluate(() => { const w = document.getElementById('tb-rec-wrap'); return w.hasAttribute('inert') && getComputedStyle(w).visibility === 'hidden'; });
+  expect(away, 'the capsule still shows in the studio');
+  await page.evaluate(() => switchAppView('home'));
   await page.click('#tb-rec-stop');
   await sleep(200);
   expect(await page.evaluate(() => window.__stops) === 1, 'only «Стоп» must stop the recording');
@@ -3435,7 +3483,7 @@ await step('today counts the time in meetings', async () => {
     const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
     // a recording counts for the day it began on: after midnight the two begun yesterday drop out
     const since = (now - midnight) / 60e3;
-    return [min, since >= 50 ? 50 : since >= 40 ? 40 : 10];
+    return [min, since >= 50 ? 50 : since >= 40 ? 40 : since >= 10 ? 10 : 0];
   });
   expect(Math.abs(r[0] - r[1]) <= 1, `the minutes in meetings: ${r[0]} (${Math.round(r[1])} expected: 40 overlapping, 10 of the running one, today's part)`);
   await until(() => [...document.querySelectorAll('.td-pill')].some(x => /на встречах/.test(x.textContent)), 'no «на встречах» in the head of «Сегодня»');
@@ -3621,19 +3669,34 @@ await step('queue chip', async () => {
   await page.evaluate(() => document.getElementById('q-btn').click());
   await sleep(300);
   expect(await page.isVisible('#q-pop'), 'the chip does not open the drawer');
-  // the job ends: «Готово» for a moment, then the chip goes; the drawer stays, saying the queue is empty
+  // the job ends: «Готово» for a moment, then the chip says nothing is in work (it stays: the queue opens at any time,
+  // asked by the user); the drawer stays, saying so, with its pause
   await page.evaluate(() => { state.queue = []; renderQueueChip(); renderQueueDrawer(); });
   expect(/q-done/.test(await page.getAttribute('#q-btn', 'class')), 'no «Готово»');
   // «Готово» stays 2.6 s (queue.js doneTimer): up to 5 s on a slow runner
-  await until(() => document.getElementById('q-btn').classList.contains('hidden'), 'the chip stayed', 5000);
+  await until(() => document.getElementById('q-btn').classList.contains('q-idle'), 'the chip stayed at «Готово»', 5000);
+  expect(await page.isVisible('#q-btn'), 'no chip with nothing in work');
   expect(await page.isVisible('#q-pop .qd-empty'), 'the drawer does not say the queue is empty');
+  const idle = await page.evaluate(() => ({ chip: document.querySelector('#q-btn .q-long').textContent.trim(),
+    empty: document.querySelector('#q-pop .qd-empty b').textContent.trim(), pause: !!document.querySelector('#q-pop #qd-pause') }));
+  expect(idle.chip === 'Очередь пуста' && idle.empty === 'Ничего нет в работе' && idle.pause, `nothing in work: ${JSON.stringify(idle)}`);
   await page.evaluate(() => closeQueueDrawer());
+  await page.click('#q-btn');
+  await sleep(300);
+  expect(await page.isVisible('#q-pop .qd-empty'), 'the chip with nothing in work does not open the queue');
+  await page.evaluate(() => { state.queuePaused = true; renderQueueChip(); renderQueueDrawer(); });
+  const paused = await page.evaluate(() => [document.querySelector('#q-btn .q-long').textContent.trim(), document.getElementById('qd-pause').checked]);
+  expect(paused[0] === 'Пауза' && paused[1], `paused with nothing in work: ${JSON.stringify(paused)}`);
+  await page.evaluate(() => { state.queuePaused = false; renderQueueChip(); closeQueueDrawer(); });
+  // what a job made by hand makes is its row's name (app/transcriber.run_section_job)
+  const names = await page.evaluate(() => ['analysis', 'tasks', 'title', 'check', undefined].map(what => queueKindLabel({ kind: 'analysis', hand: !!what, what })));
+  expect(JSON.stringify(names) === JSON.stringify(['Анализ', 'Поиск задач', 'Название по содержанию', 'Проверка анализа', 'Анализ после встречи']), `the names of the analysis rows: ${names}`);
   // cancelled: no «Готово»
   await page.evaluate(() => { const m = state.meetings[0]; state.queue = [{ id: m.id, state: 'running', kind: 'analysis', title: m.title, progress: 3, position: 1 }]; renderQueueChip(); queueCancelled(); renderQueueChip(); state.queue = []; renderQueueChip(); });
-  expect(!(await page.isVisible('#q-btn')), '«Готово» after a cancel');
+  expect(/q-idle/.test(await page.getAttribute('#q-btn', 'class')), '«Готово» after a cancel');
   // never visible: no «Готово»
   await page.evaluate(() => { state.queue = []; renderQueueChip(); });
-  expect(!(await page.isVisible('#q-btn')), '«Готово» with nothing before');
+  expect(/q-idle/.test(await page.getAttribute('#q-btn', 'class')), '«Готово» with nothing before');
 });
 
 // «Не мешать на встречах»: the queue's window tells a meeting going on from the pause after it, the pause counts
@@ -4557,18 +4620,110 @@ await step('notices clear of the player and the question', async () => {
   expect(!player.length && !ask.length, `covered by a notice: ${[...player, ...ask]}`);
 });
 
-// The hint of the strip without a calendar gives way with «…» (it was cut mid-word at 1100 px)
-await step('strip hint ends with an ellipsis', async () => {
+// A week of short meetings is scaled by its hours: the norm of hours set the scale and drew a row of marks at the axis
+// (a PC check); the norm then is a faint line at the top edge, «above the scale»
+await step('week load scaled by its hours', async () => {
+  const r = await page.evaluate(() => {
+    const keep = dbPrefs().charts;
+    dbSave({ charts: { ...(keep || {}), load: 'col' } });
+    const rows = [{ label: 'пн', value: 0.1, tip: '' }, { label: 'вт', value: 0.25, tip: '' }, { label: 'ср', value: 0, tip: '' }];
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:160px';
+    box.className = 'db-w-load';
+    box.innerHTML = dbChartHtml('load', rows, 4);
+    document.body.appendChild(box);
+    const cols = [...box.querySelectorAll('.dbc-col > i')].map(i => parseFloat(i.style.height) || 0);
+    const norm = box.querySelector('.dbc-norm');
+    const out = { cols, off: norm.classList.contains('off'), at: norm.style.bottom, tip: norm.title };
+    box.innerHTML = dbChartHtml('load', [{ label: 'пн', value: 3, tip: '' }, { label: 'вт', value: 5, tip: '' }], 4);
+    const n2 = box.querySelector('.dbc-norm');
+    out.full = { off: n2.classList.contains('off'), at: n2.style.bottom };
+    box.remove();
+    dbSave({ charts: keep });
+    return out;
+  });
+  expect(r.cols[1] > 70 && r.off && parseFloat(r.at) === 100 && /выше шкалы/.test(r.tip), `a short week: ${JSON.stringify(r)}`);
+  expect(!r.full.off && parseFloat(r.full.at) === 80, `a week near the norm: ${JSON.stringify(r.full)}`);
+});
+
+// A recording at night does not stretch the day's scale over the empty hours up to the working day: two or more empty
+// hours outside it fold into one band (a PC check)
+await step('today folds the empty hours of the night', async () => {
+  const r = await page.evaluate(() => {
+    const keep = { m: state.meetings, s: { ...state.system.settings }, cal: home.calConfigured, anchor: TD.cal.anchor };
+    const p2 = n => String(n).padStart(2, '0'), d = new Date();
+    const at = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} 00:05:00`;
+    Object.assign(state.system.settings, { work_day_start: '20', work_day_end: '23' });
+    home.calConfigured = false; TD.cal.anchor = null;
+    state.meetings = [{ id: 9931, title: 'Ночная запись', duration: 600, recorded_at: at, created_at: at, status: 'completed' }];
+    switchAppView('home'); renderHomeMeetings();
+    const folds = [...document.querySelectorAll('#hm-timeline .hm-fold')].map(f => f.getAttribute('aria-label'));
+    const h = document.getElementById('hm-timeline').getBoundingClientRect().height;
+    state.meetings = keep.m; state.system.settings = keep.s; home.calConfigured = keep.cal; TD.cal.anchor = keep.anchor;
+    renderHomeMeetings();
+    return { folds, h };
+  });
+  expect(r.folds.length >= 1 && r.folds.every(f => /\d\d:00.*\d\d:00/.test(f)) && r.h < 12 * 44, `the night: ${JSON.stringify(r)}`);
+});
+
+// Without the user's name «Сегодня» asks for it once: one card, not «Срочные задачи» and «Ожидаю от других» with the
+// same text and button (a PC check); with a name both are there
+await step('today asks for the user\'s name once', async () => {
+  const look = () => page.evaluate(() => ({
+    me: document.querySelectorAll('#home-view .td-card-me').length,
+    asks: document.querySelectorAll('#home-view [data-click="hmSetMyName"]').length,
+    due: document.querySelectorAll('#home-view .td-card-due:not(.td-card-me)').length,
+    wait: document.querySelectorAll('#home-view .td-card-waiting').length }));
+  const keep = await page.evaluate(() => ({ needs: TD.data && TD.data.needs_me, basic: tdBasic() }));
+  if (keep.basic) return;
+  await page.evaluate(() => { switchAppView('home'); TD.data = { ...(TD.data || {}), needs_me: true, kpi: {}, waiting: [], due: [] }; tdRender(); });
+  await sleep(200);
+  const without = await look();
+  await page.evaluate(() => { TD.data.needs_me = false; tdRender(); });
+  await sleep(200);
+  const withName = await look();
+  await page.evaluate(n => { TD.data.needs_me = n; tdRender(); }, !!keep.needs);
+  expect(without.me === 1 && without.asks === 1 && !without.due && !without.wait, `without a name: ${JSON.stringify(without)}`);
+  expect(!withName.me && withName.due === 1 && withName.wait === 1, `with a name: ${JSON.stringify(withName)}`);
+});
+
+// In the studio its own «Начать запись» is right below: the red capsule of the top bar gives way (keeping its place,
+// nothing beside it moves) and «Студия» shows as the place the user is in (a PC check: two start buttons)
+await step('studio: one start button, «Студия» shown as current', async () => {
+  const box = () => page.evaluate(() => {
+    const r = id => { const b = document.getElementById(id).getBoundingClientRect(); return Math.round(b.left); };
+    const wrap = document.getElementById('tb-rec-wrap'), chip = document.getElementById('tb-rec-studio');
+    return { imp: r('strip-import'), studio: r('tb-rec-studio'), vis: getComputedStyle(wrap).visibility, inert: wrap.inert,
+      here: chip.classList.contains('is-here'), start: !!document.getElementById('studio-start-btn').offsetParent };
+  });
+  await page.evaluate(() => switchAppView('library'));
+  await sleep(300);
+  const out = await box();
+  await page.evaluate(() => switchAppView('studio'));
+  await sleep(400);
+  const inn = await box();
+  await page.evaluate(() => switchAppView('library'));
+  await sleep(300);
+  const back = await box();
+  expect(out.vis === 'visible' && !out.here && inn.vis === 'hidden' && inn.inert && inn.here && inn.start,
+    `the studio: ${JSON.stringify({ out, inn })}`);
+  expect(inn.imp === out.imp && inn.studio === out.studio, `the buttons moved: ${JSON.stringify({ out, inn })}`);
+  expect(back.vis === 'visible' && !back.inert, `the capsule did not come back: ${JSON.stringify(back)}`);
+});
+
+// Without a calendar the strip shows its chip and «Подключить» only: the long hint was cut to «По…» at 1100 px (a PC
+// check); it is the chip's tooltip
+await step('strip without a calendar: chip and button only', async () => {
   await page.setViewportSize({ width: 1100, height: 700 });
   await sleep(500);
   const r = await page.evaluate(() => {
-    const g = document.getElementById('strip-grow'), meta = document.getElementById('strip-meta');
-    return { text: g.textContent, cut: g.scrollWidth > g.clientWidth, ell: getComputedStyle(g).textOverflow, meta: meta.textContent,
-      kind: strip.kind, configured: strip.configured };
+    const g = document.getElementById('strip-grow'), pill = document.getElementById('strip-pill');
+    const acts = document.getElementById('strip-acts');
+    return { text: g.textContent, tip: pill.title, btn: acts.textContent.trim(), kind: strip.kind, configured: strip.configured };
   });
   await page.setViewportSize({ width: 1300, height: 860 });
   if (r.kind !== 'free' || r.configured) return;  // a calendar in the data (an earlier step adds the demo one): no hint
-  expect(r.text.includes('календар') && !r.meta && r.ell === 'ellipsis', `the hint: ${JSON.stringify(r)}`);
+  expect(!r.text && r.tip.includes('календар') && r.btn === 'Подключить', `the strip: ${JSON.stringify(r)}`);
 });
 
 // The tab chosen shows the keyboard's ring
@@ -4762,12 +4917,30 @@ await step('work modes: switch, editor, strip', async () => {
   await page.evaluate(() => { document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(m => m.classList.add('hidden')); dbSave({ span: 'day' }); switchAppView('home'); });
   await until(() => document.querySelectorAll('#td-modes [role="radio"]').length >= 4 && !document.getElementById('td-mode').classList.contains('hidden'),
     'the mode cards or their strip are not drawn');
-  const cards = () => page.evaluate(() => [...document.querySelectorAll('#td-modes [role="radio"], #td-modes-gear')].map(c => {
+  // folded at first (asked by the user: the block took much of the screen): one row with the mode, what it does,
+  // «Развернуть» and «Настроить…»; «Развернуть» shows the cards and the steps, the choice kept after a reload of the view
+  await page.evaluate(() => { try { localStorage.removeItem('verbaliox_modes_open'); } catch (e) {} renderModeStrip(); });
+  const fold = () => page.evaluate(() => {
+    const box = document.getElementById('td-mode'), btn = document.getElementById('td-mode-more');
+    const shown = el => !!el && el.getClientRects().length > 0;
+    return { h: Math.round(box.getBoundingClientRect().height), cards: shown(document.querySelector('#td-modes [role="radio"]')),
+      steps: shown(document.querySelector('#td-mode-steps .wm-steps')), does: shown(box.querySelector('.wm-plan-does')),
+      expanded: btn.getAttribute('aria-expanded'), label: btn.textContent.trim() };
+  });
+  const folded = await fold();
+  expect(folded.h <= 56 && !folded.cards && !folded.steps && folded.does && folded.expanded === 'false' && folded.label === 'Развернуть',
+    `the modes are not folded to one row: ${JSON.stringify(folded)}`);
+  await page.click('#td-mode-more');
+  await page.evaluate(() => renderModeStrip());
+  const open = await fold();
+  expect(open.cards && open.steps && !open.does && open.expanded === 'true' && open.label === 'Свернуть',
+    `«Развернуть» did not show the modes: ${JSON.stringify(open)}`);
+  const cards = () => page.evaluate(() => [...document.querySelectorAll('#td-modes [role="radio"]')].map(c => {
     const r = c.getBoundingClientRect();
     return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(',');
   }));
   const box = await page.evaluate(() => {
-    const all = [...document.querySelectorAll('#td-modes [role="radio"], #td-modes-gear')].map(c => c.getBoundingClientRect());
+    const all = [...document.querySelectorAll('#td-modes [role="radio"]')].map(c => c.getBoundingClientRect());
     const radios = [...document.querySelectorAll('#td-modes [role="radio"]')];
     const on = radios.filter(b => b.getAttribute('aria-checked') === 'true');
     return { widths: [...new Set(all.map(b => Math.round(b.width)))], heights: [...new Set(all.map(b => Math.round(b.height)))],
@@ -4781,9 +4954,20 @@ await step('work modes: switch, editor, strip', async () => {
         .map(c => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2))).size };
   });
   expect(box.inStrip && box.headRows === 1, `the cards are not in their strip or the head wraps: ${JSON.stringify(box)}`);
-  // four modes and «Настроить…» in one row at 1300 px, all of one size; every mode named and described; one marked
-  expect(box.widths.length === 1 && box.heights.length === 1 && box.tops.length === 1 && box.n >= 5 && box.named && box.marked,
+  // the modes in one row at 1300 px, all of one size; every mode named and described; one marked
+  expect(box.widths.length === 1 && box.heights.length === 1 && box.tops.length === 1 && box.n >= 4 && box.named && box.marked,
     `the mode cards are not aligned or not marked: ${JSON.stringify(box)}`);
+  // at 1100 px too: the modes in one row, «Настроить…» beside the title, not a card wrapping to a row of its own
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await sleep(300);
+  const narrow = await page.evaluate(() => {
+    const tops = new Set([...document.querySelectorAll('#td-modes [role="radio"]')].map(c => Math.round(c.getBoundingClientRect().top)));
+    const g = document.getElementById('td-modes-gear').getBoundingClientRect(), h = document.getElementById('td-mode-head').getBoundingClientRect();
+    return { rows: tops.size, gearByTitle: Math.abs((g.top + g.height / 2) - (h.top + h.height / 2)) < 6 && g.left > h.left };
+  });
+  await page.setViewportSize({ width: 1300, height: 860 });
+  await sleep(300);
+  expect(narrow.rows === 1 && narrow.gearByTitle, `at 1100 px: ${JSON.stringify(narrow)}`);
   const before = await cards();
   const first = await page.evaluate(() => document.querySelector('#td-modes [aria-checked="true"]').dataset.mode);
   // a click turns a mode on: its settings written, the strip says what it does
@@ -4950,11 +5134,18 @@ await step('work modes: the editor keeps up with the server', async () => {
     await wmSave({ rules: { schedule: [], title: ['Демо'], people: [] } });
     await wmSave({ rules: { schedule: [], title: [], people: [] } });
     window.hmLoadEvents = load;
+    // words typed, then «+ расписание» before the answer (found in a review: the words were lost), and two fast clicks
+    wmRuleWords('title', 'Ретро');
+    wmAddSchedule();
+    await wmAddSchedule();
+    const saved = await fetch('/api/work-modes').then(r => r.json()).then(d => d.modes.find(m => m.id === 'rec').rules);
+    const both = saved.title.includes('Ретро') && saved.schedule.length === 2 && wmMode('rec').rules.schedule.length === 2;
+    await wmSave({ rules: { schedule: [], title: [], people: [] } });
     closeModal('modes');
-    return { kept, typing, forced };
+    return { kept, typing, forced, both };
   });
   await page.unroute('**/api/work-modes/rec');
-  expect(got.kept && got.typing && got.forced, `the editor: ${JSON.stringify(got)}`);
+  expect(got.kept && got.typing && got.forced && got.both, `the editor: ${JSON.stringify(got)}`);
 });
 
 // The mode in force by a schedule clicked in the switch becomes the mode picked by hand, kept once the schedule ends
@@ -5303,7 +5494,8 @@ await step('queue window analysis row', async () => {
         const r = b.getBoundingClientRect(), range = document.createRange();
         range.selectNodeContents(b);
         const tr = range.getBoundingClientRect();
-        return { w: Math.round(r.width), mid: Math.round(r.left + r.width / 2), text: Math.round(tr.left + tr.width / 2), label: b.textContent.trim(), off: b.disabled, tip: b.title };
+        // the width unrounded: the row is shared in 1/64 px, two halves may round to two whole pixels
+        return { w: Math.round(r.width * 100) / 100, mid: Math.round(r.left + r.width / 2), text: Math.round(tr.left + tr.width / 2), label: b.textContent.trim(), off: b.disabled, tip: b.title };
       });
       return { title: box.querySelector('.qd-n').textContent.trim(), steps: [...box.querySelectorAll('.qd-steps li')].map(li => `${li.textContent.replace('✓', '').trim()}:${li.className}`),
         meta: box.querySelector('.qd-stage').textContent.trim(), skip, stop };
@@ -5312,7 +5504,7 @@ await step('queue window analysis row', async () => {
     expect(now.steps.join() === 'Звук:done,Текст:on,Голоса:,Итоги:', `the steps: ${now.steps}`);
     expect(now.meta.endsWith('40%'), `the progress: ${now.meta}`);
     expect(now.skip.label === 'Без итогов' && !now.skip.off && now.skip.tip === 'Отменить только анализ: расшифровка продолжится', `«Без итогов»: ${JSON.stringify(now.skip)}`);
-    expect(now.stop.label === 'Остановить' && now.skip.w === now.stop.w && Math.abs(now.stop.mid - now.stop.text) <= 1 && Math.abs(now.skip.mid - now.skip.text) <= 1,
+    expect(now.stop.label === 'Остановить' && Math.abs(now.skip.w - now.stop.w) < 0.5 && Math.abs(now.stop.mid - now.stop.text) <= 1 && Math.abs(now.skip.mid - now.skip.text) <= 1,
       `the two buttons are not of one width with their words centred: ${JSON.stringify(now)}`);
     // «Дальше»: the other recording and its analysis, each with its ✕ at the same place; the running one's analysis is not listed
     const rows = await page.$$eval('#q-pop .qd-next .qd-row', els => els.map(e => ({ kind: e.dataset.kind, val: e.querySelector('.qd-val').textContent.trim(),
@@ -6000,11 +6192,11 @@ await step('processing chip and drawer', async () => {
       await page.evaluate((l) => applyUiLevel(l), level);
       queue = [];
       await page.evaluate(() => { qd.chip = ''; return loadQueue(); });
-      await until(() => document.getElementById('q-btn').classList.contains('hidden'), `${level}: the chip shows with nothing running`);
+      await until(() => document.getElementById('q-btn').classList.contains('q-idle'), `${level}: the chip shows a job with nothing running`);
       const before = [await box('#strip-import'), await box('#tb-rec')];
       queue = running;
       await page.evaluate(() => loadQueue());
-      await until(() => !document.getElementById('q-btn').classList.contains('hidden'), `${level}: no chip while a job runs`);
+      await until(() => document.getElementById('q-btn').classList.contains('q-run'), `${level}: no chip while a job runs`);
       const after = [await box('#strip-import'), await box('#tb-rec')];
       expect(JSON.stringify(before) === JSON.stringify(after), `${level}: «Импорт» or «Запись» moved with the chip: ${JSON.stringify([before, after])}`);
       const chip = await box('#q-btn'), split = await box('.imp-split'), bell = await box('#tb-bell-slot');
@@ -6248,10 +6440,14 @@ await step('notifications', async () => {
     const rows = await page.$$eval('#nt-new .nt', els => els.map(e => e.textContent));
     expect(/Расшифровка готова: «.+».*Открыть/.test(rows[0]) && /Не удалось обработать «.+».*Повторить/.test(rows[1]), `the rows: ${JSON.stringify(rows)}`);
     if (shots) await page.locator('#nt-pop').screenshot({ path: `${shots}/notifications.png` });
+    // the failed one as the server has it now: no text (one with a text gets the dialog «Распознать заново»)
+    await page.route(`**/api/meetings/${ids[0]}`, route => route.request().method() === 'GET'
+      ? route.fulfill({ json: { id: ids[0], status: 'failed', segments: [], transcript_model: '' } }) : route.fallback());
     await page.click('#nt-new .nt:nth-child(2) .nt-act');
     await until(() => !nt.open, '«Повторить» did not close the drawer');
     await sleep(300);
     expect(retried === 1, `retry asked ${retried} times`);
+    await page.unroute(`**/api/meetings/${ids[0]}`);
     expect(await page.textContent('#tb-bell-n') === '1', 'the retried one is still new');
     await page.click('#tb-bell');
     await until(() => nt.open, 'the bell does not open the drawer again');
@@ -6264,6 +6460,14 @@ await step('notifications', async () => {
     // kept in this browser
     const kept = await page.evaluate(() => { ntLoad(); return [nt.items.length, nt.items.every(x => x.read)]; });
     expect(kept[0] === 2 && kept[1], `the list was not kept: ${kept}`);
+    // a click on the row of the failed one opens the recording, it does not send it again (found in a review)
+    await page.evaluate(() => { window._ntOpenWas = ntOpenMeeting; window._ntOpened = []; ntOpenMeeting = id => window._ntOpened.push(id); });
+    await page.click('#tb-bell');
+    await until(() => nt.open, 'the bell does not open the drawer a third time');
+    await page.locator('#nt-old .nt', { hasText: 'Не удалось обработать' }).click({ position: { x: 8, y: 8 } });
+    await sleep(300);
+    const opened = await page.evaluate(() => { const o = window._ntOpened; ntOpenMeeting = window._ntOpenWas; return o; });
+    expect(retried === 1 && opened.length === 1 && opened[0] === ids[0], `the row: retried ${retried}, opened ${JSON.stringify(opened)}`);
     await page.evaluate(ids => ids.forEach(id => { const m = state.meetings.find(x => x.id === id); if (m) m.status = 'completed'; }), ids);
   } finally {
     await page.unroute('**/api/meetings/*/retry');

@@ -175,6 +175,32 @@ class AnalysisRowTest(unittest.TestCase):
         self.assertEqual(get_meeting(mid)["status"], "completed")
         self.assertTrue(meeting_guard.skipped(mid))
 
+    def test_cancelling_once_the_analysis_is_done_stops_only_the_steps_after_it(self):
+        """Found in a review: «Отменить» on the row while the title was made after the analysis marked the finished
+        analysis as cancelled by the user (meeting_guard.skip)."""
+        mid = self._rec()
+        gate, analysed, seen = threading.Event(), [], {}
+        titling = threading.Event()
+        gate.set()
+        real_step = transcriber._analysis_step
+
+        def step(*a, **k):
+            out = real_step(*a, **k)
+            titling.set()  # the title after it: the row is still there
+            _wait(lambda: seen.get("cancelled") is not None)
+            return out
+
+        with self._run(self._fake_job(gate, analysed)), mock.patch.object(transcriber, "_auto_analysis"), \
+                mock.patch.object(transcriber, "_analysis_step", step):
+            transcriber.enqueue_meeting_job(mid)
+            self.assertTrue(titling.wait(5))
+            self.assertEqual(self._rows(mid), [("analysis", True, "running")])
+            seen["cancelled"] = transcriber.cancel_analysis(mid)
+            self._drain()
+        self.assertTrue(seen["cancelled"])
+        self.assertEqual(self._rows(mid), [])
+        self.assertFalse(meeting_guard.skipped(mid))
+
     def test_a_meeting_still_parks_the_analysis(self):
         mid = self._rec()
         gate, analysed = threading.Event(), []

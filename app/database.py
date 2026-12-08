@@ -2531,14 +2531,102 @@ def _substring_hits(conn: sqlite3.Connection, q_fold: str, max_hits_per_meeting:
     ).fetchall()
 
 
+# Endings cut off a word of the query so another form of it is found ("сроки" finds "по срокам", "темы" finds
+# "вторая тема"): the noun and adjective endings of Russian, the plain endings of English. The stem left is searched as
+# a word beginning, so it is never shorter than three letters
+_RU_ENDINGS = sorted("""ыми ими ями ами его ого ему ому ая яя ое ее ые ие ый ий ой ую юю ых их ым им ах ях ов ев ей
+    ом ем ам ям ть а я о е ы и у ю ь й""".split(), key=len, reverse=True)
+def _en_stem(word: str) -> str:
+    """English: only the endings that do not eat the word («notes» → «note», not «not»; «cases» → «case»):
+    -ing/-ed with at least 4 letters left, -es after s/x/ch/sh, else a plural -s (not -ss)."""
+    for end in ("ing", "ed"):
+        if word.endswith(end) and len(word) - len(end) >= 4:
+            return word[:-len(end)]
+    if word.endswith("es") and re.search(r"(ss|x|ch|sh)es$", word) and len(word) >= 5:
+        return word[:-2]
+    if word.endswith("s") and not word.endswith("ss") and len(word) >= 5:
+        return word[:-1]
+    return word
+
+
+def _search_stem(word: str) -> str:
+    """The beginning of a word that its other forms share (see _RU_ENDINGS); a short word is kept whole."""
+    if len(word) < 4:
+        return word
+    if not re.search(r"[а-яё]", word):
+        return _en_stem(word)
+    for end in _RU_ENDINGS:
+        if word.endswith(end) and len(word) - len(end) >= 3:
+            return word[:-len(end)]
+    return word
+
+
+def _search_terms(query: str) -> List[str]:
+    return [_search_stem(t) for t in re.findall(r"\w+", query.casefold())[:12]]
+
+
 def _fts_match_expression(query: str) -> str:
     """
-    Turns free user input into a safe FTS5 query: every word becomes a quoted prefix term and all
-    terms must match ("встреч бюдж" finds "встреча по бюджету"). Operators typed by the user are
-    treated as plain text.
+    Turns free user input into a safe FTS5 query: every word becomes a quoted prefix term of its stem and all
+    terms must match ("встреч бюдж" finds "встреча по бюджету", "сроки" finds "по срокам"). Operators typed by the
+    user are treated as plain text.
     """
-    tokens = re.findall(r"\w+", query.casefold())
-    return " ".join(f'"{t}"*' for t in tokens[:12])
+    return " ".join(f'"{t}"*' for t in _search_terms(query))
+
+
+NEAR_SEC = 60.0  # the words of a query found in the lines around each other: within this many seconds
+NEAR_MAX_MEETINGS = 300  # the newest recordings looked at for words in neighbouring lines
+
+
+def _near_hits(conn: sqlite3.Connection, terms: List[str], skip: set, max_hits_per_meeting: int) -> List[sqlite3.Row]:
+    """The words of a query that are not in one line but in lines next to each other ("давайте" in one reply, "тема"
+    in the next): every word within NEAR_SEC of the first one's line. The recordings in `skip` matched already."""
+    # first the recordings that hold every word somewhere (ids only, no limit: a common word such as «это» fills any
+    # fixed number of lines with the oldest recordings, and the newer ones were never looked at), the newest first
+    ids: Optional[set] = None
+    for term in terms:
+        got = {int(r[0]) for r in conn.execute("SELECT DISTINCT meeting_id FROM segments_fts WHERE segments_fts MATCH ?",
+                                               (f'"{term}"*',))}
+        ids = got if ids is None else ids & got
+        if not ids:
+            return []
+    cand = sorted((ids or set()) - skip, reverse=True)[:NEAR_MAX_MEETINGS]
+    if not cand:
+        return []
+    marks = ",".join("?" * len(cand))
+    per_term: List[Dict[int, List[sqlite3.Row]]] = []
+    for term in terms:
+        found: Dict[int, List[sqlite3.Row]] = {}
+        for r in conn.execute("SELECT meeting_id, segment_id, start, speaker, text FROM segments_fts "
+                              f"WHERE segments_fts MATCH ? AND meeting_id IN ({marks})", (f'"{term}"*', *cand)):
+            found.setdefault(int(r["meeting_id"]), []).append(r)
+        if not found:
+            return []
+        per_term.append(found)
+    import bisect
+
+    out: List[sqlite3.Row] = []
+    for mid in sorted(set.intersection(*(set(f) for f in per_term)), reverse=True):
+        others = []
+        for found in per_term[1:]:
+            rows = sorted(found[mid], key=lambda r: float(r["start"]))
+            others.append((rows, [float(r["start"]) for r in rows]))
+        hits: Dict[int, sqlite3.Row] = {}
+        for first in sorted(per_term[0][mid], key=lambda r: float(r["start"])):
+            at, near = float(first["start"]), []
+            for rows, starts in others:
+                i = bisect.bisect_left(starts, at)
+                cand = [j for j in (i - 1, i) if 0 <= j < len(rows) and abs(starts[j] - at) <= NEAR_SEC]
+                if not cand:
+                    break
+                near.append(rows[min(cand, key=lambda j: abs(starts[j] - at))])
+            else:
+                for r in [first, *near]:
+                    hits.setdefault(int(r["segment_id"]), r)
+            if len(hits) >= max_hits_per_meeting:
+                break
+        out.extend(sorted(hits.values(), key=lambda r: float(r["start"]))[:max_hits_per_meeting])
+    return out
 
 
 def search_all_meetings(query: str, max_hits_per_meeting: int = 4) -> List[Dict[str, Any]]:
@@ -2570,6 +2658,10 @@ def search_all_meetings(query: str, max_hits_per_meeting: int = 4) -> List[Dict[
                 """,
                 (match, max_hits_per_meeting),
             ).fetchall()
+        terms = _search_terms(q)
+        if len(terms) > 1 and all(len(t) >= 3 for t in terms):  # «и», «по»: in nearly every line, nothing to narrow
+            # the words in lines next to each other, in the recordings where no one line has them all
+            hit_rows = list(hit_rows) + _near_hits(conn, terms, {int(r["meeting_id"]) for r in hit_rows}, max_hits_per_meeting)
         if not hit_rows:
             # The index matches whole words and word beginnings only. For fragments from the middle
             # of a word ("рщ с") fall back to a case-insensitive substring scan of the indexed text.

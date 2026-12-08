@@ -185,8 +185,9 @@ function stripState() {
   }
   const nextText = next ? t('stripNext').replace('{when}', () => stripWhenNext(next)).replace('{title}', () => next.title || t('hmUntitled')) : '';
   if (!strip.configured) {
-    // the hint in the part that gives way with «…» (as a fixed part it was cut off mid-word at 1100 px: audit)
-    return { kind: 'free', pill: t('stripNoCalendar'), cls: 'grey', lead: '', meta: '', grow: t('stripNoCalendarSub'),
+    // the chip and its button only: the hint was cut to «По…» at 1100 px (a PC check); it stays in the chip's tooltip,
+    // and the card «Встречи сегодня» says it in full
+    return { kind: 'free', pill: t('stripNoCalendar'), pillTip: t('stripNoCalendarSub'), cls: 'grey', lead: '', meta: '', grow: '',
       acts: [act('stripOpenCalendarSettings', [], t('stripConnect'), 'ghost')] };
   }
   const today = next && stripDayStart(next.s).getTime() === stripDayStart(new Date()).getTime();

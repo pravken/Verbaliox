@@ -6,6 +6,102 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 Описание каждой версии берётся отсюда в страницу релиза (раздел с её номером): сначала английский, затем
 русский. Бета-версии (`vX.Y.Z-beta.N`) показывают раздел своей будущей версии.
 
+## 0.9.11 — English
+
+### Today
+
+- **The block of work modes folds to one row**: the mode in force and what it does, with «Expand» and «Set up…». Expanded,
+  it shows the cards of the modes in one row and what the mode does before, during and after a meeting.
+- **Empty hours outside the working day fold into one band**: a recording at night no longer stretches the day's scale.
+- Without the user's name, one card asks for it instead of two saying the same.
+
+### Search and people
+
+- **Search finds other forms of a word** («встреча» finds «встречи», «tasks» finds «task») and the words of a query said in
+  lines next to each other (within a minute).
+- **A person's card shows their part in the talk**: recordings with their lines, the time spoken, the average share of the
+  talk and the last recording, with a bar per recent recording that opens it.
+
+### Recording and captions
+
+- **Calls are recorded from every output device** (speakers and headset together), mixed into one track; a slow device is
+  kept to the clock. A silent device no longer loads the processor.
+- Live captions: the tail of a word heard again where two windows meet («…tasks» → «Thanks.») and lines of silence are
+  not shown; a «Thank you.» actually spoken is.
+- A recording with no speech no longer gets a random language.
+- A recording stopped while its model downloads is not reported as a download error.
+
+### Processing queue
+
+- «Pause» is heard at once, also while the model loads; a job sent back by it returns to the queue, and an analysis broken
+  off is done after the pause. Everything made again with the model goes through the queue.
+- The queue drawer shows «Done» only after success; the idle chip says «Queue is empty».
+
+### Calendar and work modes
+
+- Outlook: the dates of the filter in the format Outlook reads; a long span keeps the fullest reading; the user's own voice
+  no longer counts as a stranger to a meeting.
+- Work modes: changes apply at once; a call ended before its slot keeps the meeting's mode while it is processed;
+  «My settings» follows the language of the interface.
+
+### Interface
+
+- Top bar without a calendar: the chip and «Connect» only. In the studio, «Studio» shows as the current place and the red
+  record button gives way to the studio's own.
+- The interface switch is named «Simple view» / «Full view».
+- Overview: «Time without meetings» says it counts scheduled hours; the week load chart is scaled by its hours, the norm a
+  faint line at the top when far above them.
+- Import: a file without an extension is stored with its real one; a file named with spaces only gets a title.
+- Tasks: «0 overdue» is no longer red. Notifications: a click on a recording opens it.
+
+## 0.9.11
+
+### Сегодня
+
+- **Блок режимов работы сворачивается в одну строку**: действующий режим и что он делает, кнопки «Развернуть» и
+  «Настроить…». В развёрнутом виде — карточки режимов в один ряд и что режим делает до, во время и после встречи.
+- **Пустые часы вне рабочего дня сворачиваются в одну полосу**: ночная запись больше не растягивает шкалу дня.
+- Без имени пользователя его просит выбрать одна карточка, а не две.
+
+### Поиск и люди
+
+- **Поиск находит другие формы слова** («встреча» — «встречи», «tasks» — «task») и слова запроса, сказанные в соседних
+  репликах (в пределах минуты).
+- **Карточка человека показывает его участие в разговоре**: записи с его репликами, общее время, среднюю долю разговора
+  и последнюю запись, со столбиком на каждую недавнюю запись (клик открывает её).
+
+### Запись и субтитры
+
+- **Звонки записываются со всех устройств вывода** (колонки и гарнитура вместе) в одну дорожку; медленное устройство
+  выравнивается по времени. Тихое устройство больше не нагружает процессор.
+- Субтитры: хвост слова, распознанный повторно на стыке окон («…tasks» → «Thanks.»), и строки тишины не показываются;
+  действительно сказанное «Thank you.» показывается.
+- Запись без речи больше не получает случайный язык.
+- Запись, остановленная во время загрузки модели, не считается ошибкой загрузки.
+
+### Очередь обработки
+
+- «Пауза» срабатывает сразу, в том числе во время загрузки модели; задание возвращается в очередь, прерванный анализ
+  выполняется после паузы. Всё, что делается моделью повторно, идёт через очередь.
+- В панели очереди «Готово» — только после успеха; пустая очередь подписана «Очередь пуста».
+
+### Календарь и режимы работы
+
+- Outlook: даты фильтра в формате, который читает Outlook; для длинного периода сохраняется самое полное чтение; голос
+  пользователя больше не считается чужим для встречи.
+- Режимы работы: изменения применяются сразу; звонок, закончившийся раньше слота встречи, обрабатывается в её режиме;
+  «Мои настройки» следуют языку интерфейса.
+
+### Интерфейс
+
+- Шапка без календаря: только чип и «Подключить». В студии «Студия» показана как текущий раздел, а красная кнопка
+  записи уступает место кнопкам студии.
+- Переключатель интерфейса называется «Простой вид» / «Полный вид».
+- «Обзор»: «Время без встреч» поясняет, что считаются часы по расписанию; график недельной нагрузки масштабируется по
+  часам, норма — бледная линия сверху, если она намного выше.
+- Импорт: файл без расширения сохраняется с настоящим; файл с именем из одних пробелов получает название.
+- Задачи: «0 просрочено» больше не красное. Уведомления: клик по записи открывает её.
+
 ## 0.9.10 — English
 
 ### Titles from the calendar

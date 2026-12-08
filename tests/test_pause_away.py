@@ -104,6 +104,12 @@ class PauseAwayTest(unittest.TestCase):
             # Whisper: the rest of the sound in a file of its own, its phrases shifted back
             rest = transcriber._rest_of_sound(wav, 60.0)
             self.assertAlmostEqual(sf.info(str(rest)).duration, 40.0, places=2)
+            # copied in blocks of a minute (not read at once): the sound itself, past a block's end
+            tone = Path(d) / "tone.wav"
+            samples = (np.arange(sr * 150) % 30000 - 15000).astype("int16")
+            sf.write(str(tone), samples, sr, subtype="PCM_16")
+            got_rest, _ = sf.read(str(transcriber._rest_of_sound(tone, 10.0)), dtype="int16")
+            self.assertTrue(np.array_equal(got_rest, samples[sr * 10:]))
             word = SimpleNamespace(start=0.5, end=0.9, word=" да", probability=0.9)
             seg = SimpleNamespace(text="Да", start=0.5, end=0.9, words=[word], no_speech_prob=0.0, avg_logprob=-0.1,
                                   compression_ratio=1.0)

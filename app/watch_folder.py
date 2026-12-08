@@ -175,7 +175,7 @@ def _add_file(p: Path) -> None:
     settings = get_all_settings()
     recorded_at, recorded_from = media_date.recorded_time(p, _file_time(p))
     m = create_meeting(
-        title=p.stem, filename=p.name, media_path=str(p.resolve()),
+        title=p.stem.strip() or p.name, filename=p.name, media_path=str(p.resolve()),
         language=settings.get("language", "auto"), model_name=speech_route.default_choice(settings),
         num_speakers_hint=as_int(settings.get("num_speakers"), 0), source="local",
         recorded_at=recorded_at, recorded_from=recorded_from, title_is_default=True,

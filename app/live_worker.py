@@ -32,7 +32,7 @@ def main() -> None:
     from app.database import get_all_settings
     from app.hardware import get_hardware_info
     from app.live import caption_model
-    from app.text_utils import live_noise_reason
+    from app.text_utils import is_silence_phrase, live_noise_reason, quiet_under
     from app.transcriber import _load_whisper_with_fallback
 
     settings = get_all_settings()
@@ -77,6 +77,8 @@ def main() -> None:
                     if not (s.text or "").strip():
                         continue
                     why = live_noise_reason(s.text, s.no_speech_prob, s.avg_logprob, s.compression_ratio)
+                    if not why and is_silence_phrase(s.text) and quiet_under(audio, s.start, s.end):
+                        why = "silence phrase on silence"  # «Thanks.» after the speech ended, found on a PC
                     if why:
                         dropped.append([s.text.strip(), why, round(s.no_speech_prob, 2), round(s.avg_logprob, 2),
                                         round(s.compression_ratio, 2)])

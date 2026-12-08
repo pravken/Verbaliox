@@ -96,7 +96,7 @@ async function importPaths(paths, mode = 'files') {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: paths[i] }),
       });
       const out = await readJson(r);
-      if (r.status === 409) { qdImportDrop([rows[i]]); showToast(serverText(out.detail)); continue; }  // already in the library: the rest still go
+      if (r.status === 409) { qd.importFailed = true; qdImportDrop([rows[i]]); showToast(serverText(out.detail)); continue; }  // already in the library: the rest still go
       if (!r.ok) { qdImportFailed([rows[i]], serverText(out.detail) || t('errorGeneric')); showError(serverText(out.detail)); i++; break; }
       created.push(...(out.created || []));
       qdImportMade([rows[i]], out.created || []);
@@ -604,6 +604,9 @@ async function impSubmit() {
   const model = document.getElementById('upload-model').value;
   const language = document.getElementById('upload-language').value;
   const speakers = Number(document.getElementById('upload-speakers').value || 0);
+  // read now with the others: the window may be opened again for another import while the files are sent (a review)
+  const remember = document.getElementById('imp-remember').checked;
+  const noAsk = document.getElementById('imp-noask').checked;
   const whisper = impModelIsWhisper(model);
   // what does not apply to the chosen model is sent off, so the recording shows what was done
   const processing = { ...imp.proc, leveling: !whisper && imp.proc.leveling, vad: whisper && imp.proc.vad };
@@ -633,13 +636,11 @@ async function impSubmit() {
     }
   } catch (err) {
     showError(humanError(err.message || err).short);
-    renderImport();
+    if (state.imp === imp) renderImport();
     if (created.length) await loadMeetingsList();
     return;
   }
   const files = imp.items.filter(x => x.kind === 'file').map(x => x.file);
-  const remember = document.getElementById('imp-remember').checked;
-  const noAsk = document.getElementById('imp-noask').checked;
   const values = {};
   if (remember) {
     Object.assign(values, {
@@ -651,8 +652,11 @@ async function impSubmit() {
     });
   }
   if (noAsk === askImportParams()) values.ask_import_params = String(!noAsk);
-  closeModal('import');
-  state.imp = impFresh();
+  // closed and opened again with other files while the links went: the new window stays as it is (found in a review)
+  if (state.imp === imp) {
+    closeModal('import');
+    state.imp = impFresh();
+  }
   if (Object.keys(values).length) await impSaveSettings(values);
   const view = state.appView;
   const show = async (made) => {

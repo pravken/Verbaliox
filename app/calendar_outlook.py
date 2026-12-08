@@ -34,7 +34,10 @@ def _response(v: object) -> str:
     return {1: "accepted", 3: "accepted", 2: "tentative", 4: "declined"}.get(n, "")
 
 
-# Outlook's Restrict wants the dates in the user's own short format, which PowerShell's ToString('g') gives.
+# Outlook's Restrict reads the dates in the format of the Windows region settings, which PowerShell's ToString('g')
+# may not give (found in a user's log: day/month read as month/day, the calendar found meetings only on the days that
+# read the same both ways). The formats are tried in turn, the region's own first, until what Outlook gives lies in the
+# span asked for; whatever it gives is kept to the span.
 # MeetingStatus 5 / 7: the meeting was cancelled (by the organizer / received cancelled).
 # Sorted by start before IncludeRecurrences, as Outlook's documentation asks: the other way round the occurrences
 # of a recurring meeting are not expanded reliably (found in an audit). One appointment Outlook cannot read (a
@@ -49,12 +52,39 @@ try { $me = $ns.CurrentUser.Name } catch {}
 $items = $ns.GetDefaultFolder(9).Items
 $items.Sort('[Start]')
 $items.IncludeRecurrences = $true
-$from = (Get-Date).Date.AddDays(-__BACK__).ToString('g')
-$to = (Get-Date).Date.AddDays(__AHEAD__).ToString('g')
-$found = $items.Restrict("[Start] >= '$from' AND [Start] <= '$to'")
-$out = @()
+$fromD = (Get-Date).Date.AddDays(-__BACK__)
+$toD = (Get-Date).Date.AddDays(__AHEAD__)
+$inv = [Globalization.CultureInfo]::InvariantCulture
+$cur = [Globalization.CultureInfo]::CurrentCulture
+$fmts = @()
+try {
+  $intl = Get-ItemProperty 'HKCU:\Control Panel\International'
+  if ($intl.sShortDate -and $intl.sShortTime) { $fmts += ,@(($intl.sShortDate + ' ' + $intl.sShortTime), $cur) }
+} catch {}
+$fmts += ,@('g', $cur)
+$fmts += ,@('dd.MM.yyyy HH:mm', $inv)
+$fmts += ,@('MM/dd/yyyy hh:mm tt', $inv)
+$fmts += ,@('yyyy-MM-dd HH:mm', $inv)
+$best = @()
+$used = ''
+$tried = @{}
+foreach ($f in $fmts) {
+  $filter = "[Start] >= '" + $fromD.ToString($f[0], $f[1]) + "' AND [Start] <= '" + $toD.ToString($f[0], $f[1]) + "'"
+  if ($tried.ContainsKey($filter)) { continue }
+  $tried[$filter] = 1
+  try {
+    $found = $items.Restrict($filter)
+  } catch { continue }
+  $out = @()
+  $seen = 0
+  $inRange = 0
 foreach ($a in $found) {
   try {
+  $seen++
+  if ($seen -gt 4 * __MAX__ -or ($seen -gt 50 -and $inRange -eq 0)) { break }  # another span: the next format
+  $s = $a.Start
+  if ($s -lt $fromD -or $s -gt $toD) { continue }
+  $inRange++
   if ($a.AllDayEvent) { continue }
   if ($a.MeetingStatus -eq 5 -or $a.MeetingStatus -eq 7) { continue }
   $people = @()
@@ -64,8 +94,8 @@ foreach ($a in $found) {
   $out += [pscustomobject]@{
     uid = [string]$a.GlobalAppointmentID
     title = [string]$a.Subject
-    start = $a.Start.ToString('yyyy-MM-ddTHH:mm:ss')
-    end = $a.End.ToString('yyyy-MM-ddTHH:mm:ss')
+    start = $s.ToString('yyyy-MM-ddTHH:mm:ss', $inv)
+    end = $a.End.ToString('yyyy-MM-ddTHH:mm:ss', $inv)
     location = [string]$a.Location
     join = ([regex]::Match(([string]$a.Location + ' ' + [string]$a.Body), 'https://(teams\.microsoft\.com/l/meetup-join|teams\.microsoft\.com/meet|teams\.live\.com/meet|([\w-]+\.)?zoom\.us/[jw]/|meet\.google\.com/|[\w-]+\.webex\.com/)[^\s<>]*')).Value  # no double quote here: the script is a command-line argument
     attendees = @($people)
@@ -74,7 +104,13 @@ foreach ($a in $found) {
   } catch { continue }
   if ($out.Count -ge __MAX__) { break }
 }
-ConvertTo-Json -InputObject @($out) -Depth 4 -Compress
+  if ($out.Count -gt $best.Count) { $best = $out; $used = $f[0] }
+  # the dates read as meant: what Outlook gave lies in the span (read the other way round, day and month swapped,
+  # it gave other months). On a long span a bound misread inside it gives only a part, all in the span: the formats
+  # are all tried there, the fullest kept (found in a review)
+  if (__LONG__ -eq 0 -and $inRange -gt 0 -and $inRange * 5 -ge $seen * 4) { break }
+}
+ConvertTo-Json -InputObject ([pscustomobject]@{ me = [string]$me; fmt = [string]$used; items = @($best) }) -Depth 5 -Compress
 """
 
 
@@ -186,7 +222,7 @@ def fetch(days_back: int = DAYS_BACK, days_ahead: int = DAYS_AHEAD, limit: int =
         raise RuntimeError(NO_PROFILE)
     before = _outlook_pids()
     script = (_SCRIPT.replace("__BACK__", str(int(days_back))).replace("__AHEAD__", str(int(days_ahead)))
-              .replace("__MAX__", str(int(limit))))
+              .replace("__MAX__", str(int(limit))).replace("__LONG__", "1" if days_back + days_ahead > 31 else "0"))
     from app.paths import powershell_exe
 
     try:
@@ -199,11 +235,58 @@ def fetch(days_back: int = DAYS_BACK, days_ahead: int = DAYS_AHEAD, limit: int =
                            else "Outlook не ответил за 5 минут (возможно, ждёт выбора профиля или пароля)")
     if res.returncode != 0:
         raise RuntimeError("Outlook: " + ((res.stderr or res.stdout or "").strip().splitlines() or ["ошибка"])[-1][:200])
+    _remember_me(owner(res.stdout))
+    _note_format(res.stdout)
     return parse(res.stdout)
 
 
+_last_format = None
+
+
+def _note_format(text: str) -> None:
+    """The date format Outlook understood, in the log when it changes (one read every few minutes)."""
+    global _last_format
+    try:
+        data = _read(text)
+    except ValueError:
+        return
+    fmt = str(data.get("fmt") or "") if isinstance(data, dict) else ""
+    if fmt != _last_format:
+        _last_format = fmt
+        print(f"[calendar] Outlook read with the date format «{fmt or '-'}»", flush=True)
+
+
+def _read(text: str) -> Any:
+    return json.loads((text or "").strip() or "[]")
+
+
+def owner(text: str) -> str:
+    """The name of the calendar's owner (Outlook's current user): the script leaves it out of the invitees."""
+    try:
+        data = _read(text)
+    except ValueError:
+        return ""
+    return str(data.get("me") or "").strip()[:200] if isinstance(data, dict) and "items" in data else ""
+
+
+def _remember_me(name: str) -> None:
+    """The owner's name kept (setting calendar_me): the user's own voice is no stranger to the meeting
+    (app/calendar_match.py), whether or not «Это я» (my_name) is filled in."""
+    if not name:
+        return
+    try:
+        from app.database import get_all_settings, update_settings
+
+        if (get_all_settings().get("calendar_me") or "") != name:
+            update_settings({"calendar_me": name})
+    except Exception as e:  # the calendar is read all the same
+        print(f"[calendar] the owner's name not kept: {e}", flush=True)
+
+
 def parse(text: str) -> List[Dict[str, Any]]:
-    data = json.loads((text or "").strip() or "[]")
+    data = _read(text)
+    if isinstance(data, dict) and "items" in data:  # {me, items}; before 0.9.11 the list alone
+        data = data.get("items") or []
     if isinstance(data, dict):  # PowerShell 5 gives one object instead of a list of one
         data = [data]
     out = []

@@ -347,7 +347,8 @@ async def api_upload_meetings(
     for i, uf in enumerate(files):
         orig_name = uf.filename or "recording.mp4"
         ext = Path(orig_name).suffix.lower() or ".mp4"
-        safe_stem = _UNSAFE_NAME_RE.sub("_", Path(orig_name).stem)[:120] or "recording"
+        # stripped: a file named «  .wav» was listed with a blank title (found on a PC)
+        safe_stem = _UNSAFE_NAME_RE.sub("_", Path(orig_name).stem).strip()[:120] or "recording"
         dest_path = target_dir / f"{uuid.uuid4().hex[:8]}_{safe_stem}{ext}"
 
         def _save(src=uf.file, dst=dest_path) -> None:
@@ -365,6 +366,19 @@ async def api_upload_meetings(
         except OSError as e:
             dest_path.unlink(missing_ok=True)  # no half file left behind
             raise HTTPException(status_code=507, detail=f"Не удалось сохранить «{orig_name}»: {e}")
+        if not Path(orig_name).suffix:
+            # no extension in its name: the one its first bytes say (an MP3 stored as «.mp4» misled; ffmpeg reads
+            # either way, so a file not recognized keeps «.mp4»)
+            from app.audio_utils import sniff_media_suffix
+
+            real = sniff_media_suffix(dest_path)
+            if real and real != ext:
+                renamed = dest_path.with_suffix(real)
+                try:
+                    dest_path.rename(renamed)
+                    dest_path = renamed
+                except OSError:
+                    pass
 
         recorded_at, recorded_from = "", ""
         if not is_recording:
@@ -608,7 +622,7 @@ def api_add_local_path(payload: LocalPathPayload) -> Dict[str, Any]:
             existing.append(same)
             continue
         if copy:
-            safe_stem = _UNSAFE_NAME_RE.sub("_", mf.stem)[:120] or "recording"
+            safe_stem = _UNSAFE_NAME_RE.sub("_", mf.stem).strip()[:120] or "recording"
             dest = UPLOADS_DIR / f"{uuid.uuid4().hex[:8]}_{safe_stem}{mf.suffix.lower()}"
             free = _free_bytes(UPLOADS_DIR)
             size = mf.stat().st_size
@@ -684,11 +698,21 @@ def api_generate_title(meeting_id: int) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="Встреча не найдена")
     from app.analysis_lang import resolve as analysis_lang
 
+    from app.api import in_queue
+    from app.transcriber import _cancel_wanted
+
     lang = analysis_lang(m)  # the language of the recording's analysis, as the title made after a transcription
-    try:
-        title = generate_meeting_title(m.get("segments") or [], m.get("speakers") or {}, answer_lang=lang)
-    except (LlmError, RuntimeError, ValueError) as e:
-        raise HTTPException(status_code=400, detail=str(e)[:300])
+
+    def work(stage):  # a job of the queue (one model at a time)
+        stage("Название по содержанию...")
+        try:
+            return generate_meeting_title(m.get("segments") or [], m.get("speakers") or {}, answer_lang=lang)
+        except (LlmError, RuntimeError, ValueError) as e:
+            if _cancel_wanted(meeting_id):
+                raise
+            raise HTTPException(status_code=400, detail=str(e)[:300])
+
+    title = in_queue(meeting_id, work, "title")
     update_meeting_fields(meeting_id, title=title[:300], title_is_default=0, title_source="user")  # asked by the user
     rename_recording_file(meeting_id)
     refresh_if_exported(meeting_id)
@@ -723,15 +747,23 @@ def api_titles_from_calendar(payload: CalendarTitlesPayload) -> Dict[str, Any]:
             raise HTTPException(status_code=400, detail=str(e)[:300])
     named: List[int] = []
     missing: List[int] = []
+    reasons: Dict[str, int] = {}
     for m in found:
-        if not calendar_ics.title_from_calendar(m["id"], evs=evs, many=True):
+        why: List[str] = []
+        if not calendar_ics.title_from_calendar(m["id"], evs=evs, many=True, why=why):
             missing.append(m["id"])
+            reason = why[0] if why else "none"
+            reasons[reason] = reasons.get(reason, 0) + 1
+            print(f"[calendar] meeting {m['id']}: not named by the calendar ({reason}, "
+                  f"recorded {m.get('recorded_at') or '-'})", flush=True)
             continue
         named.append(m["id"])
         if m.get("status") in FINISHED_STATUSES:  # a file being processed keeps its name until the processing ends
             rename_recording_file(m["id"])
         refresh_if_exported(m["id"])
-    return {"named": named, "missing": missing}
+    if evs is not None:
+        print(f"[calendar] titles by the calendar: {len(named)} of {len(found)}, {len(evs)} events read", flush=True)
+    return {"named": named, "missing": missing, "reasons": reasons}
 
 
 @router.post("/api/meetings/{meeting_id}/title/calendar")

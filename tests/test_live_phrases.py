@@ -112,6 +112,14 @@ class ForcedCutWithoutBrokenWordsTest(unittest.TestCase):
         self.assertEqual(lp.drop_seam_repeat("и", "Вправду так."), "Вправду так.")  # nothing repeated
         self.assertEqual(lp.drop_seam_repeat("которых", "к ним."), "к ним.")  # one letter: a word of its own
         self.assertEqual(lp.drop_seam_repeat("", "и так."), "и так.")
+
+    def test_a_tail_heard_again_at_a_window_seam(self):
+        """Found on a PC: the tail of «…tasks» heard again at the seam of two windows as «Thanks.»."""
+        self.assertEqual(lp.drop_seam_repeat("tasks", "Thanks.", most=1, similar=True), "")
+        self.assertEqual(lp.drop_seam_repeat("встреча", "Треча, начнём.", most=1, similar=True), "начнём.")
+        self.assertEqual(lp.drop_seam_repeat("tasks", "Thanks.", most=1), "Thanks.")  # only when asked
+        self.assertEqual(lp.drop_seam_repeat("tasks", "Then we go.", most=1, similar=True), "Then we go.")
+        self.assertEqual(lp.drop_seam_repeat("бюджет", "Бюджет бюджет", most=1, similar=True), "бюджет")
         self.assertEqual(lp.last_word("Говорили о тех, которых."), "которых")
 
     def test_a_tail_of_the_cut_is_no_line(self):

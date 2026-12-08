@@ -166,6 +166,23 @@ class LiveNoiseTest(unittest.TestCase):
             self.assertTrue(is_live_noise(text), text)  # an engine without the probability (GigaAM, Parakeet)
         self.assertFalse(is_live_noise("Thank you.", 0.05, -0.2, 1.0))  # said clearly: kept
 
+    def test_a_line_of_silence_over_no_sound_is_told_by_the_sound(self):
+        # found on a PC: «you» right after a lone «Thank you.», on a hiss of -60 dB, with no_speech_prob 0.0
+        import numpy as np
+
+        from app.text_utils import quiet_under
+
+        sr = 16000
+        rng = np.random.default_rng(1)
+        hiss = (rng.standard_normal(2 * sr) * 0.001).astype(np.float32)
+        voice = (0.1 * np.sin(np.arange(sr) / 8)).astype(np.float32)
+        window = np.concatenate([hiss, voice, np.zeros(2 * sr, np.float32)])
+        self.assertTrue(quiet_under(window, 0.3, 1.5))   # the hiss
+        self.assertFalse(quiet_under(window, 2.1, 2.8))  # the voice
+        self.assertTrue(quiet_under(window, 3.3, 4.5))   # digital silence after it
+        self.assertFalse(quiet_under(window, 2.95, 3.4))  # a line that ends with the voice keeps its margin
+        self.assertFalse(quiet_under(window, 5.2, 5.6))  # a line past the window's end: nothing to judge
+
     def test_low_confidence_silence_and_known_credits(self):
         self.assertTrue(is_live_noise("안녕", 0.8, -1.4, 1.0))
         self.assertTrue(is_live_noise("Продолжение следует..."))

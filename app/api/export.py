@@ -407,10 +407,15 @@ def api_obsidian_status() -> Dict[str, Any]:
 @router.post("/api/meetings/{meeting_id}/obsidian")
 def api_export_obsidian(meeting_id: int) -> Dict[str, Any]:
     """Saves (or updates) the recording's note in the Obsidian vault."""
-    from app.obsidian import export_meeting
+    from app.obsidian import export_queued
+    from app.transcriber import JobCancelled, SectionBusy
 
     try:
-        path = export_meeting(meeting_id, generate=True)
+        path = export_queued(meeting_id)
+    except SectionBusy as e:
+        raise HTTPException(status_code=409, detail=str(e) or "Запись обрабатывается: дождитесь окончания задачи в очереди")
+    except JobCancelled:
+        raise HTTPException(status_code=409, detail="Анализ отменён")
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:

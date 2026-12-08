@@ -1114,7 +1114,9 @@ function ltOpen(id) {
     const hc = e.target.closest('.lt-hc[data-col]');
     if (hc) {
       const c = hc.dataset.col, p = ltPrefs();
-      const next = p.sort === c ? { dir: p.dir === 'asc' ? 'desc' : 'asc' } : { sort: c, dir: ['name', 'feature', 'people', 'lang', 'model', 'folder'].includes(c) ? 'asc' : 'desc' };
+      // the column always saved with its direction: in «Основное» the stored sort may be a column it does not show,
+      // and the direction alone changed only the sort of «Всё» (found in a review: the click did nothing)
+      const next = p.sort === c ? { sort: c, dir: p.dir === 'asc' ? 'desc' : 'asc' } : { sort: c, dir: ['name', 'feature', 'people', 'lang', 'model', 'folder'].includes(c) ? 'asc' : 'desc' };
       // the day groups follow the date sorted by: «Добавлено» — the days added, «Дата записи» — the days recorded
       if (p.group === 'day' && c === 'added') next.group = 'added';
       if (p.group === 'added' && c === 'date') next.group = 'day';

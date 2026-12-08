@@ -759,6 +759,48 @@ def auto_export_enabled(settings: Optional[Dict[str, str]] = None) -> bool:
     return _on(settings, "obsidian_auto", "false") and bool((settings.get("obsidian_vault") or "").strip())
 
 
+def _needs_model(m: Dict[str, Any], settings: Dict[str, str]) -> bool:
+    """The note would have the model make the overview or the tasks first (_prepare)."""
+    if not _on(settings, "obsidian_generate") or not m.get("segments"):
+        return False
+    summaries = m.get("summaries") or {}
+    wanted = (["protocol"] if _on(settings, "obsidian_summary") else []) + (["tasks"] if _on(settings, "obsidian_tasks") else [])
+    return any(not summaries.get(k) for k in wanted)
+
+
+def _model_ready(settings: Dict[str, str]) -> bool:
+    """An analysis model to make the overview with: without one the note is written at once, as it is (it went
+    through the queue first, only to fail there: found in a review)."""
+    try:
+        from app import llm
+
+        return llm.available(settings)
+    except Exception:
+        return False
+
+
+def export_queued(meeting_id: int) -> Path:
+    """«Сохранить в Obsidian» by hand: what the model makes for the note first (the overview, the tasks) is a job of
+    the queue, shown there with «Отменить» (app/transcriber.run_section_job); then the note is written. Raises
+    SectionBusy / JobCancelled as run_section_job does."""
+    from app.database import get_meeting
+
+    settings = _settings()
+    if vault_dir(settings) is None:  # said before the model works for minutes for a note with nowhere to go (a review)
+        raise ValueError("Папка хранилища Obsidian не выбрана в настройках")
+    m = get_meeting(meeting_id) or {}
+    if m.get("status") == "completed" and _needs_model(m, settings) and _model_ready(settings):
+        from app.transcriber import run_section_job
+
+        def work(stage):
+            stage("Анализ для заметки Obsidian...")
+            with _gen_lock:
+                _prepare(meeting_id, True, settings)
+
+        run_section_job(meeting_id, work)
+    return export_meeting(meeting_id, generate=False)
+
+
 def refresh_if_exported(meeting_id: int) -> None:
     """After a rename or anything the analysis made: write the note in the background (auto-export on)."""
     from app.database import get_meeting

@@ -722,7 +722,15 @@ async function setDashWPeriod(id, p) {
 // percent places, so the text never stretches
 function dbChartHtml(id, rows, norm) {
   const kind = dbChartKind(id);
-  const max = Math.max(norm || 0, ...rows.map(r => Math.max(r.value, r.prev || 0))) || 1;
+  // scaled by the hours themselves: a week of short meetings against a norm of hours was a row of marks at the axis
+  // (a PC check). The norm sets the scale only while the hours come near it; else it is a faint line at the top edge,
+  // «above the scale»
+  const dataMax = Math.max(0, ...rows.map(r => Math.max(r.value, r.prev || 0)));
+  const fitNorm = !!norm && dataMax >= norm * 0.5;
+  const max = (fitNorm ? Math.max(norm, dataMax) : dataMax * 1.2) || 1;
+  const normOff = !!norm && norm > max, normPct = norm ? Math.min(100, norm / max * 100).toFixed(1) : '';
+  const normTip = norm ? ` title="${escapeHtml(t(normOff ? 'dbNormAbove' : 'dbNormLine').replace('{h}', () => dbNum(norm)))}"` : '';
+  const normCls = normOff ? ' off' : '';
   const h1 = v => dbHours(v, false), hs = t('dbHoursShort');
   const hu = v => dbHours(v);
   const pl = r => (r.plan || 0) > 1e-4, done = r => Math.max(0, r.value - (r.plan || 0));
@@ -744,14 +752,14 @@ function dbChartHtml(id, rows, norm) {
   const dx = (r, tag = 'span', style = '') => (hasPrev ? `<${tag} class="dbc-dx"${style}>${escapeHtml(r.dx || '')}</${tag}>` : '');
   if (kind === 'bar') {
     return `<div class="dbc-bars${hasPrev ? ' dx' : ''}">${rows.map(r => `<div class="dbc-hb ${r.cls || ''}" title="${escapeHtml(r.tip)}"><span class="dbc-hb-d">${escapeHtml(r.label)}</span>`
-      + `<span class="dbc-hb-t"><b class="${mk(r)}" style="width:${(r.value / max * 100).toFixed(1)}%">${doneIn(r, 'width')}</b>${norm ? `<i style="left:${(norm / max * 100).toFixed(1)}%"></i>` : ''}`
+      + `<span class="dbc-hb-t"><b class="${mk(r)}" style="width:${(r.value / max * 100).toFixed(1)}%">${doneIn(r, 'width')}</b>${norm ? `<i class="${normCls.trim()}" style="left:${normPct}%"${normTip}></i>` : ''}`
       + `${r.prev ? `<s class="dbc-prev" style="left:${prevAt(r)}%"></s>` : ''}</span>`
       + `<span class="dbc-hb-v${allPl(r) ? ' pl' : ''}">${r.value ? hu(r.value) : '—'}</span>${dx(r)}</div>`).join('')}</div>`;
   }
   if (kind === 'ring') {
     const xs = rows.filter(r => r.value).map((r, i) => ({ ...r, c: DB_SLICE[i % DB_SLICE.length] }));
     if (!xs.length) return `<div class="db-note">${escapeHtml(t('dbNoMeetingsYet'))}</div>`;
-    const sum = xs.reduce((s, r) => s + r.value, 0), top = Math.max(norm || 0, ...xs.map(r => Math.max(r.value, r.prev || 0)));
+    const sum = xs.reduce((s, r) => s + r.value, 0), top = max;
     const dash = (from, len) => `stroke-dasharray="${Math.max(0.1, len).toFixed(2)} ${(100 - Math.max(0.1, len)).toFixed(2)}" stroke-dashoffset="${(25 - from).toFixed(2)}"`;
     let at = 0;
     const segs = xs.map(r => {
@@ -768,7 +776,7 @@ function dbChartHtml(id, rows, norm) {
       // less than 0,1 h: the minutes and «мин» under them
       + `<text x="18" y="18" text-anchor="middle" class="dbc-ring-n">${sum < 0.1 ? Math.max(1, Math.round(sum * 60)) : h1(sum)}</text><text x="18" y="22.6" text-anchor="middle" class="dbc-ring-l">${escapeHtml(sum < 0.1 ? t('dbMinShort') : hs)}</text></svg>`
       + `<div class="dbc-lg${hasPrev ? ' dx' : ''}">${xs.map(r => `<div title="${escapeHtml(r.tip)}"><i class="${allPl(r) ? 'plan' : ''}" style="${allPl(r) ? '' : `background:${r.c}`}"></i><span class="dbc-lg-d">${escapeHtml(r.label)}</span>`
-        + `<b class="dbc-lg-bar"><u class="${mk(r)}" style="width:${(r.value / top * 100).toFixed(1)}%${pl(r) ? '' : `;background:${r.c}`}">${doneIn(r, 'width', `;background:${r.c}`)}</u>${norm ? `<em style="left:${(norm / top * 100).toFixed(1)}%"></em>` : ''}`
+        + `<b class="dbc-lg-bar"><u class="${mk(r)}" style="width:${(r.value / top * 100).toFixed(1)}%${pl(r) ? '' : `;background:${r.c}`}">${doneIn(r, 'width', `;background:${r.c}`)}</u>${norm ? `<em class="${normCls.trim()}" style="left:${normPct}%"${normTip}></em>` : ''}`
         + `${r.prev ? `<s class="dbc-prev" style="left:${(r.prev / top * 100).toFixed(1)}%"></s>` : ''}</b>`
         + `<span class="dbc-lg-h${over(r) ? ' over' : ''}${allPl(r) ? ' pl' : ''}"${over(r) ? ` title="${escapeHtml(t('dbOverNorm'))}"` : ''}>${escapeHtml(hu(r.value))}</span>`
         + `${dx(r)}<span class="dbc-lg-p">${Math.round(r.value / sum * 100)}%</span></div>`).join('')}</div></div>`;
@@ -785,14 +793,14 @@ function dbChartHtml(id, rows, norm) {
     const prevPts = rows.map((r, i) => [px(i), py(r.prev || 0)].map(v => v.toFixed(2)).join(',')).join(' ');
     const prev = hasPrev ? `<polyline points="${prevPts}" class="dbc-l-prev"/>` : '';
     return `<div class="dbc-line"><div class="dbc-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">`
-      + (norm ? `<line x1="0" x2="100" y1="${py(norm).toFixed(2)}" y2="${py(norm).toFixed(2)}" class="dbc-l-norm"/>` : '')
+      + (norm ? `<line x1="0" x2="100" y1="${py(Math.min(norm, max)).toFixed(2)}" y2="${py(Math.min(norm, max)).toFixed(2)}" class="dbc-l-norm${normCls}"/>` : '')
       + prev + (f === 0 ? '' : part(0, cut, '')) + (f < 0 ? '' : part(cut, n - 1, ' plan')) + '</svg>'
       + rows.map((r, i) => `<i class="${mk(r)}" style="left:${px(i).toFixed(2)}%;top:${py(r.value).toFixed(2)}%" title="${escapeHtml(r.tip)}"></i>`
         + (r.value ? `<span class="dbc-l-v${allPl(r) ? ' pl' : ''}" style="left:${px(i).toFixed(2)}%;top:${py(r.value).toFixed(2)}%">${h1(r.value)}</span>` : '')).join('')
       + `</div><div class="dbc-days">${rows.map((r, i) => `<span class="${r.cls || ''}" style="left:${px(i).toFixed(2)}%">${escapeHtml(r.label)}</span>`).join('')}</div>`
       + (hasPrev ? `<div class="dbc-days dbc-dxs">${rows.map((r, i) => dx(r, 'span', ` style="left:${px(i).toFixed(2)}%"`)).join('')}</div>` : '') + '</div>';
   }
-  return `<div class="dbc-cols">${norm ? `<i class="dbc-norm" style="bottom:${(norm / max * 100).toFixed(1)}%"></i>` : ''}${rows.map(r => {
+  return `<div class="dbc-cols">${norm ? `<i class="dbc-norm${normCls}" style="bottom:${normPct}%"${normTip}></i>` : ''}${rows.map(r => {
     const pct = r.value / max * 100;
     return `<div class="dbc-col ${r.cls || ''}" title="${escapeHtml(r.tip)}"><i class="${mk(r)}" style="height:${r.value ? Math.max(2, pct).toFixed(1) : 0}%">${doneIn(r, 'height')}</i>`
       + (r.prev ? `<s class="dbc-prev" style="bottom:${prevAt(r)}%"></s>` : '')

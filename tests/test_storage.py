@@ -132,6 +132,29 @@ class SearchIndexTest(unittest.TestCase):
         res = {r["meeting_id"]: r for r in database.search_all_meetings("капуст борщ")}
         self.assertEqual([h["segment_id"] for h in res[mid]["hits"]], [1])
 
+    def test_another_form_of_a_word_is_found(self):
+        """A PC check: «сроки» did not find «По срокам нужно уточнить», «темы» did not find «вторая тема»."""
+        mid = self._meeting("Формы", ["По срокам нужно уточнить", "Перейдём ко второй теме", "Отчёты готовы"])
+        found = lambda q: [h["segment_id"] for h in {r["meeting_id"]: r for r in database.search_all_meetings(q)}.get(mid, {}).get("hits", [])]
+        self.assertEqual(found("сроки"), [1])
+        self.assertEqual(found("темы"), [2])
+        self.assertEqual(found("отчёт"), [3])
+        self.assertEqual(found("reports"), [])
+        self.assertEqual(database._search_stem("план"), "план")  # a short word stays whole
+        self.assertEqual(database._search_stem("meetings"), "meeting")
+        # English: the ending only, not the word under it (a review: «notes» became «not», «cases» became «cas»)
+        self.assertEqual([database._search_stem(w) for w in ("notes", "cases", "based", "series", "boxes", "tasks", "class")],
+                         ["note", "case", "based", "serie", "box", "task", "class"])
+
+    def test_the_words_of_a_query_in_lines_next_to_each_other(self):
+        """A PC check: «давайте тема» did not find the recording where the two words are in replies next to each
+        other; words far apart (here 90 s) do not make a hit."""
+        near = self._meeting("Рядом", ["Давайте начнём", "Первая тема — бюджет", "Погода", "Погода", "Погода",
+                                       "Погода", "Погода", "Погода", "Погода", "Погода", "Вторая неделя"])
+        res = {r["meeting_id"]: r for r in database.search_all_meetings("давайте тема")}
+        self.assertEqual([h["segment_id"] for h in res[near]["hits"]], [1, 2])
+        self.assertNotIn(near, {r["meeting_id"] for r in database.search_all_meetings("давайте неделя")})
+
     def _index_rows(self, mid):
         conn = database.get_connection()
         try:
@@ -916,3 +939,26 @@ class ListFlagsTest(unittest.TestCase):
             conn.close()
         database.init_db()
         self.assertEqual(flags(), (True, False))
+
+
+class SniffMediaSuffixTest(unittest.TestCase):
+    def test_the_first_bytes_name_the_format(self):
+        import tempfile
+        from pathlib import Path
+
+        from app.audio_utils import sniff_media_suffix
+
+        cases = {
+            b"RIFF\x00\x00\x00\x00WAVE": ".wav", b"ID3\x04" + b"\x00" * 8: ".mp3", b"\xff\xfb\x90\x00" + b"\x00" * 8: ".mp3",
+            b"\xff\xf1\x50\x80" + b"\x00" * 8: ".aac", b"fLaC" + b"\x00" * 8: ".flac", b"OggS" + b"\x00" * 24 + b"OpusHead": ".opus",
+            b"OggS" + b"\x00" * 24 + b"\x01vorbis": ".ogg", b"\x00\x00\x00\x20ftypM4A " + b"\x00" * 4: ".m4a",
+            b"\x00\x00\x00\x20ftypisom" + b"\x00" * 4: ".mp4", b"\x00\x00\x00\x14ftypqt  " + b"\x00" * 4: ".mov",
+            b"\x1a\x45\xdf\xa3\x01\x00\x00\x00\x42\x82\x84webm": ".webm", b"\x1a\x45\xdf\xa3" + b"\x00" * 8 + b"matroska": ".mkv",
+            b"\x00" * 16: "", b"ab": "",
+        }
+        with tempfile.TemporaryDirectory() as d:
+            for i, (head, want) in enumerate(cases.items()):
+                f = Path(d) / f"f{i}"
+                f.write_bytes(head)
+                self.assertEqual(sniff_media_suffix(f), want, head)
+            self.assertEqual(sniff_media_suffix(Path(d) / "missing"), "")

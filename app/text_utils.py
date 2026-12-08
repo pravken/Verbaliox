@@ -93,6 +93,25 @@ def is_silence_phrase(text: str) -> bool:
     return " ".join(t.split()) in SILENCE_PHRASES
 
 
+QUIET_RMS = 0.005  # about -46 dBFS: below the quietest speech, above a hiss of -60 dB
+
+
+def quiet_under(audio, start: float, end: float, sr: int = 16000) -> bool:
+    """Is there no sound under [start, end] of a window (every 100 ms below QUIET_RMS, 0.1 s of margin around)?
+    Whisper writes a line of silence («Thanks.», «you») right after the speech ends and after a short phrase, with a
+    low no_speech_prob: in the live captions on a PC both came on digital silence and on a hiss of -60 dB."""
+    import numpy as np
+
+    a = int(max(0.0, start - 0.1) * sr)
+    b = int(min(len(audio), (end + 0.1) * sr))
+    if b - a < sr // 20:
+        return False
+    part = np.asarray(audio[a:b], dtype=np.float32)
+    step = sr // 10
+    frames = [part[i:i + step] for i in range(0, len(part), step) if len(part[i:i + step]) >= step // 2]
+    return all(float(np.sqrt(np.mean(f * f))) < QUIET_RMS for f in frames)
+
+
 def is_repetition_loop(text: str) -> bool:
     """A decoder stuck on one syllable or word («Ла-ла-ла-ла…» over a melody): eight words or more, most of them one.
     Real speech repeats a word a few times («да, да, да»), not over half a line of it."""

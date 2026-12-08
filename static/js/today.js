@@ -246,12 +246,20 @@ function tdCardsHtml() {
     const e = dbNextMeeting();
     cards.push(tdCard('prep', t('tdPrepFor').replace('{title}', () => e.title || t('hmUntitled')), dbPrepHtml('M')));
   }
-  cards.push(tdCard('due', t('dbDue'), d ? dbDueHtml(d, 'M') : note('dbLoading'), allTasks));
+  // no name of the user's own yet: one card asks for it instead of «Срочные задачи» and «Ожидаю от других» saying the
+  // same twice (a PC check)
+  const needsMe = !!(d && d.needs_me);
+  if (needsMe) {
+    cards.push(tdCard('due td-card-me', t('tdMyTasks'), `<div class="db-note">${escapeHtml(t('tdNeedsMe'))}</div>`
+      + `<button class="tk-btn tk-btn-sm" data-click="hmSetMyName">${escapeHtml(t('dbSetMe'))}</button>`, allTasks));
+  } else {
+    cards.push(tdCard('due', t('dbDue'), d ? dbDueHtml(d, 'M') : note('dbLoading'), allTasks));
+  }
   cards.push(tdCard('worked', t('dbWorked'), tdWorkedHtml(),
     DB.work && DB.work.enabled && DB.work.supported ? `<span class="hm-note">${escapeHtml(t('tdNorm').replace('{h}', () => dbNum(DB.work.norm || 8)))}</span>` : ''));
   if (home.calConfigured) cards.push(tdCard('free', t('dbFree'), dbFreeHtml()));
   const waitN = d && !d.needs_me ? (d.kpi.waiting || 0) : 0;
-  cards.push(tdCard('waiting', t('dbWaiting'), d ? dbWaitingHtml(d, 'S') : note('dbLoading'), waitN ? `<span class="hm-cnt">${waitN}</span>` : ''));
+  if (!needsMe) cards.push(tdCard('waiting', t('dbWaiting'), d ? dbWaitingHtml(d, 'S') : note('dbLoading'), waitN ? `<span class="hm-cnt">${waitN}</span>` : ''));
   return cards.join('');
 }
 

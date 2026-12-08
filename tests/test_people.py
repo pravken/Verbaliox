@@ -147,6 +147,27 @@ class PeopleDirectoryTest(unittest.TestCase):
         self.assertEqual([r["meeting_id"] for r in c["mentioned"]], [named])  # «Олеговна» is another word
         self.assertEqual([t["what"] for t in c["tasks"]], ["Прислать смету"])
         self.assertIsNone(people.card("Никто Неизвестный"))
+        # how they take part: three lines of 8 s in a recording of a minute (a PC check: the card was two short lists)
+        conn = database.get_connection()
+        conn.execute("UPDATE meetings SET duration = 60 WHERE id = ?", (talk,))
+        conn.commit()
+        conn.close()
+        c = people.card("Олег")
+        self.assertEqual({k: c["talk"][k] for k in ("recordings", "seconds", "share")}, {"recordings": 1, "seconds": 24.0, "share": 0.4})
+        self.assertEqual(c["talk"]["last"], c["spoke"][0]["date"])
+        self.assertEqual(c["spoke"][0]["duration"], 60.0)
+
+    def test_two_voices_with_one_name_are_one_recording_of_the_card(self):
+        """Found in a review: the name given to two voices of one recording made two rows, the recording counted
+        twice with half a share each."""
+        mid = self._meeting(names=("Олег", "Мария", "Олег"))
+        conn = database.get_connection()
+        conn.execute("UPDATE meetings SET duration = 60 WHERE id = ?", (mid,))
+        conn.commit()
+        conn.close()
+        c = people.card("Олег")
+        self.assertEqual([r["meeting_id"] for r in c["spoke"]], [mid])
+        self.assertEqual({k: c["talk"][k] for k in ("recordings", "seconds", "share")}, {"recordings": 1, "seconds": 32.0, "share": 0.533})
 
     def test_a_card_finds_mentions_by_the_search_index(self):
         """Audit K21: the mentions come from the search index, not a LIKE over every line of the library (its words

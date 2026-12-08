@@ -1352,6 +1352,9 @@ input[type="range"].rp-volume::-webkit-slider-thumb { -webkit-appearance: none; 
 .hm-hour { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 8px; pointer-events: none; }
 .hm-hour > span { width: 38px; font-family: var(--font-mono); font-size: var(--fs-label); line-height: 1.35; color: var(--hc-dim, #8A8A90); transform: translateY(-50%); }
 .hm-hour > i { flex: 1; height: 1px; background: rgba(255, 255, 255, 0.05); }
+.hm-fold { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 8px; pointer-events: none; }
+.hm-fold > span { width: 38px; text-align: center; font-size: var(--fs-label); letter-spacing: 0.1em; color: var(--hc-dim, #8A8A90); }
+.hm-fold > i { flex: 1; height: 0; border-top: 1px dashed rgba(255, 255, 255, 0.12); }
 /* a tint over a solid base: the line of "now" goes under a meeting, not through its text */
 .hm-mt {
   --hm-tint: rgb(var(--accent-rgb) / 0.1);
@@ -3841,6 +3844,10 @@ html[data-ui-level="basic"] .ui-full-only, html:not([data-ui-level="basic"]) .ui
 .strip-lead.hidden, .strip-meta.hidden { display: none; }
 .strip-acts { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .strip-acts:empty { display: none; }
+/* no calendar: «Подключить» right beside its chip, the rest of the bar keeps its places on the right */
+.strip-free .strip-main { flex: 0 1 auto; }
+.strip-free .strip-acts { margin-right: auto; }
+.strip-free .strip-acts:empty { display: inline-flex; }  /* the spacer stays: «Импорт» and «Запись» keep their places */
 .strip .tb-rec-wrap { margin-left: 0; flex: none; }
 .st-pill { --c: 48, 209, 88; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border-radius: 14px;
   font-size: var(--fs-ui); font-weight: 600; white-space: nowrap; color: #9BEBB5; background: rgba(var(--c), 0.10); border: 1px solid rgba(var(--c), 0.35); }
@@ -4106,6 +4113,10 @@ html[data-ui-level="basic"] .td-body .td-cards { display: flex; align-items: str
 .dbc-l-line { fill: none; stroke: rgb(var(--accent-rgb)); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .dbc-l-area { fill: rgb(var(--accent-rgb) / 0.14); }
 .dbc-l-norm { stroke: rgba(255, 255, 255, 0.45); stroke-dasharray: 3 3; stroke-width: 1; vector-effect: non-scaling-stroke; }
+/* the norm above the scale (the hours far below it): a faint dotted line at the top edge */
+.dbc-norm.off { border-top-style: dotted; border-top-color: rgba(255, 255, 255, 0.22); }
+.dbc-hb-t i.off, .dbc-lg-bar em.off { border-left-style: dotted; border-left-color: rgba(255, 255, 255, 0.22); }
+.dbc-l-norm.off { stroke: rgba(255, 255, 255, 0.2); stroke-dasharray: 1 3; }
 /* «Нагрузка недели»: the hours ahead are a plan — a neutral grey part continuing the day's mark (the hours passed
    keep the day's colour, .dbc-done at the start of the mark), the figure of a day all ahead grey. The planned part
    above the norm stays grey in an orange frame (.dbc-ovp); the ring marks it with its arc. The week before: a thin
@@ -4523,6 +4534,15 @@ html[data-ui-level="basic"] .td-body .td-cards { display: flex; align-items: str
 .pv-task-t span { font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
 .pv-task-t:disabled { cursor: default; }
 .pv-task-due { flex: none; font-size: var(--fs-caption); color: var(--hc-dim, #AEAEB2); }
+.pv-talk-card { grid-column: 1 / -1; }
+.pv-talk { display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+.pv-talk-stats { display: grid; grid-template-columns: repeat(4, minmax(110px, auto)); gap: 4px 24px; }
+.pv-talk-s { display: flex; flex-direction: column; gap: 2px; }
+.pv-talk-s b { font-size: 20px; font-weight: 600; color: #F2F2F7; font-variant-numeric: tabular-nums; }
+.pv-talk-s span { font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
+.pv-talk-bars { flex: 1 1 200px; display: flex; align-items: flex-end; gap: 4px; height: 48px; min-width: 160px; }
+.pv-talk-b { flex: 1 1 0; max-width: 22px; padding: 0; border: 0; border-radius: 3px 3px 0 0; background: var(--accent); opacity: .75; cursor: pointer; }
+.pv-talk-b:hover, .pv-talk-b:focus-visible { opacity: 1; }
 .pv-empty { margin: 0; padding: 4px 0 6px; color: var(--hc-dim, #8E8E93); }
 @media (max-width: 1240px) { .pv-grid { grid-template-columns: minmax(0, 1fr); } .pv-body { grid-template-columns: 250px minmax(0, 1fr); } }
 .tk-btn.hidden { display: none; }
@@ -5446,6 +5466,9 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .qchip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .qchip.hidden { display: none; }
 .qchip.q-wait { border-color: var(--line); background: var(--elevated); color: var(--hc-dim, #AEAEB2); }
+/* nothing in work: the chip stays (the queue opens at any time), quiet */
+.qchip.q-idle { border-color: var(--line); background: transparent; color: var(--hc-dim, #AEAEB2); }
+.qchip.q-idle:hover, .qchip.q-idle[aria-expanded="true"] { background: var(--elevated); }
 .qchip.q-done { border-color: rgba(48, 209, 88, 0.4); background: rgba(48, 209, 88, 0.1); color: #7EE787; }
 .q-long, .q-short { font-variant-numeric: tabular-nums; }
 .q-long { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
@@ -5502,6 +5525,12 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 @keyframes qd-pulse { 50% { transform: scale(0.55); opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) { .qd-steps .on .qd-dot i { animation: none; } }
 .qd-prog { height: 6px; border-radius: 3px; background: var(--elevated); overflow: hidden; }
+/* a job with no percent of its own (a section made by hand): the bar runs, the stage says how far it is */
+.qd-prog.qd-busy i { width: 35%; animation: qd-busy 1.4s ease-in-out infinite; }
+@keyframes qd-busy { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+.q-ring.q-spin { --p: 28; animation: q-spin 1s linear infinite; }
+@keyframes q-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .qd-prog.qd-busy i, .q-ring.q-spin { animation: none; } }
 .qd-prog i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--accent-lo), var(--accent-hi)); transition: width var(--dur-slow, 300ms) ease; }
 .qd-meta { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-caption); }
 .qd-stage { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -5512,7 +5541,9 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .qd-stop { color: #F08A84; border-color: rgba(229, 83, 75, 0.4); }
 .qd-stop:hover:not(:disabled) { background: rgba(229, 83, 75, 0.12); }
 .qd-list, .qd-next, .qd-done { display: flex; flex-direction: column; }
-.qd-note.qd-empty { padding: 4px 0 2px; }
+.qd-empty { display: flex; flex-direction: column; gap: 4px; padding: 14px 0 6px; line-height: 1.4; }
+.qd-empty b { font-size: var(--fs-body, 13px); font-weight: 600; color: var(--hc, #F5F5F7); }
+.qd-empty span { font-size: var(--fs-caption); color: var(--hc-dim, #AEAEB2); }
 .qd-val { font-variant-numeric: tabular-nums; }
 .qd-skip:disabled { cursor: default; }
 .qd-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 6px; margin: 0 -6px; border-top: 1px solid var(--line); border-radius: 0; }
@@ -6182,7 +6213,8 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 .st-pill.tb-studio:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .st-pill.tb-studio .st-pill-ic { width: 15px; height: 15px; }
 .st-pill.tb-studio .st-pill-chev { display: none; }
-.st-pill.tb-studio.is-here { cursor: default; color: #FFFFFF; background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.3); }
+.st-pill.tb-studio.is-here { cursor: default; color: var(--accent-text); background: rgb(var(--accent-rgb) / 0.16); border-color: rgb(var(--accent-rgb) / 0.6); }
+.tb-rec-wrap.tb-rec-away { visibility: hidden; }
 .st-pill.tb-studio.hidden { display: none; }
 /* «＋ Импорт ▾» in the accent, as «＋ Задача» (asked by the user: it was hard to find among the grey buttons) */
 .imp-split { background: var(--accent-lo); border-color: transparent; }
@@ -6197,10 +6229,10 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 /* the cards of the modes (asked by the user: the segmented switch read as ordinary tabs): one grid across the strip,
    equal columns, as many as fit (a narrow window: two); more modes wrap to the next row, every mode in sight (a row
    scrolled sideways hid the modes past its edge). The radiogroup lays its cards out in the grid itself (display:
-   contents), the tile «Настроить…» last. Every card the same size whichever is on: one border width, the check and the
+   contents); «Настроить…» is a small button beside the title under them. Every card the same size whichever is on: one border width, the check and the
    tag of a rule in the top row every card has, the line of what the mode does two lines high on every card */
 .wm-head.hidden { display: none; }
-.wm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.wm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .wm-cards-in { display: contents; }
 .wm-card { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; box-sizing: border-box;
   padding: 10px 12px 11px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03);
@@ -6225,10 +6257,13 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
   font-size: var(--fs-caption); line-height: 16px; color: var(--hc-dim, #8E8E93); }
 .wm-card.on .wm-card-d { color: #D1D1D6; }
 /* «Настроить…»: a quiet tile, the dashed edge of a place to change things rather than a mode */
-.wm-card-setup { border-style: dashed; background: none; }
-.wm-card-setup .wm-card-ic { background: none; color: var(--hc-dim, #8E8E93); }
-.wm-card-setup .wm-card-n { font-weight: 500; color: var(--hc-dim, #AEAEB2); }
-.wm-card-setup:hover .wm-card-n, .wm-card-setup:hover .wm-card-ic { color: #F5F5F7; }
+.wm-plan-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.wm-plan-row .wm-plan-h { flex: 1; }
+.wm-setup-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 28px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: none; color: var(--hc-dim, #AEAEB2); font-size: var(--fs-caption); cursor: pointer; }
+.wm-setup-btn svg { width: 14px; height: 14px; }
+.wm-setup-btn:hover { color: #F5F5F7; background: rgba(255, 255, 255, 0.06); }
+.wm-setup-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .wm-card { transition: none; } }
 
 .wm-plan { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.035);
@@ -6237,7 +6272,21 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 .wm-plan-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
 .wm-plan-h b { font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; }
 .wm-why { font-size: var(--fs-caption); color: var(--accent-text); }
-.wm-sub { font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
+/* folded (asked by the user: the block took much of the screen): one row, the icon of the mode and what it does */
+.wm-plan.wm-min { padding: 8px 12px; }
+.wm-plan.wm-min .wm-head, .wm-plan.wm-min #td-mode-steps { display: none; }
+.wm-plan-ic, .wm-plan-does { display: none; }
+.wm-plan.wm-min .wm-plan-h { align-items: center; flex-wrap: nowrap; }
+.wm-plan.wm-min .wm-plan-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px;
+  border-radius: 50%; background: rgb(var(--accent-rgb) / 0.3); color: #F5F5F7; }
+.wm-plan-ic svg { width: 14px; height: 14px; }
+.wm-plan.wm-min .wm-plan-h b { flex: none; }
+.wm-plan.wm-min .wm-plan-does { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
+.wm-plan.wm-min .wm-why { flex: none; white-space: nowrap; }
+.wm-more-ic { transition: transform 0.15s; }
+.wm-plan:not(.wm-min) .wm-more-ic { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .wm-more-ic { transition: none; } }
 .wm-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .wm-step { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 11px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
 .wm-step h4 { margin: 0; font-size: var(--fs-label); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hc-dim, #8E8E93); }

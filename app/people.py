@@ -881,7 +881,7 @@ def card(name: str) -> Optional[Dict[str, Any]]:
     with _db_lock:
         conn = get_connection()
         meetings = {int(r["id"]): dict(r) for r in conn.execute(
-            "SELECT id, title, recorded_at, created_at, user_notes FROM meetings WHERE status = 'completed'").fetchall()}
+            "SELECT id, title, recorded_at, created_at, user_notes, duration FROM meetings WHERE status = 'completed'").fetchall()}
         # the lines that may name the person: the search index finds the words that begin as the name, Python checks
         # its forms (audit K21: a LIKE over every line of the library, words and all, under the lock)
         found_rows = _mention_lines(conn, spellings)
@@ -909,7 +909,29 @@ def card(name: str) -> Optional[Dict[str, Any]]:
     tasks = [t for t in commitments.all_tasks()
              if canonical(t.get("who") or "", rows).lower() == want or canonical(t.get("to_whom") or "", rows).lower() == want]
     by_date = lambda x: x.get("date") or ""  # noqa: E731
-    return {"person": person, "spoke": sorted(spoke, key=by_date, reverse=True)[:50],
+    # one row per recording: the same name given to two voices of one recording, or the person under a name and its
+    # alias, made two rows, counted twice with half a share each (found in a review)
+    merged: Dict[int, Dict[str, Any]] = {}
+    for r in spoke:
+        e = merged.get(int(r["meeting_id"]))
+        if e is None:
+            merged[int(r["meeting_id"])] = dict(r)
+            continue
+        e["seconds"] = float(e.get("seconds") or 0) + float(r.get("seconds") or 0)
+        if r.get("first_at") is not None and (e.get("first_at") is None or float(r["first_at"]) < float(e["first_at"])):
+            e["first_at"] = r["first_at"]
+    spoke = sorted(merged.values(), key=by_date, reverse=True)
+    # how the person takes part: the recordings, the time they speak and their share of each talk (the card filled its
+    # width with two short lists: a PC check)
+    shares = []
+    for r in spoke:
+        length = float((meetings.get(int(r["meeting_id"])) or {}).get("duration") or 0)
+        r["duration"] = round(length, 1)
+        if length > 0 and r.get("seconds"):
+            shares.append(min(1.0, float(r["seconds"]) / length))
+    talk = {"recordings": len(spoke), "seconds": round(sum(float(r.get("seconds") or 0) for r in spoke), 1),
+            "share": round(sum(shares) / len(shares), 3) if shares else None, "last": spoke[0]["date"] if spoke else ""}
+    return {"person": person, "talk": talk, "spoke": spoke[:50],
             "invited": sorted(invited, key=by_date, reverse=True)[:50],
             "mentioned": sorted(named.values(), key=by_date, reverse=True)[:50],
             "tasks": tasks[:100]}

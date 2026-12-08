@@ -6,6 +6,7 @@
 // The parts are classic scripts sharing one global scope, loaded in order by index.html.
 
 const HM_PX = 44;  // pixels of an hour on the timeline
+const HM_FOLD_PX = 32;  // the band of empty hours folded outside the working day
 const HM_PRESETS = [[9, 18, 'hmPreset918'], [8, 20, 'hmPreset820'], [20, 8, 'hmPresetNight'], [0, 0, 'hmPresetDay']];
 
 const home = { recent: [], recentAt: 0, events: [], eventsAt: 0, days: {}, calConfigured: true, tasks: [], tasksAt: 0, asked: new Set(), started: new Set(), warned: new Set() };
@@ -282,9 +283,31 @@ function renderHomeMeetings() {
     : [t('hmAutoOnSub').replace('{n}', () => rec).replace('{of}', () => up.length), ask ? t('hmAutoAskSub').replace('{n}', () => ask) : ''].filter(Boolean).join(' · ');
 
   // hours, the meetings on them, the line of "now"
+  // Two or more empty hours outside the working day fold into one thin band (a PC check: a recording at night stretched
+  // the scale over the empty hours up to the working day's start)
+  const nowT = now.getTime(), items = meetings;  // the recordings of the day are among them
+  const busy = x => (x >= d.from.getTime() && x < d.to.getTime()) || (nowT >= x && nowT < x + 3600e3)
+    || items.some(e => e.s.getTime() < x + 3600e3 && e.e.getTime() > x);
+  const segs = [];
+  for (let x = a; x < b; x += 3600e3) {
+    const fold = !busy(x), last = segs[segs.length - 1];
+    if (last && last.fold === fold) last.to = x + 3600e3; else segs.push({ from: x, to: x + 3600e3, fold });
+  }
+  for (const sg of segs) if (sg.fold && sg.to - sg.from < 2 * 3600e3) sg.fold = false;
+  const segPx = sg => sg.fold ? HM_FOLD_PX : (sg.to - sg.from) / 3600e3 * HM_PX;
+  const top = (ms) => {
+    let y = 0;
+    for (const sg of segs) {
+      if (ms >= sg.to) { y += segPx(sg); continue; }
+      if (ms > sg.from) y += (ms - sg.from) / (sg.to - sg.from) * segPx(sg);
+      break;
+    }
+    return y;
+  };
   const hours = [];
-  for (let x = a; x <= b; x += 3600e3) hours.push(x);
-  const top = (ms) => ((ms - a) / 3600e3) * HM_PX;
+  for (const sg of segs) if (!sg.fold) for (let x = sg.from; x < sg.to; x += 3600e3) hours.push(x); else hours.push(sg.from);
+  hours.push(b);
+  const folds = segs.filter(sg => sg.fold);
   const box = document.getElementById('hm-timeline');
   box.style.height = `${top(b)}px`;
   // The time already past is filled, up to the line of "now" (asked by the user: where the border is and
@@ -296,6 +319,9 @@ function renderHomeMeetings() {
   const html = pastTo > pastFrom ? [`<div class="hm-pastfill" style="top: ${top(pastFrom)}px; height: ${top(pastTo) - top(pastFrom)}px" aria-hidden="true"></div>`] : [];
   const workGone = Math.max(0, Math.min(nowMs, d.to.getTime()) - d.from.getTime());
   html.push(...hours.map(x => `<div class="hm-hour" style="top: ${top(x)}px"><span>${hmPad(new Date(x).getHours())}:00</span><i></i></div>`));
+  // the band: its hours on its edges (the lines above), the dots and a dashed line between them
+  html.push(...folds.map(sg => `<div class="hm-fold" style="top: ${top(sg.from)}px; height: ${HM_FOLD_PX}px" role="img"`
+    + ` aria-label="${escapeHtml(t('hmFolded').replace('{from}', () => `${hmPad(new Date(sg.from).getHours())}:00`).replace('{to}', () => `${hmPad(new Date(sg.to).getHours())}:00`))}"><span>···</span><i></i></div>`));
   // Meetings at the same time stand side by side, not on top of each other (reported by the user): a
   // group of meetings that overlap shares the width, each in the first column free at its start
   const lane = new Map();

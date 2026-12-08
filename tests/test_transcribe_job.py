@@ -86,6 +86,51 @@ class ProcessMeetingJobTest(unittest.TestCase):
             transcriber._process_meeting_job(self.mid)
         return get_meeting(self.mid)
 
+    def test_silence_does_not_take_whispers_random_language(self):
+        # found on a PC: 30 s of silence came out as «nn» (Norwegian) in the list
+        from types import SimpleNamespace
+
+        from app.database import update_meeting_fields
+
+        update_meeting_fields(self.mid, model_name="large-v3", language="auto")
+        with mock.patch.object(transcriber, "_get_whisper_model", return_value=(object(), False)), \
+                mock.patch.object(transcriber, "_start_transcription", return_value=(iter([]), SimpleNamespace(language="nn"))), \
+                mock.patch("app.model_manager.is_whisper_model_installed", return_value=True), \
+                mock.patch.object(transcriber, "_should_keep_whisper", return_value=True):
+            transcriber._process_meeting_job(self.mid)
+        m = get_meeting(self.mid)
+        self.assertEqual(m["status"], "completed", m.get("error_message"))
+        self.assertEqual(m["language"], "ru")
+
+    def test_a_pause_during_the_whisper_vad_leaves_before_the_first_batch(self):
+        # found on a PC: a pause pressed while Whisper loaded and ran the VAD of 2.4 h of sound took 24 s to take
+        from types import SimpleNamespace
+
+        from app.database import update_meeting_fields
+
+        update_meeting_fields(self.mid, model_name="large-v3", language="en")
+        asked = []
+
+        def batches():
+            asked.append(True)  # the first batch: seconds of the card's work
+            yield SimpleNamespace(text="hello", start=0.0, end=1.0, words=[])
+
+        def start(model, wav, **kw):
+            transcriber.pause_queue(True)  # pressed while the VAD runs
+            return batches(), SimpleNamespace(language="en")
+
+        saved = transcriber._running_id
+        transcriber._running_id = self.mid
+        self.addCleanup(setattr, transcriber, "_running_id", saved)
+        self.addCleanup(transcriber.pause_queue, False)
+        self.addCleanup(transcriber._resume.pop, self.mid, None)
+        with mock.patch.object(transcriber, "_get_whisper_model", return_value=(object(), False)), \
+                mock.patch.object(transcriber, "_start_transcription", side_effect=start), \
+                mock.patch("app.model_manager.is_whisper_model_installed", return_value=True), \
+                self.assertRaises(transcriber._PausedAway):
+            transcriber._process_meeting_job(self.mid)
+        self.assertEqual(asked, [])
+
     def test_gpu_failure_is_done_again_on_the_cpu(self):
         self.gpu.return_value = True
         calls = []
@@ -154,6 +199,35 @@ class ProcessMeetingJobTest(unittest.TestCase):
         m = self._run(lambda *a, **k: self.fail("recognized again after a pause in the split by voices"))
         self.assertEqual([x["text"] for x in m["segments"]], ["первая часть"])
 
+    def test_a_second_pause_before_the_rest_starts_keeps_what_was_recognized(self):
+        """Found in a review: «Пауза» pressed again before the recognition of the rest began (the model still
+        downloading) dropped the phrases kept by the first pause; the next run recognized everything again."""
+        first = {"start": 0.0, "end": 1.0, "text": "первая часть", "words": []}
+
+        def paused_half_way(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
+            out.append(dict(first))
+            transcriber.pause_queue(True)
+            cancel()
+            self.fail("the job did not leave on «Пауза»")
+
+        def paused_while_downloading(model, progress):
+            transcriber.pause_queue(True)
+
+        saved = transcriber._running_id
+        transcriber._running_id = self.mid
+        self.addCleanup(setattr, transcriber, "_running_id", saved)
+        self.addCleanup(transcriber.pause_queue, False)
+        self.addCleanup(transcriber._resume.pop, self.mid, None)
+        with self.assertRaises(transcriber._PausedAway):
+            self._run(paused_half_way)
+        transcriber.pause_queue(False)
+        with mock.patch.object(self.asr, "is_installed", return_value=False), \
+                mock.patch.object(self.asr, "ensure_downloaded", side_effect=paused_while_downloading), \
+                self.assertRaises(transcriber._PausedAway):
+            self._run(lambda *a, **k: self.fail("recognized while paused"))
+        self.assertEqual(transcriber._resume[self.mid]["until"], 1.0)
+        self.assertEqual([x["text"] for x in transcriber._resume[self.mid]["segments"]], ["первая часть"])
+
     def test_gpu_failure_during_captions_of_the_same_model_waits_for_them(self):
         # the processor would load a second Parakeet fp32 beside the captions' copy (6 GB): back to the queue instead
         from app import live
@@ -189,11 +263,17 @@ class ProcessMeetingJobTest(unittest.TestCase):
             raise transcriber._WaitsForCaptions()
 
         with mock.patch.object(transcriber, "_process_meeting_job", side_effect=job), \
-                mock.patch.object(transcriber, "enqueue_meeting_job") as again, \
+                mock.patch.object(transcriber, "_submit_job") as again, \
                 mock.patch.object(transcriber, "_run_pending_exports") as exports, \
                 mock.patch.object(transcriber, "release_whisper_model"):
             transcriber._run_job(self.mid)
-        again.assert_called_once_with(self.mid, manual=False)
+        # queued again under the lock it left by: still its own meanwhile
+        self.assertEqual(again.call_count, 1)
+        self.assertEqual(again.call_args.args[1:], (transcriber._run_job, self.mid))
+        self.assertIn(self.mid, transcriber._active_jobs)
+        transcriber._queue_finish(self.mid)
+        with transcriber._jobs_lock:
+            transcriber._active_jobs.discard(self.mid)
         exports.assert_not_called()  # they wait for the transcript
         self.assertIn(self.mid, transcriber._gpu_failed)  # the next run goes on the processor
         transcriber._gpu_failed.discard(self.mid)

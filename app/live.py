@@ -44,6 +44,8 @@ LIVE_STEP_SEC = 2.0
 PHRASE_STEP_SEC = 0.2     # by VAD phrases: every piece of audio the page sends (about every 0.25 s)
 LIVE_WINDOW_SEC = 20.0    # longest audio kept undecided (forced to final beyond it)
 FINAL_MARGIN_SEC = 1.6    # a phrase ending this long before the window end is final
+SEAM_SEC = 0.5            # a window starting this close to the end of the line before: its first word may repeat it
+SEAM_WORD_SEC = 0.8       # ...when that word is a line of its own no longer than this
 # The window and the drafts of the phrase being spoken between its runs take together at most this share of the time of
 # the caption copy (its WINDOW_THREADS threads): with the drafts at a third of it on their own besides the window,
 # English captions took up to 63 % of a 4-thread copy. The drafts get what the window leaves (live_phrases.DraftPace,
@@ -230,12 +232,14 @@ def _log_dropped(text: str, why: str, figures=()) -> None:
     print(f"[live] not shown ({why}{more}): {t[:80]}{'…' if len(t) > 80 else ''}", flush=True)
 
 
-def _noise(text: str, log: bool = True) -> bool:
+def _noise(text: str, log: bool = True, judged: bool = False) -> bool:
     """The text checks of live_noise_reason for the engines without the model's probabilities (and the window).
-    Drafts (log=False) are heard again each step: only a final line goes to the log."""
+    Drafts (log=False) are heard again each step: only a final line goes to the log. judged: Whisper's worker kept
+    the line by its probabilities already, so a line of silence («Thank you.») is speech here (found in a review:
+    judged again without them, a clearly spoken one was never shown)."""
     from app.text_utils import live_noise_reason
 
-    why = live_noise_reason(text)
+    why = live_noise_reason(text, 0.0 if judged else None)
     if why and log:
         _log_dropped(text, why)
     return bool(why)
@@ -309,6 +313,9 @@ class LiveSession:
             # Starts loading the translation model now, while the first phrase is being spoken
             self.translator = LiveTranslator(lambda: self.lang, translate_to, speed, self.pair)
         self._next_id = 1
+        # The last word of the last final line and where it ended (seconds of the stream): a window starts where
+        # that line ended, and Whisper can hear the tail of the word once more there (_transcribe_window)
+        self._seam: Tuple[str, float] = ("", 0.0)
 
     # -------------------------------------------------------------- audio in
     @property
@@ -462,15 +469,17 @@ class LiveSession:
             segs = [_Seg(a, b, t) for a, b, t in asr_onnx.recognize_array(onnx_id, window)]
             language = asr_onnx.guess_language(" ".join(x.text for x in segs)) if segs else None
             prob = 1.0 if segs and not self.speech_lang else 0.0
+            judged = False
         else:
             segs, language, prob = _caption_worker().transcribe(window, self.speech_lang, self._sure_lang)
+            judged = True  # by its probabilities, in the worker
         # One caption line per sentence (a phrase without pauses can hold several)
         from app.asr_onnx import _SENT_END, split_sentences_text
 
-        from app import vocab
+        from app import live_phrases as lp, vocab
 
         rules = vocab.current()
-        segs = [_Seg(a, b, vocab.fix_text(t, rules)) for x in segs if not _noise(x.text)
+        segs = [_Seg(a, b, vocab.fix_text(t, rules)) for x in segs if not _noise(x.text, judged=judged)
                 for a, b, t in split_sentences_text(x.start, x.end, x.text.strip())]
         if self.speech_lang:
             self.lang = self.speech_lang
@@ -479,6 +488,15 @@ class LiveSession:
             if prob > 0.8:
                 self._sure_lang = language
         self.error = ""
+        # The tail of the last word of the line before heard once more at the seam («…tasks» → «Thanks.»): a short
+        # line of one word right at the start of the window, the same as that word or close to it, is not shown. A
+        # longer line keeps its first word (a review: «так. Так, следующий вопрос» is real speech)
+        first = segs[0] if segs else None
+        if (first and self._seam[0] and len(first.text.split()) == 1 and first.end - first.start < SEAM_WORD_SEC
+                and self.offset + first.start - self._seam[1] < SEAM_SEC
+                and not lp.drop_seam_repeat(self._seam[0], first.text.strip(), most=1, similar=True)):
+            _log_dropped(first.text, "seam repeat")
+            segs = segs[1:]
         force = win_sec > LIVE_WINDOW_SEC
         final_until = 0.0
         new_lines = []
@@ -497,6 +515,8 @@ class LiveSession:
                 final_until = s.end
             else:
                 break
+        if new_lines:
+            self._seam = (lp.last_word(new_lines[-1]["text"]), new_lines[-1]["end"])
         if final_until > 0:
             with self._audio_lock:
                 self._cut(int(final_until * SR))

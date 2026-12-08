@@ -182,7 +182,8 @@ class CalendarMatchTest(unittest.TestCase):
         undated = self._recording()
         call = self._recording()
         update_meeting_fields(call, title="Звонок: Олег Кузнецов", title_is_default=0,
-                              calendar_json=json.dumps({"title": "[FEAT-2] Budget", "match": False}))
+                              calendar_json=json.dumps({"title": "[FEAT-2] Budget", "match": False, "online": True,
+                                                        "call_app": "telegram"}))
         for i in (dictation, call):
             _set(i, recorded_at=old.strftime("%Y-%m-%d %H:%M:%S"))
         _set(undated, recorded_at="", created_at=old.strftime("%Y-%m-%d %H:%M:%S"))
@@ -191,7 +192,8 @@ class CalendarMatchTest(unittest.TestCase):
                 mock.patch.object(calendar_outlook, "fetch", return_value=evs) as read:
             r = c.post("/api/meetings/title/calendar", json={"ids": ids + rest})
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json(), {"named": ids, "missing": rest})
+        self.assertEqual(r.json(), {"named": ids, "missing": rest,
+                                    "reasons": {"none": 1, "dictation": 1, "no_date": 1, "voices": 1}})
         self.assertEqual(get_meeting(call)["title"], "Звонок: Олег Кузнецов")
         read.assert_called_once()
         self.assertGreaterEqual(read.call_args.kwargs["days_back"], 43)
@@ -200,6 +202,44 @@ class CalendarMatchTest(unittest.TestCase):
         with mock.patch.object(calendar_ics, "_source", return_value=""):
             r = c.post("/api/meetings/title/calendar", json={"ids": [far]})
         self.assertEqual((r.status_code, r.json()["detail"]), (400, "Календарь не подключён"))
+
+    def test_own_voice_is_no_stranger_to_an_outlook_meeting(self):
+        """Reported by a user: «Названо по календарю: 0» for meetings that were in Outlook. Outlook leaves the
+        calendar's owner out of the invitees, and without «Это я» the user's own named voice counted as a stranger:
+        the meeting was judged another call. The owner's name, read with the calendar, is the user's own."""
+        from app import calendar_outlook
+
+        update_settings({"my_name": "", "calendar_me": ""})
+        self.addCleanup(update_settings, {"calendar_me": ""})
+        out = json.dumps({"me": "Пётр Орлов", "items": [{"uid": "A", "title": "Ретро команды", "start": "2026-10-26T10:00:00",
+                                                         "end": "2026-10-26T11:00:00", "attendees": ["Анна Смирнова", "Олег Кузнецов"]}]})
+        ev = {**calendar_outlook.parse(out)[0], "online": True}
+        self.assertEqual(ev["attendees"], ["Анна Смирнова", "Олег Кузнецов"])
+        self.assertEqual(calendar_match.verdict(ev, names=["Пётр Орлов", "Участник 2"]), "no")  # the bug
+        calendar_outlook._remember_me(calendar_outlook.owner(out))
+        self.assertEqual(calendar_match.verdict(ev, names=["Пётр Орлов", "Участник 2"]), "unknown")
+        self.assertEqual(calendar_match.verdict(ev, names=["Пётр Орлов", "Анна Смирнова"]), "yes")
+        self.assertEqual(calendar_match.verdict(ev, names=["Пётр Орлов", "Игорь Белов"]), "no")
+        # the list alone (before the owner's name was read) is read as before
+        self.assertEqual(calendar_outlook.owner(json.dumps([])), "")
+        self.assertEqual(calendar_outlook.parse(json.dumps({"me": "X", "items": []})), [])
+
+    def test_a_stored_verdict_is_judged_again_with_the_owner_known(self):
+        """A recording judged another call when recorded (the user's own voice taken for a stranger) is named by
+        the calendar at once once the owner's name is known."""
+        update_settings({"my_name": "", "calendar_me": "Пётр Орлов"})
+        self.addCleanup(update_settings, {"calendar_me": ""})
+        mid = self._recording()
+        update_meeting_fields(mid, title="Звонок: Пётр Орлов", title_is_default=0, calendar_json=json.dumps(
+            {"title": "Ретро команды", "attendees": ["Анна Смирнова", "Олег Кузнецов"], "online": True,
+             "call_app": "teams", "sure": True, "match": False}))
+        _set(mid, recorded_at="2026-10-26 10:02:00", speakers_json=json.dumps({"S0": {"name": "Пётр Орлов"}, "S1": {"name": "Участник 2"}}))
+        why = []
+        self.assertEqual(calendar_ics.title_from_calendar(mid, evs=[], many=True, why=why), "Ретро команды")
+        self.assertEqual(why, [])
+        _set(mid, speakers_json=json.dumps({"S0": {"name": "Игорь Белов"}}))  # a stranger indeed
+        self.assertEqual(calendar_ics.title_from_calendar(mid, evs=[], many=True, why=why), "")
+        self.assertEqual(why, ["voices"])
 
 
 if __name__ == "__main__":

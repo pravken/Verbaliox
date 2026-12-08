@@ -204,7 +204,14 @@ async function loadQueue() {
 async function toggleQueuePause() {
   const res = await fetch('/api/queue/pause', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ paused: !state.queuePaused }) }).catch(() => null);
-  if (!res || !res.ok) { showError(t('errorGeneric')); return; }
+  if (!res || !res.ok) {
+    showError(t('errorGeneric'));
+    // the switch in the drawer goes back (its HTML is the same as before the click: not drawn again otherwise)
+    if (typeof qd !== 'undefined') qd.html = '';
+    renderQueuePanel();
+    renderStatusbar();  // the drawer too (renderQueuePanel draws only the side panel: a review)
+    return;
+  }
   state.queuePaused = !!(await res.json()).paused;
   renderQueuePanel();
   renderStatusbar();
@@ -222,12 +229,15 @@ async function cancelWholeQueue() {
   loadQueue();
 }
 
+const QUEUE_WHAT = { analysis: 'queueKindSection', tasks: 'queueKindTasks', title: 'queueKindTitle', check: 'queueKindCheck' };
 function queueKindLabel(q) {
   const lang = (q.lang || '').toUpperCase();
   if (q.kind === 'dub') return `${t('queueKindDub')} → ${lang}`;
   if (q.kind === 'translate') return `${t('queueKindTranslate')} → ${lang}`;
   if (q.kind === 'burn_subs') return `${t('queueKindBurnSubs')} (${lang})`;
   if (q.kind === 'cut') return t('queueKindCut');
+  // a section, the tasks, a title or a check made by hand (app/transcriber.run_section_job): what it makes
+  if (q.kind === 'analysis' && QUEUE_WHAT[q.what]) return t(QUEUE_WHAT[q.what]);
   if (q.kind === 'analysis') return t(q.follows ? 'queueKindAnalysisNext' : 'queueKindAnalysis');  // after its transcription
   if (q.kind === 'complete') return t('queueKindComplete');
   return t('queueKindTranscribe');
@@ -1603,8 +1613,12 @@ async function bulkTitlesFromCalendar() {
   await loadMeetingsList();
   libRefreshActiveIn(state.multi);
   const named = (data.named || []).length, missing = (data.missing || []).length;
-  showToast(t(missing ? 'bulkCalTitleSome' : 'bulkCalTitleDone').replace('{n}', () => named).replace('{m}', () => missing),
-    null, named ? (missing ? 'warning' : 'success') : 'warning');
+  // why the rest were not named (asked by a user: «0 named» said nothing of the reason)
+  const whyKeys = { none: 'bulkCalWhyNone', voices: 'bulkCalWhyVoices', no_date: 'bulkCalWhyNoDate', dictation: 'bulkCalWhyDictation' };
+  const why = Object.entries(data.reasons || {}).filter(([k, n]) => whyKeys[k] && n)
+    .map(([k, n]) => t(whyKeys[k]).replace('{n}', () => n)).join('; ');
+  showToast(t(missing ? 'bulkCalTitleSome' : 'bulkCalTitleDone').replace('{n}', () => named).replace('{m}', () => missing)
+    + (missing && why ? ` (${why})` : ''), null, named ? (missing ? 'warning' : 'success') : 'warning');
 }
 
 // A bulk action (not a deletion) that failed for some recordings: how many, and the reason of the first one

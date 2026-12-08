@@ -78,6 +78,16 @@ class WorkModesTest(unittest.TestCase):
             modes = work_modes.load()
             self.assertEqual(work_modes.by_id(modes, "mine")["name"], "My settings")
             self.assertEqual(work_modes._normalize({"id": "m1", "name": ""}, get_all_settings())["name"], "My mode")
+        # found on a PC: made while the page was Russian, the English page still said «Мои настройки»
+        with mock.patch("app.ui_lang.current", return_value="ru"):
+            self.assertEqual(work_modes.by_id(work_modes.load(), "mine")["name"], "Мои настройки")
+            self.assertEqual(work_modes.tray_label("en"), "Mode: My settings")
+        # a name the user typed stays as typed
+        modes = json.loads(get_all_settings()["work_modes"])
+        next(m for m in modes if m["id"] == "mine")["name"] = "Мой режим"
+        update_settings({"work_modes": json.dumps(modes, ensure_ascii=False)})
+        with mock.patch("app.ui_lang.current", return_value="en"):
+            self.assertEqual(work_modes.by_id(work_modes.load(), "mine")["name"], "Мой режим")
 
     def test_a_tray_pick_before_the_modes_are_made_keeps_the_users_settings(self):
         # the tray is up before the server makes the modes (run.py): its menu and a pick made then come first
@@ -253,6 +263,30 @@ class WorkModesTest(unittest.TestCase):
         self.assertEqual(work_modes.refresh(at(19, 1), [])["id"], "sum")
         self.assertEqual(work_modes.pick("rec", now=at(19, 2))["id"], "rec")
         self.assertEqual(work_modes.refresh(at(19, 3), [])["id"], "rec")
+
+    def test_a_call_ended_before_its_slot_keeps_the_meetings_mode_for_its_processing(self):
+        """Found in a review: the call ended 14:40, its mix was done 14:45, the transcription ran past 15:00; at the
+        end of the slot nothing was recording or mixing, and the summary took the settings of the mode after it."""
+        from app import app_status
+        from app.database import create_meeting, update_meeting_progress
+
+        work_modes.ensure()
+        work_modes.update("sum", {"rules": {"title": ["Демо"]}})
+        work_modes.pick("off")
+        tue = datetime(2026, 12, 1)
+        at = lambda h, m=0: (tue + timedelta(hours=h, minutes=m)).timestamp()  # noqa: E731
+        demo = _meeting("Демо", tue + timedelta(hours=14))
+        ui = dict(app_status._ui)
+        self.addCleanup(lambda: (app_status._ui.clear(), app_status._ui.update(ui)))
+        app_status._ui.update(recording=False, since=0.0)
+        self.assertEqual(work_modes.refresh(at(14, 10), [demo])["id"], "sum")
+        mid = create_meeting("Демо", "d.wav", "", source="recording",
+                             recorded_at=(tue + timedelta(hours=14, minutes=5)).strftime("%Y-%m-%d %H:%M:%S"))["id"]
+        update_meeting_progress(mid, status="transcribing")
+        self.addCleanup(update_meeting_progress, mid, status="completed")
+        self.assertEqual(work_modes.refresh(at(15, 1), [demo])["id"], "sum")  # its transcription goes on
+        update_meeting_progress(mid, status="completed")
+        self.assertEqual(work_modes.refresh(at(15, 20), [demo])["id"], "off")
 
     def test_picking_a_mode_tells_the_page(self):
         work_modes.ensure()

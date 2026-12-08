@@ -949,7 +949,9 @@ function rpHearToggle() {
 
 function rpHearStop() {
   const h = rp.hear;
-  if (!h || !h.audio || !h.playing) return;
+  // paused is false at once after play(); the «play» event that sets playing comes later (found in a review: stopped
+  // in between, both sounds went on)
+  if (!h || !h.audio || (!h.playing && h.audio.paused)) return;
   h.audio.pause();
   h.audio.currentTime = 0;
   h.playing = false;

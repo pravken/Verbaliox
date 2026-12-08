@@ -5,13 +5,15 @@
 // Звук → Текст → Голоса → Итоги, «Без итогов» and «Остановить»), «Импорт» (each file from the first second: its check,
 // its copy, then the steps of its recording), «Дальше» (the waiting jobs), «Готово сегодня» and «Пауза обработки».
 // The reasons the queue waits (a meeting, the pause after it, «Фоновая обработка») are jobsHold in static/js/pult.js.
-const qd = { open: false, html: '', chip: '', chipHtml: '', doneTimer: null, cancelAt: 0, seq: 0, imports: [], scrollImport: false };
+const qd = { open: false, html: '', chip: '', chipHtml: '', doneTimer: null, cancelAt: 0, seq: 0, imports: [], scrollImport: false,
+  seen: new Set(), importFailed: false };  // the recordings of the queue since it was last empty: «Готово» only when none of them failed
 
 const QD_STEPS = ['qdStepAudio', 'qdStepText', 'qdStepVoices', 'qdStepSummary'];
 const QD_STEP_OF = { queued: 0, downloading: 0, extracting_audio: 0, transcribing: 1, diarizing: 2, summarizing: 3 };
 const QD_CHAIN_KINDS = ['transcribe', 'complete', 'analysis'];
 const QD_ICON_FILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
 const QD_ICON_WAIT = '<svg class="q-wait-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" opacity=".45"/><path d="M10 9v6M14 9v6"/></svg>';
+const QD_ICON_IDLE = '<svg class="q-wait-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg>';
 const QD_ICON_DONE = '<svg class="q-wait-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.6 2.6L16 9.8"/></svg>';
 
 function qdMeeting(id) { return (state.meetings || []).find(m => m.id === id) || {}; }
@@ -39,8 +41,11 @@ function qdLeftMin(q, pct) {
   const tm = typeof jobTiming === 'function' && q.started_at ? jobTiming(q, pct) : null;
   return tm && tm.remaining != null ? Math.round(tm.remaining / 60) : null;
 }
+// A section, the tasks, a title or a check made by hand (app/transcriber.run_section_job): not a step of a
+// transcription, and with no percent of its own — its stage says how far it is
+function qdHand(q) { return !!(q && q.hand); }
 function qdLabel(q) {
-  return QD_CHAIN_KINDS.includes(q.kind) ? t(QD_STEPS[qdStep(q)]) : queueKindLabel(q);
+  return QD_CHAIN_KINDS.includes(q.kind) && !qdHand(q) ? t(QD_STEPS[qdStep(q)]) : queueKindLabel(q);
 }
 // The state of a waiting job, as the queue's window said it
 function qdWaitText(q) {
@@ -57,7 +62,13 @@ function qdRing(pct) { return `<span class="q-ring" style="--p:${Math.max(0, Mat
 function qdImportStart(list, phase) {
   const rows = list.map(x => ({ id: ++qd.seq, name: x.name || '', size: x.size || 0, phase, pct: 0, mids: [], error: '', at: Date.now() }));
   qd.imports.push(...rows);
-  if (qd.imports.length > 30) qd.imports.splice(0, qd.imports.length - 30);
+  // at most 30 rows: the settled ones go first (found in a review: more than 30 files at once lost the first rows,
+  // still being copied)
+  while (qd.imports.length > 30) {
+    const i = qd.imports.findIndex(qdImportSettled);
+    if (i < 0) break;
+    qd.imports.splice(i, 1);
+  }
   openQueueDrawer(true);
   renderQueueChip();  // the import at once, over a «Готово» of the job before that was still shown
   return rows;
@@ -77,6 +88,7 @@ function qdImportMade(rows, created) {
 }
 function qdImportFailed(rows, text) {
   rows.forEach(row => { row.phase = 'error'; row.error = text || t('errorGeneric'); });
+  qd.importFailed = true;
   qdImportChanged();
 }
 function qdImportDrop(rows) {
@@ -163,14 +175,18 @@ function renderQueueChip() {
   if (items.length || busy.length) {
     clearTimeout(qd.doneTimer);
     qd.doneTimer = null;
+    items.forEach(q => qd.seen.add(q.id));
   }
+  // «Готово» only when what was done went well: not after a failed job, a failed import or a file already there
+  const wentWrong = () => [...qd.seen].some(id => ['failed', 'cancelled'].includes(qdMeeting(id).status))
+    || qd.importFailed;
   if (run) {
     const pct = qdPct(run), mins = run.cancelling ? null : qdLeftMin(run, pct);
     const left = mins == null ? '' : mins < 1 ? t('qChipLeftUnder') : t('qChipLeft').replace('{n}', () => mins);
     kind = 'run';
-    lead = qdRing(pct);
-    long = run.cancelling ? t('queueCancelling') : `${qdLabel(run)} ${pct}%${left ? ` · ${left}` : ''}`;
-    short = `${pct}%`;
+    lead = qdHand(run) ? '<span class="q-ring q-spin" aria-hidden="true"></span>' : qdRing(pct);
+    long = run.cancelling ? t('queueCancelling') : qdHand(run) ? qdLabel(run) : `${qdLabel(run)} ${pct}%${left ? ` · ${left}` : ''}`;
+    short = qdHand(run) ? '…' : `${pct}%`;
     tip = `${run.title || ''} · ${long}`;
   } else if (busy.length) {
     const row = busy.find(r => r.phase === 'copy' || r.phase === 'save') || busy[0];
@@ -186,17 +202,29 @@ function renderQueueChip() {
     long = jobsHoldShort() || t('islandWaiting');
     short = String(items.length);
     tip = jobsHold() || long;
-  } else if (qd.chip && qd.chip !== 'done' && !qd.doneTimer && Date.now() - qd.cancelAt > 20000) {
+  } else if (qd.chip && qd.chip !== 'done' && qd.chip !== 'idle' && !qd.doneTimer && Date.now() - qd.cancelAt > 20000
+             && !wentWrong()) {
     // the last job ended while the chip was in sight: «Готово» for a moment
     kind = 'done';
     lead = QD_ICON_DONE;
     long = short = t('islandDone');
     tip = long;
     qd.doneTimer = setTimeout(() => { qd.doneTimer = null; qd.chip = ''; renderQueueChip(); }, 2600);
+    qd.seen.clear();
+    qd.importFailed = false;
   } else if (qd.doneTimer) {
     return;  // «Готово» is shown
+  } else {
+    // nothing in work: the chip stays, so the queue opens at any time (its pause, what was done today; asked by the user)
+    const paused = !!state.queuePaused;
+    kind = 'idle';
+    qd.seen.clear();
+    qd.importFailed = false;
+    lead = paused ? QD_ICON_WAIT : QD_ICON_IDLE;
+    long = short = t(paused ? 'qChipPaused' : 'qChipIdle');
+    tip = t(paused ? 'qChipPausedTip' : 'qChipIdleTip');
   }
-  const moreN = kind === 'done' ? 0 : kind === 'wait' ? 0 : more;
+  const moreN = kind === 'run' ? more : 0;
   const html = kind ? `${lead}<span class="q-long">${escapeHtml(long)}</span><span class="q-short">${escapeHtml(short)}</span>`
     + (moreN ? `<span class="q-more">${escapeHtml(t('islandMore').replace('{n}', () => moreN))}</span>` : '') : '';
   const sig = kind + html;
@@ -218,7 +246,8 @@ function queueCancelled() { qd.cancelAt = Date.now(); }
 function qdNowHtml(run) {
   const m = qdMeeting(run.id);
   const pct = qdPct(run);
-  const chain = QD_CHAIN_KINDS.includes(run.kind);
+  const hand = qdHand(run);
+  const chain = QD_CHAIN_KINDS.includes(run.kind) && !hand;
   const follow = qdFollower(run);
   const step = chain ? qdStep(run) : -1;
   // «Итоги» comes only when an analysis follows (or runs)
@@ -239,8 +268,8 @@ function qdNowHtml(run) {
     + `<div class="qd-title"><button type="button" class="qd-n" ${pageCall('click', 'queueOpen', [run.id])} title="${escapeHtml(t('jobsOpenTip').replace('{title}', () => run.title || ''))}">${escapeHtml(run.title || '')}</button>`
     + `<span class="qd-kind">${escapeHtml(queueKindLabel(run))}</span></div>`
     + steps
-    + `<div class="qd-prog"><i style="width:${Math.max(2, pct)}%"></i></div>`
-    + `<div class="qd-meta"><span class="qd-stage">${escapeHtml(stage)} · ${pct}%</span><span class="qd-left">${escapeHtml(left)}</span></div>`
+    + (hand ? '<div class="qd-prog qd-busy"><i></i></div>' : `<div class="qd-prog"><i style="width:${Math.max(2, pct)}%"></i></div>`)
+    + `<div class="qd-meta"><span class="qd-stage">${escapeHtml(stage)}${hand ? '' : ` · ${pct}%`}</span><span class="qd-left">${escapeHtml(hand ? '' : left)}</span></div>`
     + `<div class="qd-acts">`
     + `<button type="button" class="st-btn st-btn-sm qd-skip" ${skipOn ? pageCall('click', 'cancelQueueAnalysis', [Number(run.id) || 0]) : 'disabled'} title="${escapeHtml(skipTip)}">${escapeHtml(t('qdSkipSummary'))}</button>`
     + `<button type="button" class="st-btn st-btn-sm qd-stop" ${run.cancelling ? 'disabled' : pageCall('click', cancel.fn, [Number(run.id) || 0])} title="${escapeHtml(cancel.tip)}">${escapeHtml(t('qdStop'))}</button>`
@@ -310,7 +339,9 @@ function renderQueueDrawer() {
     html += `<div class="qd-sec">${escapeHtml(t('qdNext'))} <span class="qd-dim">${next.length}</span></div>`
       + `<div class="qd-list qd-next">${next.map(qdNextRow).join('')}</div>`;
   }
-  if (!run && !next.length && !qd.imports.length && !models.length) html += `<div class="qd-note qd-empty">${escapeHtml(t('jobsSubEmpty'))}</div>`;
+  if (!run && !next.length && !qd.imports.length && !models.length) {
+    html += `<div class="qd-empty"><b>${escapeHtml(t('qdIdle'))}</b><span>${escapeHtml(t(state.queuePaused ? 'qdIdlePaused' : 'qdIdleHint'))}</span></div>`;
+  }
   if (done.length) {
     html += `<div class="qd-sec">${escapeHtml(t('qdDone'))} <span class="qd-dim">${done.length}</span></div>`
       + `<div class="qd-list qd-done">${done.map(qdDoneRow).join('')}</div>`;

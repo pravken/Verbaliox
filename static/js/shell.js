@@ -475,6 +475,9 @@ async function shellRecordStop() {
 }
 
 function showQuickRecDone(first, clock) {
+  // in the studio the capsule gives way (hidden, inert) and the studio shows the recording itself: the bubble under
+  // the capsule would be invisible there and appear later out of place (a review)
+  if (state.appView === 'studio') return;
   _quickRecResult = first || null;
   document.getElementById('tb-rec-saved-time').textContent = clock || '';
   document.getElementById('tb-rec-open').classList.toggle('hidden', !first);
@@ -517,6 +520,10 @@ function updateRecordButtonState() {
   const wrap = document.getElementById('tb-rec-wrap');
   wrap.classList.toggle('tb-rec-live', recording);
   wrap.classList.toggle('tb-rec-here', here);
+  // in the studio its own «Начать запись» / «Остановить» and timer are right below: the capsule gives way there, keeping its
+  // place so nothing beside it moves (a PC check: two start buttons on one screen)
+  wrap.classList.toggle('tb-rec-away', inStudio);
+  wrap.toggleAttribute('inert', inStudio);
   const tip = recording ? t('tbRecOpenStudio') : t('tipTbRecord');
   btn.title = here ? '' : tip;
   btn.setAttribute('aria-label', tip);  // in its idle state the button is a dot without words
@@ -743,7 +750,7 @@ function renderStatusbar() {
   const pct = run ? (m.progress ?? run.progress ?? 0) : 0;
   const more = items.length - (run ? 1 : 0);
   q.textContent = run
-    ? `${queueKindLabel(run)} · ${pct}% — «${run.title}»${more ? ` · ${t('sbQueueMore').replace('{n}', () => more)}` : ''}`
+    ? `${queueKindLabel(run)}${run.hand ? '' : ` · ${pct}%`} — «${run.title}»${more ? ` · ${t('sbQueueMore').replace('{n}', () => more)}` : ''}`
     : state.queuePaused ? t('sbQueuePaused').replace('{n}', () => items.length)
     : holdPause() ? t('sbQueuePause').replace('{time}', () => holdClock()).replace('{n}', () => items.length)
     : state.queueMeeting ? t('sbQueueMeeting').replace('{n}', () => items.length)

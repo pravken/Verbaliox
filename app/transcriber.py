@@ -355,6 +355,8 @@ def _job_priority(fn: Callable, args: tuple) -> int:
     if fn is _run_dub_job:
         return KIND_PRIORITY["dub"]
     if fn is _run_side_job and len(args) > 2:
+        if args[2] is _section_runner:
+            return -1  # made by hand on the page, its request waits: next after the job running
         return 1 if args[2] in (_resplit_runner, _merge_runner) else 2
     return 2
 
@@ -536,7 +538,7 @@ def cancel_waiting(meeting_id: int) -> bool:
         # a job on a finished transcript (an analysis, a translation, a dub) waiting, e.g. in the economy mode:
         # the recording goes back as it was — a failed or cancelled one does not become «completed», whose
         # sound the retention setting deletes (found in review)
-        if entry["kind"] == "analysis":
+        if entry["kind"] == "analysis" and not entry.get("hand"):
             from app import meeting_guard
 
             meeting_guard.done(meeting_id)  # cancelled by the user: not started again by itself
@@ -843,6 +845,15 @@ def analysis_cancelled(meeting_id: int) -> bool:
         return meeting_id in _analysis_cancelled
 
 
+def _analysis_finished(meeting_id: int) -> None:
+    """The analysis itself is done; its row stays for the title and the note after it. A cancel from now on stops
+    those, the analysis is not marked as cancelled (cancel_analysis)."""
+    with _jobs_lock:
+        for q in _queue:
+            if q["id"] == meeting_id and q.get("follows"):
+                q["analysed"] = True
+
+
 def _end_analysis(meeting_id: int) -> None:
     """The analysis after the transcription is over (done, or deferred to the end of a meeting): its entry goes."""
     with _jobs_lock:
@@ -868,7 +879,10 @@ def cancel_analysis(meeting_id: int) -> bool:
                 cancel_scope.abort(_running_thread)
     if follow is None and own is None:
         return False
-    meeting_guard.skip(meeting_id)
+    if own is not None and own.get("hand"):  # a section made by hand: the automatic analysis is left as it was
+        return cancel_waiting(meeting_id) or request_cancel(meeting_id)
+    if not (follow is not None and follow.get("analysed")):  # done already: only the steps after it stop
+        meeting_guard.skip(meeting_id)
     if follow is not None:
         print(f"[queue] meeting {meeting_id}: the analysis after the transcription was cancelled by the user", flush=True)
         _publish_queue_changed()
@@ -915,29 +929,52 @@ def _run_job(meeting_id: int, token: Optional[int] = None) -> None:
     except _PausedAway:
         again = paused = True
     finally:
+        # Sent back (a pause, the captions' wait): queued again under the same lock it leaves its old row by, so
+        # nothing takes the recording in between (found in a review: a section asked meanwhile took it, the queuing
+        # again failed unseen, and the transcription was lost). Cancelled meanwhile: not queued again.
+        analysis = _analysis_planned(meeting_id) if again else False
+        token = None
+        cancelled_now = False
         _queue_finish(meeting_id)
         with _jobs_lock:
-            _active_jobs.discard(meeting_id)
+            if again and meeting_id in _cancel_requested:
+                again = paused = False
+                cancelled_now = True
             _cancel_requested.discard(meeting_id)
             _analysis_cancelled.discard(meeting_id)  # queued again, meeting_guard.skip keeps it cancelled
-            if not again:  # queued again it keeps «Начать сейчас» given during the meeting, and the processor
+            _forced_captions.discard(meeting_id)
+            if again:  # it keeps «Начать сейчас» given during the meeting, and the processor
+                _active_jobs.add(meeting_id)
+                token = _queue_add(meeting_id, "transcribe")
+                if analysis:
+                    _add_follow(meeting_id, token)
+            else:
+                _active_jobs.discard(meeting_id)
                 _forced.discard(meeting_id)
                 _gpu_failed.discard(meeting_id)
                 _manual.discard(meeting_id)
-            _forced_captions.discard(meeting_id)
             queue_empty = not _active_jobs
+        if cancelled_now:
+            from app.database import update_meeting_progress
+
+            resumed = _resume.pop(meeting_id, None) is not None
+            partial = resumed and _index_partial(meeting_id)
+            update_meeting_progress(meeting_id, status="cancelled", progress=0, error_message="",
+                                    stage_text="Обработка отменена" + (": показана часть, распознанная до отмены" if partial else ""))
+            _publish_queue_changed()
+            return
         if again:
+            from app.database import update_meeting_progress
+
             if paused:
                 print(f"[queue] meeting {meeting_id}: paused; back in the queue, goes on from where it was", flush=True)
+                update_meeting_progress(meeting_id, status="queued", stage_text=PAUSED_STAGE)
                 _let_models_go()
             else:
                 print(f"[queue] meeting {meeting_id}: the video card failed; queued again to wait for the live captions "
                       f"(their model would be loaded twice on the processor)", flush=True)
-            if paused:
-                enqueue_meeting_job(meeting_id, manual=meeting_id in _manual,
-                                    progress={"status": "queued", "stage_text": PAUSED_STAGE})
-            else:
-                enqueue_meeting_job(meeting_id, manual=meeting_id in _manual)
+            _submit_job(token, _run_job, meeting_id)
+            _publish_queue_changed()
             return  # exports wait for the transcript
         if queue_empty:
             try:  # a driver failing here (after sleep) must not skip the exports below
@@ -1073,21 +1110,35 @@ def _run_side_job(meeting_id: int, back: str, runner, *args, token: Optional[int
     if _skip_dropped(meeting_id, token):  # taken out of the queue while it waited (cancel_waiting)
         return
     _queue_start(meeting_id)
+    # a task asked by hand (a title, a section, a check: run_section_job) tells its outcome to its request: the
+    # recording gets back its own texts, a failure's reason or «Готово…» (found in a review: «Анализ готов» or the
+    # request's error took their place)
+    before = args[-1].get("before") if runner is _section_runner and args and isinstance(args[-1], dict) else None
     try:
         done_text = runner(meeting_id, *args)
-        update_meeting_progress(meeting_id, status=back, progress=100, stage_text=done_text, error_message="")
+        if before is not None:
+            update_meeting_progress(meeting_id, status=back, **before)
+        else:
+            update_meeting_progress(meeting_id, status=back, progress=100, stage_text=done_text, error_message="")
     except JobCancelled:
-        update_meeting_progress(meeting_id, status=back, progress=100, stage_text=_SIDE_JOB_NAMES[runner][1], error_message="")
+        if before is not None:
+            update_meeting_progress(meeting_id, status=back, **before)
+        else:
+            update_meeting_progress(meeting_id, status=back, progress=100, stage_text=_SIDE_JOB_NAMES[runner][1], error_message="")
     except Exception as e:
         tb = traceback.format_exc()
         print(tb, flush=True)  # the details stay in the log; the recording keeps what the user can read
-        update_meeting_progress(
-            meeting_id,
-            status=back,
-            progress=100,
-            stage_text=f"Ошибка ({_SIDE_JOB_NAMES[runner][0]}): {str(e)[:140]}",
-            error_message=str(e)[:600],
-        )
+        if before is not None:
+            update_meeting_progress(meeting_id, status=back, **before)
+        else:
+            why = str(getattr(e, "detail", "") or e)  # an HTTPException's own text, not «503: …»
+            update_meeting_progress(
+                meeting_id,
+                status=back,
+                progress=100,
+                stage_text=f"Ошибка ({_SIDE_JOB_NAMES[runner][0]}): {why[:140]}",
+                error_message=why[:600],
+            )
     finally:
         _queue_finish(meeting_id)
         with _jobs_lock:
@@ -1397,7 +1448,10 @@ def _analysis_runner(meeting_id: int, asked: bool = False) -> str:
         cancel_scope.reset(threading.get_ident())
         if asked:  # one asked for has no mark of its own yet
             meeting_guard.defer(meeting_id, asked=True)
-        return "Анализ — после окончания встречи"  # still marked: done when the meeting ends
+        # still marked; check() may send it again: after the meeting, or after «Пауза» (broken off by the pause, it was
+        # never sent again until the next meeting ended: found in a review)
+        meeting_guard.came_back(meeting_id)
+        return "Анализ — после паузы" if _paused[0] else "Анализ — после окончания встречи"
     meeting_guard.done(meeting_id)
     notes = _after_transcription(meeting_id, segments, speakers, lang, settings, first=False)
     err = ((get_meeting(meeting_id) or {}).get("summaries") or {}).get("error")
@@ -1480,8 +1534,106 @@ def enqueue_analysis_job(meeting_id: int, asked: bool = False) -> bool:
     return True
 
 
+# A section of the analysis the user made or made again on the page («Пересоздать анализ», a question): a job of the
+# queue as the others (asked by the user: it was not in the queue, the recording showed no status nor progress, and
+# it ran beside a transcription on the same video card). Its row is an «Анализ» with «Отменить»; it goes next after
+# the job running (a hand job, not held by a meeting nor by «Фоновая обработка»). The page's request waits for it.
+class SectionBusy(Exception):
+    """The recording has another job in the queue (a transcription, a translation…): the section waits for none.
+    With a text: why the queue takes no job now (paused, «Только запись»), said to the user."""
+
+
+def _section_runner(meeting_id: int, work: Callable[[Callable[[str], None]], Any], box: Dict[str, Any]) -> str:
+    def stage(text: str) -> None:
+        update_meeting_progress(meeting_id, stage_text=text)
+
+    stage("Анализ...")
+    try:
+        box["result"] = work(stage)
+    except BaseException as e:  # noqa: BLE001 - the page's request gets it
+        if _cancel_wanted(meeting_id):  # broken off by «Отменить»: whatever the model's request raised
+            box["error"] = JobCancelled()
+            raise JobCancelled() from e
+        box["error"] = e
+        raise
+    if _cancel_wanted(meeting_id):
+        box.pop("result", None)
+        box["error"] = JobCancelled()
+        raise JobCancelled()
+    return "Анализ готов"
+
+
+def run_section_job(meeting_id: int, work: Callable[[Callable[[str], None]], Any], what: str = "analysis") -> Any:
+    """Runs work(stage) as a job of the queue and returns what it returned (its error is raised here; JobCancelled
+    when the user cancelled it in the queue, waiting or running). SectionBusy when the recording has a job already.
+    what: the row's name on the page ("analysis", "tasks", "title", "check")."""
+    if threading.current_thread().name.startswith("whisper_worker"):
+        # called from a job of the queue itself (the worker would wait for itself): it is that job's work already
+        return work(lambda text: update_meeting_progress(meeting_id, stage_text=text))
+    # the queue takes no job now: said at once, not a request held for the whole pause (found in a review)
+    from app import economy
+
+    if _paused[0]:
+        raise SectionBusy("Очередь на паузе: продолжите её, чтобы выполнить задачу")
+    if economy.on():
+        raise SectionBusy("Режим «Только запись»: задачи модели выполнятся после его окончания")
+    box: Dict[str, Any] = {}
+    back = _status_to_return(meeting_id)
+    bare = 0  # looks at the recording taken with no entry of its own (only the moment a job ends: then it is busy)
+    while True:
+        # several sections asked at once (the page allows it): one after another, each its own job; a job of another
+        # kind (a transcription, a translation) is not waited for
+        with _jobs_lock:
+            if meeting_id not in _active_jobs:
+                _active_jobs.add(meeting_id)
+                break
+            mine = [q for q in _queue if q["id"] == meeting_id]
+            bare = 0 if mine else bare + 1
+            if (mine and not all(q.get("hand") for q in mine)) or bare > 10:
+                raise SectionBusy()
+        time.sleep(0.2)
+        back = _status_to_return(meeting_id)
+    with _jobs_lock:
+        _cancel_requested.discard(meeting_id)
+        token = _queue_add(meeting_id, "analysis", "", back)
+        _queue[-1].update({"hand": True, "prio": -1, "what": what})
+    cur = get_meeting(meeting_id) or {}
+    box["before"] = {"progress": int(cur.get("progress") or 0), "stage_text": cur.get("stage_text") or "",
+                     "error_message": cur.get("error_message") or ""}
+    update_meeting_progress(meeting_id, status="summarizing", progress=0, stage_text="Анализ в очереди...",
+                            error_message="", return_status=back)
+    _submit_job(token, _run_side_job, meeting_id, back, _section_runner, work, box)
+    _publish_queue_changed()
+    # the request ends with the job: its entry gone (the recording's status given back) and the recording free for the
+    # next one; taken out of the queue while it waited (cancel_waiting), the job never ran
+    while True:
+        with _jobs_lock:
+            entry = next((q for q in _queue if q.get("n") == token), None)
+            if entry is None:
+                break
+            waiting = not entry.get("started_at") and _running_id != meeting_id
+        # the pause or «Только запись» began while it waited: the request is answered now, not held for the whole of it
+        # (found in a review); the job leaves the queue and the recording shows what it showed before
+        if waiting and (_paused[0] or economy.on()) and cancel_waiting(meeting_id):
+            update_meeting_progress(meeting_id, status=back, **box["before"])
+            raise SectionBusy("Очередь на паузе: продолжите её, чтобы выполнить задачу" if _paused[0]
+                              else "Режим «Только запись»: задачи модели выполнятся после его окончания")
+        time.sleep(0.1)
+    for _ in range(30):  # the job lets the recording go right after its entry
+        with _jobs_lock:
+            if meeting_id not in _active_jobs or not box:
+                break
+        time.sleep(0.1)
+    if "error" in box:
+        raise box["error"]
+    if "result" not in box:
+        raise JobCancelled()
+    return box["result"]
+
+
 # runner -> (name for error messages, text after a cancel)
 _SIDE_JOB_NAMES = {
+    _section_runner: ("анализ", "Анализ отменён"),
     _analysis_runner: ("анализ", "Анализ отменён"),
     _complete_runner: ("дополнение заметки", "Дополнение заметки отменено"),
     _resplit_runner: ("разделение участников", "Разделение участников отменено"),
@@ -1895,9 +2047,10 @@ def _rest_of_sound(wav_path: Path, offset: float) -> Path:
     rest = wav_path.with_name(wav_path.stem + "_rest.wav")
     with sf.SoundFile(str(wav_path)) as src:
         src.seek(min(src.frames, int(offset * src.samplerate)))
-        data = src.read(dtype="float32")
-        sr = src.samplerate
-    sf.write(str(rest), data, sr, subtype="PCM_16")
+        # in blocks of a minute: the rest of a long recording read at once took hundreds of megabytes
+        with sf.SoundFile(str(rest), "w", samplerate=src.samplerate, channels=src.channels, subtype="PCM_16") as dst:
+            for block in src.blocks(blocksize=src.samplerate * 60, dtype="int16"):
+                dst.write(block)
     return rest
 
 
@@ -2519,9 +2672,10 @@ def _analysis_step(meeting_id: int, settings: Dict[str, str], auto_summary: bool
     if auto_summary and not no_analysis and segments:
         if meeting_guard.skipped(meeting_id):
             no_analysis = True
-        elif meeting_guard.busy():  # read now: the mode may have been turned on during the transcription
+        elif meeting_guard.busy() or _paused[0]:  # read now: the mode may have been turned on during the transcription
             # a meeting is going on (recording, or the calendar): the analysis model would slow it down,
-            # the recording is analysed when it ends (asked by the user)
+            # the recording is analysed when it ends (asked by the user). «Пауза» pressed just before: the same,
+            # done after it (found in a review: the whole analysis ran during the pause)
             meeting_guard.defer(meeting_id)
             deferred = True
         elif not _begin_analysis(meeting_id):  # cancelled just now
@@ -2530,6 +2684,7 @@ def _analysis_step(meeting_id: int, settings: Dict[str, str], auto_summary: bool
             analysed = True
             with meeting_guard.guard(meeting_id):
                 _auto_analysis(meeting_id, settings, segments, speakers, lang)
+            _analysis_finished(meeting_id)
             if analysis_cancelled(meeting_id) and not _cancel_wanted(meeting_id):
                 no_analysis = True
                 cancel_scope.reset(threading.get_ident())  # broken off: the steps after it are not cut off by it
@@ -2567,6 +2722,7 @@ def _process_meeting_job(meeting_id: int) -> None:
 
     _pause_away.add(meeting_id)  # «Пауза» sends it back to the queue until its transcript is saved
     asr_result: Optional[Dict[str, Any]] = None  # the recognition done, kept by a pause during the split by voices
+    resumed_from: Optional[Dict[str, Any]] = None  # what an earlier pause kept, given back if paused again before more is done
     asr_model = ""
     try:
         # 1. Extract 16kHz mono WAV + Studio Voice Denoising & Loudness Normalization
@@ -2691,6 +2847,7 @@ def _process_meeting_job(meeting_id: int) -> None:
             done_before: List[Dict[str, Any]] = [dict(x) for x in prev["segments"]] if prev else []
             offset = float(prev.get("until") or 0.0) if prev and not prev.get("complete") else 0.0
             asr_model = model_name
+            resumed_from = prev
             if prev:
                 print(f"[queue] meeting {meeting_id}: goes on after a pause from {format_timestamp(offset)}"
                       + (" (recognized already)" if prev.get("complete") else ""), flush=True)
@@ -2801,6 +2958,7 @@ def _process_meeting_job(meeting_id: int) -> None:
                 if device == "cuda" and _whisper_cache["key"] != (model_name, device, compute_type):
                     _wait_for_vram_after_live(meeting_id, model_name)
                 whisper_model, reused = _get_whisper_model(model_name, device, compute_type)
+                _check_cancel(meeting_id)  # a pause pressed while the model loaded (see below)
 
                 # `hotwords` is applied to every 30s window; `initial_prompt` would only affect the first
                 # window because condition_on_previous_text is disabled.
@@ -2830,7 +2988,12 @@ def _process_meeting_job(meeting_id: int) -> None:
                 kept = len(whisper_done)
 
                 try:
+                    # «Пауза» and «Отменить» are also heard between the steps before the first phrase: the load of the
+                    # model, the cut of the rest of the sound and the VAD of all of it (in _start_transcription) took
+                    # 24 s on 2.4 h of sound, all that while a pause pressed then waited (found on a PC)
+                    _check_cancel(meeting_id)
                     segments_iter, info = _start_transcription(whisper_model, asr_wav, batch_size=batch_size, **decode)
+                    _check_cancel(meeting_id)
                     raw_segments = _collect_segments(meeting_id, segments_iter, total_dur, out=whisper_done, offset=offset)
                 except JobCancelled:
                     raise
@@ -2851,6 +3014,10 @@ def _process_meeting_job(meeting_id: int) -> None:
                         asr_wav.unlink(missing_ok=True)
 
                 detected_lang = getattr(info, "language", None) or (language or "ru")
+                if not raw_segments and not language:
+                    # nothing was said (silence, a tone): Whisper's guess from no speech is random, and the list showed
+                    # «NN» (Norwegian) for 30 s of silence (found on a PC)
+                    detected_lang = "ru"
 
             # a pause from now on keeps the whole recognition: after it only the split by voices is done again
             asr_result = {"model": model_name, "segments": [dict(x) for x in raw_segments], "complete": True,
@@ -3035,6 +3202,8 @@ def _process_meeting_job(meeting_id: int) -> None:
         elif done and asr_model:
             _resume[meeting_id] = {"model": asr_model, "segments": [dict(x) for x in done],
                                    "until": float(done[-1]["end"])}
+        elif resumed_from:
+            _resume[meeting_id] = resumed_from  # paused again before anything new was recognized
         print(f"[queue] meeting {meeting_id}: paused"
               + (f" after {format_timestamp(_resume[meeting_id].get('until') or 0)} recognized" if meeting_id in _resume
                  and not _resume[meeting_id].get("complete") else " with its recognition done" if asr_result else ""),

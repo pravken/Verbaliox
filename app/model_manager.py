@@ -91,6 +91,7 @@ _setup_lock = threading.Lock()
 # «Отменить» of the drawer «Модели» (POST /api/models/setup/cancel): the download stops at its next piece
 _setup_cancel = threading.Event()
 CANCELLED_TEXT = "Загрузка отменена"
+STOPPED_TEXT = "Загрузка остановлена: обработка записи отменена или приостановлена"
 
 
 class DownloadCancelled(Exception):
@@ -329,8 +330,10 @@ def _download_hf_repo_with_progress(
                                 _log(f"{label}: скачано {dl_mb} / {total_mb} МБ ({int(ratio * 100)}%)")
                             if on_progress:
                                 on_progress(dl_mb, total_mb)
-            except DownloadCancelled:
-                tmp_file.unlink(missing_ok=True)  # a cancelled piece is not kept: the disk gets its room back
+            except BaseException:
+                # not kept: a download starts each file again (a cancel, a pause of the queue, a failed connection),
+                # and the disk gets its room back
+                tmp_file.unlink(missing_ok=True)
                 raise
 
             if dest_file.exists():
@@ -448,13 +451,31 @@ def ensure_whisper_model(model_id: str, on_progress: Optional[Callable[[float, f
         time.sleep(1)
         if is_whisper_model_installed(model_id):
             return
+    stopped = {"by_job": False}
+
+    def progress(mb: float, total: float) -> None:
+        try:
+            if on_progress:
+                on_progress(mb, total)
+        except BaseException:
+            stopped["by_job"] = True  # the recording was cancelled or the queue paused: not an error of the download
+            raise
+
     try:
         _log(f"Скачивание модели {item['name']} для обработки записи")
         _download_hf_repo_with_progress(repo_id=item["repo_id"], revision=item["revision"], target_dir=_whisper_model_dir(model_id), label=item["name"],
-                                        base_pct=2, span_pct=97, on_progress=on_progress)
+                                        base_pct=2, span_pct=97, on_progress=progress)
         _log(f"Модель {item['name']} скачана")
         _setup_state.update({"active": False, "progress": 100})
+    except DownloadCancelled:
+        _log(CANCELLED_TEXT)
+        _setup_state.update({"active": False, "status": CANCELLED_TEXT, "error": "", "cancelled": True, "progress": 0})
+        raise
     except Exception as e:
+        if stopped["by_job"]:
+            _log(STOPPED_TEXT)
+            _setup_state.update({"active": False, "status": STOPPED_TEXT, "error": "", "progress": 0})
+            raise
         _setup_state.update({"active": False, "status": f"Ошибка загрузки: {e}", "error": str(e)})
         raise
 

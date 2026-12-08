@@ -93,7 +93,13 @@ function wmRelabel() {
 function wmModes() { return (WM.data && WM.data.modes) || []; }
 function wmMode(id) { return wmModes().find(m => m.id === id) || null; }
 function wmInForce() { return WM.data ? wmMode(WM.data.effective.id) : null; }
-function wmName(m) { return !m ? '' : m.name || t(`wmName_${m.id}`); }
+// The mode the program made from the settings keeps the name of that day's language: shown in today's (the English
+// page said «Мои настройки», found on a PC); a name the user typed stays as typed
+function wmName(m) {
+  if (!m) return '';
+  if (m.id === 'mine' && (m.name === 'Мои настройки' || m.name === 'My settings')) return t('impPresetMine');
+  return m.name || t(`wmName_${m.id}`);
+}
 function wmIcon(m) { return WM_ICONS[(m && m.icon) || 'custom'] || WM_ICONS.custom; }
 
 // «Без записи»: the calls and the meetings the program notices pass silently (no «Записать?» in the strip)
@@ -225,6 +231,25 @@ function wmBasicMenu(el) {
   setTimeout(() => openTextMenuAt(items, r.right, r.bottom + 6, { owner: el, right: true }), 0);
 }
 
+// The block of the modes in «Сегодня» folded to one row or unfolded with its cards and steps; the choice is kept in
+// this browser (folded unless unfolded once)
+const WM_FOLD_KEY = 'verbaliox_modes_open';
+function wmFoldOpen() { try { return localStorage.getItem(WM_FOLD_KEY) === '1'; } catch (e) { return false; } }
+function wmFoldApply() {
+  const box = document.getElementById('td-mode'), btn = document.getElementById('td-mode-more');
+  if (!box || !btn) return;
+  const open = wmFoldOpen();
+  box.classList.toggle('wm-min', !open);
+  btn.setAttribute('aria-expanded', String(open));
+  const label = document.getElementById('td-mode-more-t');
+  label.dataset.i18n = open ? 'wmFold' : 'wmUnfold';
+  label.textContent = t(label.dataset.i18n);
+}
+function wmFoldToggle() {
+  try { localStorage.setItem(WM_FOLD_KEY, wmFoldOpen() ? '0' : '1'); } catch (e) {}
+  wmFoldApply();
+}
+
 function renderModeStrip() {
   renderModeBasic();
   const box = document.getElementById('td-mode');
@@ -232,7 +257,7 @@ function renderModeStrip() {
   const m = wmInForce();
   if (!m) { box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
-  const eff = WM.data.effective, auto = m.record !== 'none' && m.record !== 'manual';
+  const eff = WM.data.effective;
   const screenOk = !!WM.data.screen_supported;
   const when = [wmLi(m.record !== 'none', t(`wmRec_${m.record}`), 'wmOff_record'), wmLi(m.record !== 'none', t('wmPresetLine').replace('{name}', () => wmPresetName(m.preset)))];
   if (m.screen === 'none') when.push(wmLi(false, '', 'wmOff_screen'));
@@ -246,8 +271,11 @@ function renderModeStrip() {
   const after = [wmLi(tx, t(`wmTx_${m.transcribe}`), 'wmOff_tx'), wmLi(tx && !!m.summary, wmSummaryLabel(m.summary), 'wmOff_summary'),
     wmLi(tx && m.note, t('wmNoteOn'), 'wmOff_note')];
   const why = eff.reason === 'hand' ? '' : `<span class="wm-why">${escapeHtml(wmReason(eff))}</span>`;
-  const sub = m.record === 'none' ? t('wmSubNone') : auto ? t('wmSubAuto') : t('wmSubManual');
-  const head = `<b>${escapeHtml(t('wmModeTitle').replace('{name}', () => wmName(m)))}</b>${why}<span class="wm-sub">${escapeHtml(sub)}</span>`;
+  // the title and why it is in force; what it does shows only folded, when the cards are out of sight (unfolded, its
+  // card right below says it: a PC check, the line repeated it)
+  const head = `<span class="wm-plan-ic">${wmIcon(m)}</span><b>${escapeHtml(t('wmModeTitle').replace('{name}', () => wmName(m)))}</b>`
+    + `<span class="wm-plan-does">${escapeHtml(wmDoes(m))}</span>${why}`;
+  wmFoldApply();
   const html = `<div class="wm-steps">
       <div class="wm-step"><h4>${escapeHtml(t('wmGrpWhen'))}</h4><ul>${when.join('')}</ul></div>
       <div class="wm-step"><h4>${escapeHtml(t('wmGrpDuring'))}</h4><ul>${during.join('')}</ul></div>
@@ -369,14 +397,34 @@ function wmEdit(id) { WM.editing = id; renderModesEditor(); }
 // even when the mode came back the same (a refused change puts the control back)
 function wmDirty() { document.getElementById('wm-body')?.removeAttribute('data-html'); }
 
-async function wmSave(fields) {
-  const id = WM.editing, seq = wmChange();
+// A change is applied to the mode here at once, and the changes are sent one after another: the rules are sent whole,
+// so one built from the mode before the answer to the last one lost it (found in a review: words typed into «По
+// названию», then «+ расписание» clicked, and the words were gone; two fast clicks added one row)
+let _wmSaving = Promise.resolve();
+let _wmPending = 0;  // changes not answered yet: an answer is drawn only when it is the last (it has them all)
+function wmSave(fields) {
+  const m = wmMode(WM.editing), id = WM.editing;
+  if (m) {
+    for (const [k, v] of Object.entries(fields)) {
+      m[k] = k === 'parts' ? { ...(m.parts || {}), ...v } : JSON.parse(JSON.stringify(v));
+    }
+  }
+  _wmPending++;
+  _wmSaving = _wmSaving.then(() => wmPut(id, fields)).catch(() => {}).finally(() => { _wmPending--; });
+  return _wmSaving;
+}
+async function wmPut(id, fields) {
+  const seq = wmChange();
   wmDirty();
   const r = await fetch(`/api/work-modes/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ fields }) }).catch(() => null);
-  if (!r || !r.ok) { showError(r ? errorText(await readJson(r), r) : t('wmSaveFailed')); renderModesEditor(); return; }
+  if (!r || !r.ok) {
+    showError(r ? errorText(await readJson(r), r) : t('wmSaveFailed'));
+    if (_wmPending <= 1) await wmLoad(); else renderModesEditor();  // the modes as saved, not the change applied here
+    return;
+  }
   const data = await r.json();
-  if (seq === WM.changes) wmTake(data);
+  if (seq === WM.changes && _wmPending <= 1) wmTake(data);
   // a meeting's rule changed: the mode of each meeting of «Сегодня» is the server's, read again now (not in 5 minutes:
   // the chip and whether the meeting records by itself follow the rule)
   if (fields.rules && typeof hmLoadEvents === 'function') {
@@ -424,9 +472,9 @@ function wmRules() { const m = wmMode(WM.editing); return JSON.parse(JSON.string
 function wmAddSchedule() {
   const r = wmRules();
   r.schedule.push({ days: [0, 1, 2, 3, 4], from: '13:00', to: '15:00' });
-  wmSave({ rules: r });
+  return wmSave({ rules: r });
 }
-function wmDelSchedule(i) { const r = wmRules(); r.schedule.splice(i, 1); wmSave({ rules: r }); }
+function wmDelSchedule(i) { const r = wmRules(); r.schedule.splice(i, 1); return wmSave({ rules: r }); }
 function wmScheduleDay(i, day) {
   const r = wmRules(), x = r.schedule[i];
   if (!x) return;
@@ -443,7 +491,7 @@ function wmScheduleTime(i, end, value) {
 function wmRuleWords(kind, value) {
   const r = wmRules();
   r[kind] = String(value || '').split(/[,;]/).map(w => w.trim()).filter(Boolean);
-  wmSave({ rules: r });
+  return wmSave({ rules: r });
 }
 
 function wmSelect(id, field, value, options, label) {
