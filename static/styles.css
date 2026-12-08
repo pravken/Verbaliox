@@ -4112,6 +4112,10 @@ html[data-ui-level="basic"] .td-body .td-cards { display: flex; align-items: str
 .dbc-l-line { fill: none; stroke: rgb(var(--accent-rgb)); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .dbc-l-area { fill: rgb(var(--accent-rgb) / 0.14); }
 .dbc-l-norm { stroke: rgba(255, 255, 255, 0.45); stroke-dasharray: 3 3; stroke-width: 1; vector-effect: non-scaling-stroke; }
+/* the norm above the scale (the hours far below it): a faint dotted line at the top edge */
+.dbc-norm.off { border-top-style: dotted; border-top-color: rgba(255, 255, 255, 0.22); }
+.dbc-hb-t i.off, .dbc-lg-bar em.off { border-left-style: dotted; border-left-color: rgba(255, 255, 255, 0.22); }
+.dbc-l-norm.off { stroke: rgba(255, 255, 255, 0.2); stroke-dasharray: 1 3; }
 /* «Нагрузка недели»: the hours ahead are a plan — a neutral grey part continuing the day's mark (the hours passed
    keep the day's colour, .dbc-done at the start of the mark), the figure of a day all ahead grey. The planned part
    above the norm stays grey in an orange frame (.dbc-ovp); the ring marks it with its arc. The week before: a thin

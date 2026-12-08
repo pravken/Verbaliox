@@ -4590,6 +4590,32 @@ await step('notices clear of the player and the question', async () => {
   expect(!player.length && !ask.length, `covered by a notice: ${[...player, ...ask]}`);
 });
 
+// A week of short meetings is scaled by its hours: the norm of hours set the scale and drew a row of marks at the axis
+// (a PC check); the norm then is a faint line at the top edge, «above the scale»
+await step('week load scaled by its hours', async () => {
+  const r = await page.evaluate(() => {
+    const keep = dbPrefs().charts;
+    dbSave({ charts: { ...(keep || {}), load: 'col' } });
+    const rows = [{ label: 'пн', value: 0.1, tip: '' }, { label: 'вт', value: 0.25, tip: '' }, { label: 'ср', value: 0, tip: '' }];
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:160px';
+    box.className = 'db-w-load';
+    box.innerHTML = dbChartHtml('load', rows, 4);
+    document.body.appendChild(box);
+    const cols = [...box.querySelectorAll('.dbc-col > i')].map(i => parseFloat(i.style.height) || 0);
+    const norm = box.querySelector('.dbc-norm');
+    const out = { cols, off: norm.classList.contains('off'), at: norm.style.bottom, tip: norm.title };
+    box.innerHTML = dbChartHtml('load', [{ label: 'пн', value: 3, tip: '' }, { label: 'вт', value: 5, tip: '' }], 4);
+    const n2 = box.querySelector('.dbc-norm');
+    out.full = { off: n2.classList.contains('off'), at: n2.style.bottom };
+    box.remove();
+    dbSave({ charts: keep });
+    return out;
+  });
+  expect(r.cols[1] > 70 && r.off && r.at === '100.0%' && /выше шкалы/.test(r.tip), `a short week: ${JSON.stringify(r)}`);
+  expect(!r.full.off && r.full.at === '80.0%', `a week near the norm: ${JSON.stringify(r.full)}`);
+});
+
 // A recording at night does not stretch the day's scale over the empty hours up to the working day: two or more empty
 // hours outside it fold into one band (a PC check)
 await step('today folds the empty hours of the night', async () => {
