@@ -249,6 +249,9 @@ def _normalize(m: Dict[str, Any], settings: Dict[str, str]) -> Optional[Dict[str
     return out
 
 
+_MINE_NAMES = ("Мои настройки", "My settings")  # the name of the mode made from the settings (ensure): ru, en
+
+
 def load(settings: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
     """The modes, built-in first. Made once from the settings (ensure)."""
     if settings is None:
@@ -260,6 +263,11 @@ def load(settings: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
     except ValueError:
         raw = []
     modes = [x for x in (_normalize(m, settings) for m in (raw if isinstance(raw, list) else [])) if x]
+    for m in modes:
+        # the name the program gave it, kept in the language of that day: shown in today's (the English page
+        # said «Мои настройки», found on a PC); a name the user typed stays as typed
+        if m["id"] == "mine" and m.get("name") in _MINE_NAMES:
+            m["name"] = _tr(*_MINE_NAMES)
     have = {m["id"] for m in modes}
     for b in BUILTIN_IDS:
         if b not in have:
@@ -273,12 +281,14 @@ def by_id(modes: List[Dict[str, Any]], mode_id: str) -> Optional[Dict[str, Any]]
 
 
 def display_name(m: Dict[str, Any], lang: Optional[str] = None) -> str:
-    if m.get("name"):
-        return m["name"]
     if lang is None:
         from app.ui_lang import current
 
         lang = current()
+    if m.get("name") in _MINE_NAMES and m["id"] == "mine":
+        return _MINE_NAMES[1] if lang == "en" else _MINE_NAMES[0]
+    if m.get("name"):
+        return m["name"]
     ru, en = BUILTIN_NAMES.get(m["id"], ("Режим", "Mode"))
     return en if lang == "en" else ru
 
@@ -320,7 +330,7 @@ def ensure() -> None:
         if found:
             active = found["id"]
         else:
-            own = {**now, "id": "mine", "icon": "custom", "name": _tr("Мои настройки", "My settings"), "builtin": False}
+            own = {**now, "id": "mine", "icon": "custom", "name": _tr(*_MINE_NAMES), "builtin": False}
             modes.append(own)
             active = own["id"]
         _store({"work_modes": json.dumps(modes, ensure_ascii=False), "work_mode": active,

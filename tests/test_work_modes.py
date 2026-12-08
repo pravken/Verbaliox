@@ -78,6 +78,16 @@ class WorkModesTest(unittest.TestCase):
             modes = work_modes.load()
             self.assertEqual(work_modes.by_id(modes, "mine")["name"], "My settings")
             self.assertEqual(work_modes._normalize({"id": "m1", "name": ""}, get_all_settings())["name"], "My mode")
+        # found on a PC: made while the page was Russian, the English page still said «Мои настройки»
+        with mock.patch("app.ui_lang.current", return_value="ru"):
+            self.assertEqual(work_modes.by_id(work_modes.load(), "mine")["name"], "Мои настройки")
+            self.assertEqual(work_modes.tray_label("en"), "Mode: My settings")
+        # a name the user typed stays as typed
+        modes = json.loads(get_all_settings()["work_modes"])
+        next(m for m in modes if m["id"] == "mine")["name"] = "Мой режим"
+        update_settings({"work_modes": json.dumps(modes, ensure_ascii=False)})
+        with mock.patch("app.ui_lang.current", return_value="en"):
+            self.assertEqual(work_modes.by_id(work_modes.load(), "mine")["name"], "Мой режим")
 
     def test_a_tray_pick_before_the_modes_are_made_keeps_the_users_settings(self):
         # the tray is up before the server makes the modes (run.py): its menu and a pick made then come first

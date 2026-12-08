@@ -93,7 +93,13 @@ function wmRelabel() {
 function wmModes() { return (WM.data && WM.data.modes) || []; }
 function wmMode(id) { return wmModes().find(m => m.id === id) || null; }
 function wmInForce() { return WM.data ? wmMode(WM.data.effective.id) : null; }
-function wmName(m) { return !m ? '' : m.name || t(`wmName_${m.id}`); }
+// The mode the program made from the settings keeps the name of that day's language: shown in today's (the English
+// page said «Мои настройки», found on a PC); a name the user typed stays as typed
+function wmName(m) {
+  if (!m) return '';
+  if (m.id === 'mine' && (m.name === 'Мои настройки' || m.name === 'My settings')) return t('impPresetMine');
+  return m.name || t(`wmName_${m.id}`);
+}
 function wmIcon(m) { return WM_ICONS[(m && m.icon) || 'custom'] || WM_ICONS.custom; }
 
 // «Без записи»: the calls and the meetings the program notices pass silently (no «Записать?» in the strip)
