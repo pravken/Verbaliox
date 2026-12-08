@@ -786,6 +786,8 @@ def export_queued(meeting_id: int) -> Path:
     from app.database import get_meeting
 
     settings = _settings()
+    if vault_dir(settings) is None:  # said before the model works for minutes for a note with nowhere to go (a review)
+        raise ValueError("Папка хранилища Obsidian не выбрана в настройках")
     m = get_meeting(meeting_id) or {}
     if m.get("status") == "completed" and _needs_model(m, settings) and _model_ready(settings):
         from app.transcriber import run_section_job

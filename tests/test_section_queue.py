@@ -6,6 +6,7 @@ import tests  # noqa: F401 - keeps the real user data out of reach (see tests/__
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 try:
@@ -162,6 +163,7 @@ class SectionQueueTest(unittest.TestCase):
             seen.append((generate, [(q["kind"], q["what"]) for q in transcriber.queue_snapshot()]))
 
         with mock.patch.object(obsidian, "_settings", return_value={"obsidian_generate": "true", "obsidian_summary": "true"}), \
+                mock.patch.object(obsidian, "vault_dir", return_value=Path("vault")), \
                 mock.patch.object(obsidian, "_model_ready", return_value=True), \
                 mock.patch.object(obsidian, "_prepare", side_effect=prepare), \
                 mock.patch.object(obsidian, "export_meeting", return_value="note.md") as write:
@@ -169,12 +171,24 @@ class SectionQueueTest(unittest.TestCase):
         self.assertEqual(seen, [(True, [("analysis", "analysis")])])
         write.assert_called_once_with(self.mid, generate=False)
 
+    def test_without_a_vault_the_model_is_not_asked(self):
+        """Found in a review: the overview was made in the queue for minutes, then the note had nowhere to go."""
+        from app import obsidian
+
+        with mock.patch.object(obsidian, "_settings", return_value={"obsidian_generate": "true", "obsidian_summary": "true"}), \
+                mock.patch.object(obsidian, "vault_dir", return_value=None), \
+                mock.patch.object(transcriber, "run_section_job") as queued:
+            with self.assertRaises(ValueError):
+                obsidian.export_queued(self.mid)
+        queued.assert_not_called()
+
     def test_without_an_analysis_model_the_note_is_written_at_once(self):
         """Found in a review: the note went through the queue first (waiting behind a long transcription) only to
         find there was no model to make the overview with."""
         from app import obsidian
 
         with mock.patch.object(obsidian, "_settings", return_value={"obsidian_generate": "true", "obsidian_summary": "true"}), \
+                mock.patch.object(obsidian, "vault_dir", return_value=Path("vault")), \
                 mock.patch.object(obsidian, "_model_ready", return_value=False), \
                 mock.patch.object(transcriber, "run_section_job") as queued, \
                 mock.patch.object(obsidian, "export_meeting", return_value="note.md"):
