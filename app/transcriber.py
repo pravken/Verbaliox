@@ -2379,8 +2379,8 @@ def _after_transcription(
     try:  # its features: the series' own (set by the user), else the analysis model's suggestion (app/features.py)
         from app import features, llm as llm_targets
 
-        # the series' own features; else the meeting's title (a Teams meeting is often named after its
-        # feature); else the analysis model's guess. The last two only suggest, for ✓ / ✕
+        # put on at once: the series' features and the ones the title names (asked by the user: no
+        # question about a feature known already); else the analysis model's guess, for ✓ / ✕
         suggest_on = settings.get("feature_suggest", "true").lower() == "true"
         if not features.apply_series_rule(meeting_id) and suggest_on and not features.suggest_by_title(meeting_id) \
                 and with_llm and features.list_features() \

@@ -3,9 +3,11 @@ Features (a product's features, «фичи»): a tag across the library, the mee
 together, whatever folder they are in. A meeting may be about several features (most often one); its
 tasks belong to its features (they are not tagged one by one).
 
-Two ways a feature comes to a meeting besides the user's own choice:
-- a series rule: the features of a series of recurring meetings, set by the user, go to every new
-  meeting of the series (app/series.py puts a recording into its series);
+Three ways a feature comes to a meeting besides the user's own choice:
+- its series: the features of a series of recurring meetings, set by the user or else the ones of its
+  latest tagged meeting, go to every new meeting of the series (app/series.py puts a recording into
+  its series);
+- its title: a feature named in it (by its name or a keyword) is put on at once;
 - a suggestion of the analysis model, out of the existing features only, shown greyed with ✓ / ✕:
   nothing is put on a meeting until the user accepts it.
 """
@@ -211,6 +213,12 @@ def set_meeting_features(meeting_id: int, feature_ids: List[int], for_series: bo
         conn = _conn()
         known = {r[0] for r in conn.execute("SELECT id FROM features").fetchall()}
         ids = [int(f) for f in dict.fromkeys(feature_ids) if int(f) in known]
+        # one taken off is remembered as turned down: put on by its series or title, it is not put back by
+        # the next processing of the recording; one chosen again is no longer turned down
+        was = {r[0] for r in conn.execute("SELECT feature_id FROM meeting_features WHERE meeting_id = ?", (meeting_id,)).fetchall()}
+        conn.executemany("INSERT OR IGNORE INTO feature_declined (meeting_id, feature_id) VALUES (?, ?)",
+                         [(meeting_id, f) for f in was - set(ids)])
+        conn.executemany("DELETE FROM feature_declined WHERE meeting_id = ? AND feature_id = ?", [(meeting_id, f) for f in ids])
         conn.execute("DELETE FROM meeting_features WHERE meeting_id = ?", (meeting_id,))
         conn.executemany("INSERT INTO meeting_features (meeting_id, feature_id) VALUES (?, ?)", [(meeting_id, f) for f in ids])
         # a suggestion of a feature now chosen is settled; the others stay to be answered
@@ -242,12 +250,50 @@ def series_rule(series_id: Optional[int]) -> List[int]:
     return [r[0] for r in rows]
 
 
+def _declined(meeting_id: int) -> set:
+    with _db_lock:
+        conn = _conn()
+        rows = conn.execute("SELECT feature_id FROM feature_declined WHERE meeting_id = ?", (meeting_id,)).fetchall()
+        conn.close()
+    return {r[0] for r in rows}
+
+
+def series_features(m: Dict[str, Any]) -> List[int]:
+    """The features of the series a meeting belongs to: the ones the user set for the series, else the
+    ones of its latest earlier meeting that has any (asked by the user: a weekly meeting tagged once
+    keeps its feature, with no question the next week)."""
+    sid = m.get("series_id")
+    if not sid:
+        return []
+    ids = series_rule(sid)
+    if ids:
+        return ids
+    from app import series
+
+    tags = feature_map()
+    key = lambda r: (series._when(r), r["id"])  # noqa: E731 - recorded in the same second: the one added later
+    earlier = sorted((r for r in series.series_meetings(int(sid)) if r["id"] != m["id"] and tags.get(r["id"])), key=key)
+    before = [r for r in earlier if key(r) <= key(m)] or earlier
+    return list(tags[before[-1]["id"]]) if before else []
+
+
+def title_features(m: Dict[str, Any]) -> List[int]:
+    """The features whose name or a keyword is in the meeting's title (a Teams meeting is often named
+    after its feature: «Платежи: синк», «[Возвраты] демо»)."""
+    title = str(m.get("title") or "")
+    return [f["id"] for f in list_features()
+            if any(_mentions(title, p) for p in [f["name"], *split_list(f.get("keywords"))])]
+
+
 def apply_series_rule(meeting_id: int) -> List[int]:
-    """A new meeting of a series the user gave features to gets them, when it has none of its own."""
+    """A new meeting gets its features without a question, when it has none of its own: the ones of
+    its series (series_features), and the ones its title names. One the user removed from this
+    meeting is not put back."""
     m = get_meeting(meeting_id)
     if not m or feature_map([meeting_id]).get(meeting_id):
         return []
-    ids = series_rule(m.get("series_id"))
+    no = _declined(meeting_id)
+    ids = [f for f in dict.fromkeys(series_features(m) + title_features(m)) if f not in no]
     return set_meeting_features(meeting_id, ids) if ids else []
 
 
@@ -301,16 +347,13 @@ def _same_word(word: str, other: str) -> bool:
 
 
 def suggest_by_title(meeting_id: int) -> List[int]:
-    """The features whose name or a keyword is in the meeting's title (a Teams meeting is often named
-    after its feature): kept as suggestions, for ✓ / ✕ like the model's. Not for a meeting that has
-    features; one the user turned down for it is not suggested again."""
+    """The features the meeting's title names, kept as suggestions for ✓ / ✕ (apply_series_rule puts
+    them on a new meeting at once). Not for a meeting that has features; one the user turned down
+    for it is not suggested again."""
     m = get_meeting(meeting_id)
     if not m or feature_map([meeting_id]).get(meeting_id):
         return []
-    title = str(m.get("title") or "")
-    ids = [f["id"] for f in list_features()
-           if any(_mentions(title, p) for p in [f["name"], *split_list(f.get("keywords"))])]
-    return _keep_suggestions(meeting_id, ids)
+    return _keep_suggestions(meeting_id, title_features(m))
 
 
 def _keep_suggestions(meeting_id: int, ids: List[int]) -> List[int]:
