@@ -4590,6 +4590,27 @@ await step('notices clear of the player and the question', async () => {
   expect(!player.length && !ask.length, `covered by a notice: ${[...player, ...ask]}`);
 });
 
+// Without the user's name «Сегодня» asks for it once: one card, not «Срочные задачи» and «Ожидаю от других» with the
+// same text and button (a PC check); with a name both are there
+await step('today asks for the user\'s name once', async () => {
+  const look = () => page.evaluate(() => ({
+    me: document.querySelectorAll('#home-view .td-card-me').length,
+    asks: document.querySelectorAll('#home-view [data-click="hmSetMyName"]').length,
+    due: document.querySelectorAll('#home-view .td-card-due:not(.td-card-me)').length,
+    wait: document.querySelectorAll('#home-view .td-card-waiting').length }));
+  const keep = await page.evaluate(() => ({ needs: TD.data && TD.data.needs_me, basic: tdBasic() }));
+  if (keep.basic) return;
+  await page.evaluate(() => { switchAppView('home'); TD.data = { ...(TD.data || {}), needs_me: true, kpi: {}, waiting: [], due: [] }; tdRender(); });
+  await sleep(200);
+  const without = await look();
+  await page.evaluate(() => { TD.data.needs_me = false; tdRender(); });
+  await sleep(200);
+  const withName = await look();
+  await page.evaluate(n => { TD.data.needs_me = n; tdRender(); }, !!keep.needs);
+  expect(without.me === 1 && without.asks === 1 && !without.due && !without.wait, `without a name: ${JSON.stringify(without)}`);
+  expect(!withName.me && withName.due === 1 && withName.wait === 1, `with a name: ${JSON.stringify(withName)}`);
+});
+
 // In the studio its own «Начать запись» is right below: the red capsule of the top bar gives way (keeping its place,
 // nothing beside it moves) and «Студия» shows as the place the user is in (a PC check: two start buttons)
 await step('studio: one start button, «Студия» shown as current', async () => {
