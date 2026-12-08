@@ -517,6 +517,10 @@ function updateRecordButtonState() {
   const wrap = document.getElementById('tb-rec-wrap');
   wrap.classList.toggle('tb-rec-live', recording);
   wrap.classList.toggle('tb-rec-here', here);
+  // in the studio its own «Начать запись» / «Остановить» and timer are right below: the capsule gives way there, keeping its
+  // place so nothing beside it moves (a PC check: two start buttons on one screen)
+  wrap.classList.toggle('tb-rec-away', inStudio);
+  wrap.toggleAttribute('inert', inStudio);
   const tip = recording ? t('tbRecOpenStudio') : t('tipTbRecord');
   btn.title = here ? '' : tip;
   btn.setAttribute('aria-label', tip);  // in its idle state the button is a dot without words

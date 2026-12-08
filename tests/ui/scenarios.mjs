@@ -4590,6 +4590,30 @@ await step('notices clear of the player and the question', async () => {
   expect(!player.length && !ask.length, `covered by a notice: ${[...player, ...ask]}`);
 });
 
+// In the studio its own «Начать запись» is right below: the red capsule of the top bar gives way (keeping its place,
+// nothing beside it moves) and «Студия» shows as the place the user is in (a PC check: two start buttons)
+await step('studio: one start button, «Студия» shown as current', async () => {
+  const box = () => page.evaluate(() => {
+    const r = id => { const b = document.getElementById(id).getBoundingClientRect(); return Math.round(b.left); };
+    const wrap = document.getElementById('tb-rec-wrap'), chip = document.getElementById('tb-rec-studio');
+    return { imp: r('strip-import'), studio: r('tb-rec-studio'), vis: getComputedStyle(wrap).visibility, inert: wrap.inert,
+      here: chip.classList.contains('is-here'), start: !!document.getElementById('studio-start-btn').offsetParent };
+  });
+  await page.evaluate(() => switchAppView('library'));
+  await sleep(300);
+  const out = await box();
+  await page.evaluate(() => switchAppView('studio'));
+  await sleep(400);
+  const inn = await box();
+  await page.evaluate(() => switchAppView('library'));
+  await sleep(300);
+  const back = await box();
+  expect(out.vis === 'visible' && !out.here && inn.vis === 'hidden' && inn.inert && inn.here && inn.start,
+    `the studio: ${JSON.stringify({ out, inn })}`);
+  expect(inn.imp === out.imp && inn.studio === out.studio, `the buttons moved: ${JSON.stringify({ out, inn })}`);
+  expect(back.vis === 'visible' && !back.inert, `the capsule did not come back: ${JSON.stringify(back)}`);
+});
+
 // Without a calendar the strip shows its chip and «Подключить» only: the long hint was cut to «По…» at 1100 px (a PC
 // check); it is the chip's tooltip
 await step('strip without a calendar: chip and button only', async () => {
