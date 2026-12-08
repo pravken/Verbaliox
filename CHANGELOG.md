@@ -6,6 +6,71 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 Описание каждой версии берётся отсюда в страницу релиза (раздел с её номером): сначала английский, затем
 русский. Бета-версии (`vX.Y.Z-beta.N`) показывают раздел своей будущей версии.
 
+## 0.9.13 — English
+
+### Queue and processing
+
+- **«Pause» on the card of the job running**, next to «Stop»; while paused it becomes «Resume». The switch at the foot
+  of the drawer shows only when nothing runs.
+- **The steps to come of a transcription can be turned off and on in the queue**: «Voices» and «Summary» on its card.
+- **Settings of a recording waiting in the queue**: «Settings» on its status and «Processing settings…» in its menu change
+  the model, the language, the speakers and the steps before it begins, without queuing it again. A paused recording
+  whose language or sound processing changes is recognized again from the start.
+- The menu of a recording offers only what can be done now: no «Transcribe again» while it waits or is processed.
+
+### Recognition
+
+- **Recognition by several models shows every version**: the models still to come and the merge after them wait with a
+  dashed dot, and a version made already opens to read while the next model runs.
+- **The «Recognition» panel has its own button** beside «Text: …» in the bar above the text.
+- Import: the time estimate of the stage «Text» no longer overflows its frame.
+
+### Features
+
+- **A feature is put on a new meeting without a question**: a meeting of a series takes the feature of its series or of
+  its latest tagged earlier meeting, and a feature named in the title is put on at once (with feature suggestions on).
+  One the user takes off is not put back.
+
+### Interface
+
+- **New and read notifications look apart**; «Mark all read» is a button that fades in while something is new and out
+  when all is read.
+- Settings: each card has its own icon.
+- The load window: Verbaliox's share of the video memory reads «≈ 0,3 GB» (glued «≈0» looked like «8»).
+
+## 0.9.13
+
+### Очередь и обработка
+
+- **«Пауза» на карточке выполняемой задачи**, рядом с «Остановить»; на паузе она становится «Продолжить». Переключатель
+  внизу панели показывается, только когда ничего не выполняется.
+- **Предстоящие шаги расшифровки можно выключать и включать в очереди**: «Голоса» и «Итоги» на её карточке.
+- **Параметры записи в очереди**: «Параметры» на её статусе и «Параметры обработки…» в меню меняют модель, язык, число
+  участников и шаги до начала обработки, не ставя запись в очередь заново. Запись на паузе, у которой изменился язык или
+  обработка звука, распознаётся заново с начала.
+- Меню записи предлагает только то, что можно сделать сейчас: «Распознать заново» нет, пока запись ждёт или
+  обрабатывается.
+
+### Распознавание
+
+- **Распознавание несколькими моделями показывает все версии**: модели, которые ещё впереди, и сведение после них ждут
+  с пунктирной точкой, а готовую версию можно открыть для чтения, пока работает следующая модель.
+- **У панели «Распознавание» своя кнопка** рядом с «Текст: …» над текстом.
+- Импорт: оценка времени этапа «Текст» больше не выходит за рамку.
+
+### Фичи
+
+- **Фича ставится новой встрече без вопроса**: встреча серии получает фичу серии или последней размеченной более ранней
+  встречи, а фича, названная в заголовке, ставится сразу (при включённых предложениях фич). Снятая вручную фича не
+  возвращается.
+
+### Интерфейс
+
+- **Новые и прочитанные уведомления различаются**; «Отметить всё прочитанным» — кнопка, которая плавно появляется, пока
+  есть новое, и исчезает, когда всё прочитано.
+- Настройки: у каждой карточки своя иконка.
+- Окно нагрузки: доля видеопамяти Verbaliox пишется как «≈ 0,3 ГБ» (слитное «≈0» читалось как «8»).
+
 ## 0.9.12 — English
 
 ### Recording and captions
