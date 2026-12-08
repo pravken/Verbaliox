@@ -3649,7 +3649,7 @@ await step('queue chip', async () => {
   expect(await page.isVisible('#q-pop .qd-empty'), 'the drawer does not say the queue is empty');
   const idle = await page.evaluate(() => ({ chip: document.querySelector('#q-btn .q-long').textContent.trim(),
     empty: document.querySelector('#q-pop .qd-empty b').textContent.trim(), pause: !!document.querySelector('#q-pop #qd-pause') }));
-  expect(idle.chip === 'Нет задач' && idle.empty === 'Ничего нет в работе' && idle.pause, `nothing in work: ${JSON.stringify(idle)}`);
+  expect(idle.chip === 'Очередь пуста' && idle.empty === 'Ничего нет в работе' && idle.pause, `nothing in work: ${JSON.stringify(idle)}`);
   await page.evaluate(() => closeQueueDrawer());
   await page.click('#q-btn');
   await sleep(300);
