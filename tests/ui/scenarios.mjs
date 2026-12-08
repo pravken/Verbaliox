@@ -64,6 +64,10 @@ const until = async (fn, what, ms = 5000, arg) => {
   }
 };
 
+// The Windows pickers of the import answer as on CI's Linux, «none here»: on Windows the scenarios opened a real folder
+// picker on the desktop, waited for it and failed (found on a PC). On the context: the steps' page.unrouteAll() keeps them
+await page.context().route('**/api/import/pick-folder', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"available": false, "path": ""}' }));
+await page.context().route('**/api/import/pick-files', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"available": false, "paths": []}' }));
 await page.goto(`${base}/?token=${token}`);
 await sleep(2000);
 await page.evaluate(() => document.getElementById('first-run-wizard')?.remove());
@@ -2481,7 +2485,9 @@ await step('caption models not downloaded', async () => {
     d.installed = true;
     d.pull_state = fake.done ? { active: false, model: FAST, progress: 100, logs: [] }
       : { active: fake.progress > 0, model: FAST, progress: fake.progress, logs: [] };
-    d.translate_catalog = (d.translate_catalog || []).map(m => m.id === FAST && fake.done ? { ...m, installed: true, installed_as: 'hy-mt3-1.8b' } : m);
+    // the fast model downloaded only when this step says so: the Ollama of a PC that has it gave «installed» (found on a PC)
+    d.translate_catalog = (d.translate_catalog || []).map(m => m.id !== FAST ? m
+      : fake.done ? { ...m, installed: true, installed_as: 'hy-mt3-1.8b' } : { ...m, installed: false, installed_as: '' });
     await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(d) });
   });
   // a settings read replaces state.system: Ollama stays «installed» in it too, or «Скачать» asks to install it
@@ -2489,14 +2495,20 @@ await step('caption models not downloaded', async () => {
     const res = await r.fetch();
     const d = await res.json().catch(() => ({}));
     if (d.ollama) d.ollama.installed = true;
+    if (d.ollama?.translate_catalog) d.ollama.translate_catalog = d.ollama.translate_catalog.map(m => m.id !== FAST ? m
+      : fake.done ? { ...m, installed: true, installed_as: 'hy-mt3-1.8b' } : { ...m, installed: false, installed_as: '' });
     await r.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(d) });
   });
   try {
-    await page.evaluate(() => {
+    await page.evaluate((fast) => {
       state.system.ollama.installed = true;  // no question about installing Ollama
+      // the catalog read before the routes above: the fast model is not downloaded in it either
+      for (const o of [state.lastOllama, state.system.ollama]) {
+        if (o?.translate_catalog) o.translate_catalog = o.translate_catalog.map(m => m.id !== fast ? m : { ...m, installed: false, installed_as: '' });
+      }
       saveUiSetting('live_translate_model_fast', '');
       switchAppView('studio');
-    });
+    }, FAST);
     await sleep(600);
     await page.evaluate(() => {
       document.getElementById('live-translate-select').value = 'en';
@@ -2578,7 +2590,13 @@ await step('caption models not downloaded', async () => {
     fake.installed = [BIG];
     fake.done = false;
     fake.progress = 0;
-    await page.evaluate(() => { closeStudioModelsPop(); state.system.ollama.installed = true; saveUiSetting('live_translate_model_fast', ''); studioNeedSeen.dismissed = {}; studioTranslateModelsChanged(); });
+    await page.evaluate((fast) => {
+      closeStudioModelsPop(); state.system.ollama.installed = true; saveUiSetting('live_translate_model_fast', '');
+      for (const o of [state.lastOllama, state.system.ollama]) {  // the catalog read while it was downloaded
+        if (o?.translate_catalog) o.translate_catalog = o.translate_catalog.map(m => m.id !== fast ? m : { ...m, installed: false, installed_as: '' });
+      }
+      studioNeedSeen.dismissed = {}; studioTranslateModelsChanged();
+    }, FAST);
     await until(() => !document.getElementById('st-need-hint').classList.contains('hidden'), 'the callout did not come back');
     await page.click('#st-need-hint .st-attn-btn');
     for (let i = 0; i < 80 && fake.pulls.length < 2; i++) await sleep(100);
