@@ -240,10 +240,9 @@ function wmFoldApply() {
   if (!box || !btn) return;
   const open = wmFoldOpen();
   box.classList.toggle('wm-min', !open);
-  btn.setAttribute('aria-expanded', String(open));
-  const label = document.getElementById('td-mode-more-t');
-  label.dataset.i18n = open ? 'wmFold' : 'wmUnfold';
-  label.textContent = t(label.dataset.i18n);
+  const fold = document.getElementById('td-mode-fold');
+  if (fold) fold.inert = !open;  // folded away: its cards are not reached by Tab either
+  btn.setAttribute('aria-expanded', String(open));  // the label is the CSS's: both words hold the place, the button keeps its width
 }
 function wmFoldToggle() {
   try { localStorage.setItem(WM_FOLD_KEY, wmFoldOpen() ? '0' : '1'); } catch (e) {}

@@ -6255,27 +6255,36 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 .wm-setup-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .wm-card { transition: none; } }
 
-.wm-plan { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.035);
+/* one padding folded or not: the row of the mode stays where it is (asked by the user: it moved at «Развернуть») */
+.wm-plan { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.035);
   border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.07)); }
 .wm-plan.hidden { display: none; }
-.wm-plan-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.wm-plan-h { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px 10px; min-width: 0; }
 .wm-plan-h b { font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; }
 .wm-why { font-size: var(--fs-caption); color: var(--accent-text); }
-/* folded (asked by the user: the block took much of the screen): one row, the icon of the mode and what it does */
-.wm-plan.wm-min { padding: 8px 12px; }
-.wm-plan.wm-min .wm-head, .wm-plan.wm-min #td-mode-steps { display: none; }
-.wm-plan-ic, .wm-plan-does { display: none; }
-.wm-plan.wm-min .wm-plan-h { align-items: center; flex-wrap: nowrap; }
-.wm-plan.wm-min .wm-plan-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px;
+/* folded (asked by the user: the block took much of the screen): the row alone, the icon of the mode and what it
+   does in it whether folded or not; the cards and the steps below open and fold smoothly (the row's height eased) */
+.wm-plan-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px;
   border-radius: 50%; background: rgb(var(--accent-rgb) / 0.3); color: #F5F5F7; }
 .wm-plan-ic svg { width: 14px; height: 14px; }
-.wm-plan.wm-min .wm-plan-h b { flex: none; }
-.wm-plan.wm-min .wm-plan-does { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+.wm-plan-h b { flex: none; }
+.wm-plan-does { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
-.wm-plan.wm-min .wm-why { flex: none; white-space: nowrap; }
-.wm-more-ic { transition: transform 0.15s; }
+.wm-plan .wm-why { flex: none; white-space: nowrap; }
+.wm-fold { display: grid; grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows 0.24s ease, opacity 0.2s ease; }
+.wm-plan.wm-min .wm-fold { grid-template-rows: 0fr; opacity: 0; }
+/* the room of a focus ring (2px past the cards) inside the clip, at the sides; the space above the cards is the gap
+   after an empty first item, not a padding: a padding stays when folded (the row was 10px taller) */
+.wm-fold-in { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; padding: 0 4px; margin: 0 -4px; }
+.wm-fold-in::before { content: ''; }
+.wm-setup-btn { user-select: none; }
+/* «Развернуть» and «Свернуть» in one cell: the button as wide as the longer, whichever is shown (it does not move) */
+.wm-more-t { display: inline-grid; }
+.wm-more-t > span { grid-area: 1 / 1; text-align: center; }
+.wm-plan.wm-min .wm-more-fo, .wm-plan:not(.wm-min) .wm-more-un { visibility: hidden; }
+.wm-more-ic { transition: transform 0.2s ease; }
 .wm-plan:not(.wm-min) .wm-more-ic { transform: rotate(180deg); }
-@media (prefers-reduced-motion: reduce) { .wm-more-ic { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .wm-fold, .wm-more-ic { transition: none; } }
 .wm-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .wm-step { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 11px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
 .wm-step h4 { margin: 0; font-size: var(--fs-label); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hc-dim, #8E8E93); }

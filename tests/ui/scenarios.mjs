@@ -4978,21 +4978,31 @@ await step('work modes: switch, editor, strip', async () => {
   // folded at first (asked by the user: the block took much of the screen): one row with the mode, what it does,
   // «Развернуть» and «Настроить…»; «Развернуть» shows the cards and the steps, the choice kept after a reload of the view
   await page.evaluate(() => { try { localStorage.removeItem('verbaliox_modes_open'); } catch (e) {} renderModeStrip(); });
-  const fold = () => page.evaluate(() => {
-    const box = document.getElementById('td-mode'), btn = document.getElementById('td-mode-more');
-    const shown = el => !!el && el.getClientRects().length > 0;
-    return { h: Math.round(box.getBoundingClientRect().height), cards: shown(document.querySelector('#td-modes [role="radio"]')),
-      steps: shown(document.querySelector('#td-mode-steps .wm-steps')), does: shown(box.querySelector('.wm-plan-does')),
-      expanded: btn.getAttribute('aria-expanded'), label: btn.textContent.trim() };
-  });
+  // the cards fold away smoothly (their room eased to nothing, out of Tab's reach); the row of the mode and its buttons
+  // stay where they are in both states (asked by the user: «Развернуть» moved them)
+  const fold = async () => {
+    await page.waitForTimeout(400);
+    return page.evaluate(() => {
+      const box = document.getElementById('td-mode'), btn = document.getElementById('td-mode-more'), f = document.getElementById('td-mode-fold');
+      const at = el => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top - box.getBoundingClientRect().top), Math.round(r.width)].join(','); };
+      return { h: Math.round(box.getBoundingClientRect().height), fold: Math.round(f.getBoundingClientRect().height), inert: f.inert,
+        cards: !!document.querySelector('#td-mode-fold #td-modes [role="radio"]'), steps: !!document.querySelector('#td-mode-fold #td-mode-steps .wm-steps'),
+        does: box.querySelector('.wm-plan-does').getClientRects().length > 0, more: at(btn), gear: at(document.getElementById('td-modes-gear')),
+        expanded: btn.getAttribute('aria-expanded'), label: btn.innerText.trim(), sel: getComputedStyle(btn).userSelect };
+    });
+  };
   const folded = await fold();
-  expect(folded.h <= 56 && !folded.cards && !folded.steps && folded.does && folded.expanded === 'false' && folded.label === 'Развернуть',
-    `the modes are not folded to one row: ${JSON.stringify(folded)}`);
+  expect(folded.h <= 56 && folded.fold === 0 && folded.inert && folded.does && folded.expanded === 'false' && folded.label === 'Развернуть'
+    && folded.sel === 'none', `the modes are not folded to one row: ${JSON.stringify(folded)}`);
   await page.click('#td-mode-more');
+  const half = await page.evaluate(() => new Promise(r => setTimeout(() => r(Math.round(document.getElementById('td-mode-fold').getBoundingClientRect().height)), 90)));
   await page.evaluate(() => renderModeStrip());
   const open = await fold();
-  expect(open.cards && open.steps && !open.does && open.expanded === 'true' && open.label === 'Свернуть',
+  expect(open.cards && open.steps && open.fold > 100 && !open.inert && open.does && open.expanded === 'true' && open.label === 'Свернуть',
     `«Развернуть» did not show the modes: ${JSON.stringify(open)}`);
+  expect(half > 0 && half < open.fold, `the modes do not open smoothly: ${half} of ${open.fold}`);
+  expect(open.gear === folded.gear && open.more === folded.more,
+    `the row of the mode moved at «Развернуть»: ${JSON.stringify([folded.more, folded.gear, open.more, open.gear])}`);
   const cards = () => page.evaluate(() => [...document.querySelectorAll('#td-modes [role="radio"]')].map(c => {
     const r = c.getBoundingClientRect();
     return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(',');
