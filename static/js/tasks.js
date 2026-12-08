@@ -219,7 +219,8 @@ function renderTasksHeader() {
   const waiting = me ? TK.data.tasks.filter(x => !tkIsDone(x) && tkInScope(x, 'waiting')).length : 0;
   document.getElementById('tk-sub').innerHTML = escapeHtml(t(me ? 'tkMineHead' : 'tkFromAll')) + ' · '
     + `<b>${escapeHtml(plural(open, t('tkOpenForms')))}</b> · `
-    + `<span class="tk-red">${escapeHtml(t('tkOverN').replace('{n}', () => over))}</span> · `
+    // red only when something is overdue: a red «0 просрочено» read as an alarm (seen on a PC)
+    + `<span${over ? ' class="tk-red"' : ''}>${escapeHtml(t('tkOverN').replace('{n}', () => over))}</span> · `
     + escapeHtml(t('tkDoneN').replace('{n}', () => all.length - open))
     + (me ? ' · ' + escapeHtml(t('tkWaitingN').replace('{n}', () => waiting)) : '');
 }
