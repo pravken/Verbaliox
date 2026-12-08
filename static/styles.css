@@ -6272,6 +6272,21 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only).tk-check:checked { bor
 .wm-plan-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
 .wm-plan-h b { font-size: var(--fs-ui); font-weight: 600; color: #F5F5F7; }
 .wm-why { font-size: var(--fs-caption); color: var(--accent-text); }
+/* folded (asked by the user: the block took much of the screen): one row, the icon of the mode and what it does */
+.wm-plan.wm-min { padding: 8px 12px; }
+.wm-plan.wm-min .wm-head, .wm-plan.wm-min #td-mode-steps { display: none; }
+.wm-plan-ic, .wm-plan-does { display: none; }
+.wm-plan.wm-min .wm-plan-h { align-items: center; flex-wrap: nowrap; }
+.wm-plan.wm-min .wm-plan-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px;
+  border-radius: 50%; background: rgb(var(--accent-rgb) / 0.3); color: #F5F5F7; }
+.wm-plan-ic svg { width: 14px; height: 14px; }
+.wm-plan.wm-min .wm-plan-h b { flex: none; }
+.wm-plan.wm-min .wm-plan-does { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); }
+.wm-plan.wm-min .wm-why { flex: none; white-space: nowrap; }
+.wm-more-ic { transition: transform 0.15s; }
+.wm-plan:not(.wm-min) .wm-more-ic { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .wm-more-ic { transition: none; } }
 .wm-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .wm-step { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 11px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
 .wm-step h4 { margin: 0; font-size: var(--fs-label); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hc-dim, #8E8E93); }

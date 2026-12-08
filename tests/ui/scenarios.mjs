@@ -4917,6 +4917,24 @@ await step('work modes: switch, editor, strip', async () => {
   await page.evaluate(() => { document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(m => m.classList.add('hidden')); dbSave({ span: 'day' }); switchAppView('home'); });
   await until(() => document.querySelectorAll('#td-modes [role="radio"]').length >= 4 && !document.getElementById('td-mode').classList.contains('hidden'),
     'the mode cards or their strip are not drawn');
+  // folded at first (asked by the user: the block took much of the screen): one row with the mode, what it does,
+  // «Развернуть» and «Настроить…»; «Развернуть» shows the cards and the steps, the choice kept after a reload of the view
+  await page.evaluate(() => { try { localStorage.removeItem('verbaliox_modes_open'); } catch (e) {} renderModeStrip(); });
+  const fold = () => page.evaluate(() => {
+    const box = document.getElementById('td-mode'), btn = document.getElementById('td-mode-more');
+    const shown = el => !!el && el.getClientRects().length > 0;
+    return { h: Math.round(box.getBoundingClientRect().height), cards: shown(document.querySelector('#td-modes [role="radio"]')),
+      steps: shown(document.querySelector('#td-mode-steps .wm-steps')), does: shown(box.querySelector('.wm-plan-does')),
+      expanded: btn.getAttribute('aria-expanded'), label: btn.textContent.trim() };
+  });
+  const folded = await fold();
+  expect(folded.h <= 56 && !folded.cards && !folded.steps && folded.does && folded.expanded === 'false' && folded.label === 'Развернуть',
+    `the modes are not folded to one row: ${JSON.stringify(folded)}`);
+  await page.click('#td-mode-more');
+  await page.evaluate(() => renderModeStrip());
+  const open = await fold();
+  expect(open.cards && open.steps && !open.does && open.expanded === 'true' && open.label === 'Свернуть',
+    `«Развернуть» did not show the modes: ${JSON.stringify(open)}`);
   const cards = () => page.evaluate(() => [...document.querySelectorAll('#td-modes [role="radio"]')].map(c => {
     const r = c.getBoundingClientRect();
     return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(',');

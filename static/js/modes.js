@@ -231,6 +231,25 @@ function wmBasicMenu(el) {
   setTimeout(() => openTextMenuAt(items, r.right, r.bottom + 6, { owner: el, right: true }), 0);
 }
 
+// The block of the modes in «Сегодня» folded to one row or unfolded with its cards and steps; the choice is kept in
+// this browser (folded unless unfolded once)
+const WM_FOLD_KEY = 'verbaliox_modes_open';
+function wmFoldOpen() { try { return localStorage.getItem(WM_FOLD_KEY) === '1'; } catch (e) { return false; } }
+function wmFoldApply() {
+  const box = document.getElementById('td-mode'), btn = document.getElementById('td-mode-more');
+  if (!box || !btn) return;
+  const open = wmFoldOpen();
+  box.classList.toggle('wm-min', !open);
+  btn.setAttribute('aria-expanded', String(open));
+  const label = document.getElementById('td-mode-more-t');
+  label.dataset.i18n = open ? 'wmFold' : 'wmUnfold';
+  label.textContent = t(label.dataset.i18n);
+}
+function wmFoldToggle() {
+  try { localStorage.setItem(WM_FOLD_KEY, wmFoldOpen() ? '0' : '1'); } catch (e) {}
+  wmFoldApply();
+}
+
 function renderModeStrip() {
   renderModeBasic();
   const box = document.getElementById('td-mode');
@@ -252,8 +271,11 @@ function renderModeStrip() {
   const after = [wmLi(tx, t(`wmTx_${m.transcribe}`), 'wmOff_tx'), wmLi(tx && !!m.summary, wmSummaryLabel(m.summary), 'wmOff_summary'),
     wmLi(tx && m.note, t('wmNoteOn'), 'wmOff_note')];
   const why = eff.reason === 'hand' ? '' : `<span class="wm-why">${escapeHtml(wmReason(eff))}</span>`;
-  // the title and why it is in force; what it does is on its card right above (a PC check: the line repeated it)
-  const head = `<b>${escapeHtml(t('wmModeTitle').replace('{name}', () => wmName(m)))}</b>${why}`;
+  // the title and why it is in force; what it does shows only folded, when the cards are out of sight (unfolded, its
+  // card right below says it: a PC check, the line repeated it)
+  const head = `<span class="wm-plan-ic">${wmIcon(m)}</span><b>${escapeHtml(t('wmModeTitle').replace('{name}', () => wmName(m)))}</b>`
+    + `<span class="wm-plan-does">${escapeHtml(wmDoes(m))}</span>${why}`;
+  wmFoldApply();
   const html = `<div class="wm-steps">
       <div class="wm-step"><h4>${escapeHtml(t('wmGrpWhen'))}</h4><ul>${when.join('')}</ul></div>
       <div class="wm-step"><h4>${escapeHtml(t('wmGrpDuring'))}</h4><ul>${during.join('')}</ul></div>
