@@ -5136,16 +5136,10 @@ html[data-ui-level="basic"] #speaker-pills-container { display: none; }
 @keyframes mark-sway { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(-3deg); } 60% { transform: rotate(2deg); } }
 .about-logo:focus, .about-card:focus { outline: none; }  /* the easter egg is not in the tab order (tabindex -1): the window's focus goes on */
 
-/* Settings fill a wide window like the other sections (asked by the user: on 2000px they kept a 980px column
-   and an empty half): from 1280px of the content the cards of a section go into two columns, each card whole;
-   the head of the section spans both. Narrower, one column up to the width of the content. */
-.settings-page .sx-inner { max-width: none; }
-@container sxmain (min-width: 1280px) {
-  .settings-page .sx-section:not(.hidden) { columns: 2; column-gap: 16px; }
-  .settings-page .sx-section > * { break-inside: avoid; margin-top: 0 !important; margin-bottom: 12px !important; }
-  .settings-page .sx-section > .sx-section-head { column-span: all; }
-  .settings-page .sx-reset-row { max-width: none; }
-}
+/* Settings in one column of a fixed width, in the middle of the page (asked by the user: in two columns the cards
+   moved from one column to the other as a card grew or the window changed, and stretched without end on a wide
+   screen): each card stays in its place whatever the window */
+.settings-page .sx-inner { max-width: 860px; margin: 0 auto; }
 
 /* «Сегодня»: today's date tile in a green frame, another day's in the usual one (asked by the user) */
 .td-tile.td-tile-today { border-color: #32D74B; box-shadow: 0 0 0 1px rgb(50 215 75 / 0.35), 0 0 12px rgb(50 215 75 / 0.18); }
@@ -5442,12 +5436,6 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .ld-head .ld-v.ld-mine { color: var(--accent-text); }
 .ld-v.ld-mine { color: var(--accent-text); }
 .ld-note { margin-left: 68px; }
-
-/* Settings in two columns: a section with a single card no longer leaves the right column empty (asked by the user:
-   «Обновления» stood alone on the left) — that card spans both columns */
-@container sxmain (min-width: 1280px) {
-  .settings-page .sx-section:not(.hidden):not(:has(> :nth-child(3))) { columns: 1; }
-}
 
 /* «Рабочий день»: the hours in fields of the windows' look, not black boxes (reported by the user) */
 .hm-pop .hm-select { background: var(--elevated); border: 1px solid var(--line); font-family: inherit; font-variant-numeric: tabular-nums;

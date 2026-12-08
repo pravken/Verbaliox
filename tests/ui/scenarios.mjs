@@ -916,6 +916,24 @@ await step('assistant sources', async () => {
   expect(r.refs.join() === '▶ 00:24,▶ 00:12' && r.rows === 1 && r.send, `assistant: ${JSON.stringify(r)}`);
 });
 
+// Настройки in one column of a fixed width in the middle (asked by the user: in two columns the cards moved from
+// one column to the other and stretched on a wide screen): every card of a section at one left edge and one width
+await step('settings: one column in the middle', async () => {
+  await page.evaluate(() => switchAppView('settings'));
+  await sleep(500);
+  const r = await page.evaluate(() => {
+    const inner = document.querySelector('.settings-page .sx-inner'), main = document.querySelector('.settings-page .sx-main');
+    const sec = [...document.querySelectorAll('.settings-page .sx-section')].find(x => !x.classList.contains('hidden'));
+    const cards = [...sec.children].filter(c => !c.classList.contains('sx-section-head') && c.getClientRects().length)
+      .map(c => c.getBoundingClientRect()).map(b => [Math.round(b.left), Math.round(b.width)]);
+    const a = inner.getBoundingClientRect(), m = main.getBoundingClientRect();
+    return { cards, width: Math.round(a.width), off: Math.round(Math.abs((a.left + a.right) / 2 - (m.left + m.left + main.clientWidth) / 2)) };
+  });
+  expect(r.cards.length > 1 && r.cards.every(c => c[0] === r.cards[0][0] && c[1] === r.cards[0][1]) && r.width <= 860 && r.off <= 2,
+    `settings not in one column in the middle: ${JSON.stringify(r)}`);
+  await page.evaluate(() => switchAppView('home'));
+});
+
 // Настройки: eight sections with their line icons, «Календарь» one of them; the cards with the icon of their section
 await step('settings sections', async () => {
   await page.evaluate(() => openModal('settings', 'calendar'));
