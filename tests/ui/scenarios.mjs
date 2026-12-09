@@ -55,6 +55,15 @@ const step = async (name, fn) => {
 const expect = (ok, what) => { if (!ok) throw new Error(what); };
 const sleep = (ms) => page.waitForTimeout(ms);
 // waits until fn (run in the page, with arg) is true: a condition, not a fixed pause that a slow runner outlasts
+// waits until what matches sel is hidden: a part of the page hidden fades out in 140 ms (core.js vxFadeWatch)
+const gone = (sel, what, ms = 3000) => page.waitForSelector(sel, { state: 'hidden', timeout: ms }).then(() => true, () => { throw new Error(what); });
+// hidden by the page's state: also while it is still fading out (core.js vxFadeWatch)
+const hid = (sel) => page.evaluate((s) => {
+  const el = document.querySelector(s);
+  if (!el) return true;
+  for (let e = el; e; e = e.parentElement) if (e._vxOut || e.classList.contains('hidden')) return true;
+  return !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden';
+}, sel);
 const until = async (fn, what, ms = 5000, arg) => {
   const end = Date.now() + ms;
   for (;;) {
@@ -209,7 +218,7 @@ await step('import window', async () => {
 await step('read a recording', async () => {
   await page.evaluate(() => openMeeting(1));
   await until(() => document.querySelectorAll('#transcript-container .segment-row').length > 0, 'no transcript lines', 8000);
-  expect(!(await page.isVisible('#tx-model-bar')), 'the recognition row is not folded');
+  await gone('#tx-model-bar', 'the recognition row is not folded');
   // two controls: «Текст: … ▾» (the version shown) and «⋯» (the actions of «Распознавание»)
   expect(/Текст:/.test(await page.textContent('#tx-model-chip')), 'no version button');
   expect(await page.isVisible('#tx-more-btn'), 'the row lacks «⋯»');
@@ -233,8 +242,9 @@ await step('read a recording', async () => {
   await page.click('#tx-panel-btn');
   expect(await page.isVisible('#tx-model-bar') && await page.getAttribute('#tx-panel-btn', 'aria-pressed') === 'true', 'the panel button does not open the panel');
   await page.click('#tx-panel-btn');
-  expect(!(await page.isVisible('#tx-model-bar')) && await page.getAttribute('#tx-panel-btn', 'aria-pressed') === 'false', 'the row does not fold back');
-  expect(!(await page.isVisible('#chapters-bar')), 'the chapters are shown twice');
+  await gone('#tx-model-bar', 'the row does not fold back');
+  expect(await page.getAttribute('#tx-panel-btn', 'aria-pressed') === 'false', 'the panel button is still pressed');
+  await gone('#chapters-bar', 'the chapters are shown twice');
   await page.click('#tx-view-btn');
   const items = await page.$$eval('#tx-view-menu button', els => els.map(e => e.textContent.trim()));
   expect(items.some(x => /Без запинок/.test(x)) && items.some(x => /Следовать за речью/.test(x)), 'the display toggles are not in the view menu');
@@ -323,7 +333,7 @@ await step('recording without a text', async () => {
     renderTxModelBar(); updateProcessingBanner(m); renderTranscript();
   });
   expect(await page.isVisible('#tx-model-bar') && await page.isVisible('#tx-rc-prog'), 'no progress card');
-  expect(!(await page.isVisible('#tx-subbar')) && !(await page.isVisible('#workspace-processing-banner')), 'the toolbar or the old band is shown');
+  expect((await hid('#tx-subbar')) && (await hid('#workspace-processing-banner')), 'the toolbar or the old band is shown');
   const card = await page.textContent('#tx-model-bar');
   expect(/Сведение дорожек/.test(card) && !/Идёт расшифровка/.test(card), `the card while mixing: ${card.replace(/\s+/g, ' ')}`);
   expect((await page.textContent('#tx-rc-pct')).trim() === 'Этап 36% · Всего 28%', 'the percents are not labelled');
@@ -343,7 +353,7 @@ await step('recording without a text', async () => {
   await until(() => !document.getElementById('recog-dlg'), 'the dialog did not close');
   await page.evaluate(() => selectMeeting(state.activeMeeting.id, false));
   await sleep(500);
-  expect(await page.isVisible('#tx-subbar') && !(await page.isVisible('#tx-model-bar')), 'the text does not come back');
+  expect(await page.isVisible('#tx-subbar') && (await hid('#tx-model-bar')), 'the text does not come back');
 });
 
 // A speaker filter left from before «Разделить по голосам» (its speakers named anew) does not hide the whole text;
@@ -733,7 +743,7 @@ await step('recording menu submenus', async () => {
   expect(await page.evaluate(() => document.getElementById('ctx-sub-cut').classList.contains('hidden') && vxShown('recording-context-menu')),
     'Esc did not close only the submenu');
   await page.keyboard.press('Escape'); await sleep(350);
-  expect(!(await page.isVisible('#recording-context-menu')), 'the second Esc did not close the menu');
+  await gone('#recording-context-menu', 'the second Esc did not close the menu');
   // at the bottom right of a 1100×700 window: the menu and its submenu inside the window, the submenu to the left
   await open(1090, 690); await sleep(300);
   await page.hover('#ctx-sub-more-btn');
@@ -1660,7 +1670,7 @@ await step('today calendar', async () => {
   expect(await page.isVisible('#td-day') && await page.locator('#td-cards .td-card').count() >= 3, 'the day or its cards are missing');
   await page.click('#td-spans button >> nth=1');
   await sleep(700);
-  expect(await page.isVisible('#td-cal .cal-week') && !(await page.isVisible('#td-day')), 'the week did not show');
+  expect(await page.isVisible('#td-cal .cal-week') && (await hid('#td-day')), 'the week did not show');
   expect(await page.evaluate(() => document.getElementById('td-body').classList.contains('td-row')), 'the cards are not under the week');
   const label = await page.textContent('#td-sub');
   await page.click('#td-nav button >> nth=2');
@@ -1673,7 +1683,7 @@ await step('today calendar', async () => {
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/today-month.png` });
   await page.click('#td-spans button >> nth=0');
   await sleep(300);
-  expect(await page.isVisible('#td-day') && !(await page.isVisible('#td-cal')), 'the day did not come back');
+  expect(await page.isVisible('#td-day') && (await hid('#td-cal')), 'the day did not come back');
   // Ctrl+2 opens «Обзор», Ctrl+1 «Сегодня»
   await page.keyboard.press('Control+2');
   await sleep(300);
@@ -1703,7 +1713,7 @@ await step('today open a day', async () => {
     return !!el && getComputedStyle(el).cursor === 'pointer'; }, 'no hand over the day', 5000, key);
   // the week may be drawn once more meanwhile: the column of that drawing is measured
   // (a click on a drawing replaced right under it is lost: measured and clicked again, at most three times)
-  for (let attempt = 0; attempt < 3 && !(await page.isVisible('#td-day')); attempt++) {
+  for (let attempt = 0; attempt < 3 && (await hid('#td-day')); attempt++) {
     let box = null;
     for (let i = 0; i < 30 && !box; i++) { box = await col.boundingBox().catch(() => null); if (!box) await sleep(100); }
     expect(!!box, 'the column of the day is gone');
@@ -1722,7 +1732,7 @@ await step('today open a day', async () => {
     await page.mouse.click(box.x + box.width / 2, y);
     await sleep(900);
   }
-  expect(await page.isVisible('#td-day') && !(await page.isVisible('#td-cal')), 'the click on a day did not open «День»');
+  expect(await page.isVisible('#td-day') && (await hid('#td-cal')), 'the click on a day did not open «День»');
   const shown = await page.evaluate(() => ({ title: document.getElementById('td-title').textContent, card: document.getElementById('hm-mt-title').textContent,
     view: hmViewDate() && calKey(hmViewDate()), meetings: [...document.querySelectorAll('#hm-timeline .hm-mt')].map(x => x.textContent),
     now: !!document.querySelector('#hm-timeline .hm-now'), nav: !document.getElementById('td-nav').classList.contains('hidden') }));
@@ -2205,7 +2215,7 @@ await step('import menu and drop veil', async () => {
   expect(await page.isVisible('#modal-import') && await page.evaluate(() => document.activeElement?.id) === 'url-import-input', '«Ссылка» did not open the window at the link');
   await page.evaluate(() => closeModal('import'));
   await sleep(250);
-  expect(!(await page.isVisible('#btn-new-recording')), 'the old import button of the sidebar is still there');
+  await gone('#btn-new-recording', 'the old import button of the sidebar is still there');
   await page.evaluate(() => switchAppView('dashboard'));
   await sleep(300);
   await page.keyboard.press('Control+o');
@@ -2280,7 +2290,7 @@ await step('import window modes', async () => {
   expect(await page.isVisible('#imp-menu'), 'the ▾ did not open its menu');
   await page.click('#strip-import-more');
   await sleep(200);
-  expect(!(await page.isVisible('#imp-menu')), 'a second click on ▾ left its menu open');
+  await gone('#imp-menu', 'a second click on ▾ left its menu open');
   // the split button as «● Запись ▾»
   const box = await page.evaluate(() => {
     const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { top: Math.round(b.top), h: Math.round(b.height), w: Math.round(b.width) }; };
@@ -2298,7 +2308,7 @@ await step('meeting question expires', async () => {
   await page.evaluate(() => hmShowAsk({ key: 'x', title: 'Синк', s: new Date(Date.now() + 60e3), e: new Date(Date.now() + 3600e3) }));
   expect(await page.isVisible('#hm-ask'), 'the question did not show');
   await page.evaluate(() => { window._realIsRecording = isRecording; window.isRecording = () => true; updateRecordButtonState(); });
-  expect(!(await page.isVisible('#hm-ask')), 'the question stays while recording');
+  await gone('#hm-ask', 'the question stays while recording');
   await page.evaluate(() => { window.isRecording = window._realIsRecording; updateRecordButtonState(); });
 });
 
@@ -2561,13 +2571,13 @@ await step('studio captions row', async () => {
     'the models popover did not open with its lists');
   await page.click('#st-models-pill');
   await sleep(200);
-  expect(!(await page.isVisible('#st-models-pop')), 'a second click did not close the models popover');
+  await gone('#st-models-pop', 'a second click did not close the models popover');
   await page.click('#st-cap-more-btn');
   await sleep(200);
   expect(await page.isVisible('#studio-speech') && await page.isVisible('#live-draft-toggle'), 'the gear did not open its settings');
   await page.keyboard.press('Escape');
   await sleep(200);
-  expect(!(await page.isVisible('#st-cap-more')), 'Esc did not close the gear');
+  await gone('#st-cap-more', 'Esc did not close the gear');
   await page.evaluate(() => {
     document.getElementById('live-captions-toggle').checked = false;
     studioToggleCaptions(false);
@@ -2599,7 +2609,7 @@ await step('studio choices kept', async () => {
     studioTranslateModelsChanged();
   });
   const openModels = async () => {
-    if (!(await page.isVisible('#st-models-pop'))) await page.click('#st-models-pill');
+    if ((await hid('#st-models-pop'))) await page.click('#st-models-pill');
     await sleep(200);
   };
   await openModels();
@@ -2753,8 +2763,8 @@ await step('caption models not downloaded', async () => {
       !document.getElementById('st-models-need').classList.contains('hidden'), document.getElementById('st-models-pill').title]);
     expect(hint[0].includes('Hy-MT3 1.8B') && hint[1] && hint[2].includes('Hy-MT3 1.8B'), `the callout or the chip's mark is wrong: ${hint}`);
     await page.click('#st-need-hint .tb-rec-hint-x');
-    await sleep(200);
-    expect(!(await page.isVisible('#st-need-hint')) && await page.isVisible('#st-models-need'), '✕ did not hide the callout, or the mark went with it');
+    await gone('#st-need-hint', '✕ did not hide the callout');
+    expect(await page.isVisible('#st-models-need'), 'the mark went with the callout');
 
     await page.click('#st-models-pill');
     await until(() => [...document.getElementById('studio-tr-model').options].some(o => o.value === `dl:${'hf.co/tencent/Hy-MT3-1.8B-GGUF:Q4_K_M'}`),
@@ -2777,7 +2787,7 @@ await step('caption models not downloaded', async () => {
     expect(fake.pulls.length === 0, 'cancel started a download');
 
     // confirmed: the pull, the percent in the row, then the mode takes the model
-    if (!(await page.isVisible('#st-models-pop'))) await page.click('#st-models-pill');
+    if ((await hid('#st-models-pop'))) await page.click('#st-models-pill');
     await page.selectOption('#studio-tr-model', `dl:${FAST}`);
     await until(() => !!document.querySelector('.vx-dlg-foot button[data-a="yes"]'), 'the question did not come again');
     await page.click('.vx-dlg-foot button[data-a="yes"]');
@@ -2831,7 +2841,8 @@ await step('caption models not downloaded', async () => {
     await until(() => !document.getElementById('st-need-hint').classList.contains('hidden'), 'the callout did not come back');
     await page.click('#st-need-hint .st-attn-btn');
     for (let i = 0; i < 80 && fake.pulls.length < 2; i++) await sleep(100);
-    expect(fake.pulls.length === 2 && fake.pulls[1] === FAST && !(await page.isVisible('#st-need-hint')), `the callout's «Скачать» did not download: ${fake.pulls}`);
+    expect(fake.pulls.length === 2 && fake.pulls[1] === FAST, `the callout's «Скачать» did not download: ${fake.pulls}`);
+    await gone('#st-need-hint', 'the callout stays after «Скачать»');
     fake.done = true;
     await sleep(1500);
   } finally {
@@ -3253,7 +3264,7 @@ await step('templates editor keeps edits', async () => {
   await sleep(300);
   await page.mouse.click(5, 5);
   await sleep(300);
-  expect(!(await page.isVisible('#templates-editor')) && !(await asked()), 'an unchanged editor did not just close');
+  expect((await hid('#templates-editor')) && !(await asked()), 'an unchanged editor did not just close');
 });
 
 // A feature page closed while its redraw is on the way stays closed (audit: closed with Esc, it came back)
@@ -3265,7 +3276,7 @@ await step('feature page stays closed', async () => {
   expect(await page.isVisible('#feature-page'), 'the feature page did not open');
   await page.evaluate(() => { refreshFeaturePage(); document.getElementById('feature-page').remove(); });
   await sleep(600);
-  expect(!(await page.isVisible('#feature-page')), 'the closed page came back');
+  await gone('#feature-page', 'the closed page came back');
   await page.evaluate(id => fetch(`/api/features/${id}`, { method: 'DELETE' }), id);
 });
 
@@ -3512,7 +3523,7 @@ await step('recording capsule leads to the studio', async () => {
   expect(await page.isVisible('#tb-rec-hint'), 'no hint on the first recording');
   expect(/Субтитры и текст записи/.test(await page.textContent('#tb-rec-hint')), 'the hint says something else');
   await page.click('#tb-rec-hint .tb-rec-hint-x');
-  expect(!(await page.isVisible('#tb-rec-hint')), '✕ did not close the hint');
+  await gone('#tb-rec-hint', '✕ did not close the hint');
   let seen = '';
   for (let i = 0; i < 30 && seen !== 'true'; i++) { await sleep(100); seen = await page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings.hint_studio_entry_seen)); }
   expect(seen === 'true', `the closed hint was not saved: ${seen}`);
@@ -3522,7 +3533,7 @@ await step('recording capsule leads to the studio', async () => {
   await page.evaluate(() => document.getElementById('first-run-wizard')?.remove());
   await fake();
   await sleep(200);
-  expect(await page.isVisible('#tb-rec-studio') && !(await page.isVisible('#tb-rec-hint')), 'the hint came back after a reload');
+  expect(await page.isVisible('#tb-rec-studio') && (await hid('#tb-rec-hint')), 'the hint came back after a reload');
   // the time opens the studio and does not stop; there the capsule leaves the top bar, the way to the studio inert
   const wHome = await page.evaluate(() => document.getElementById('tb-rec-wrap').getBoundingClientRect().width);
   await page.click('#tb-rec-clock');
@@ -3565,7 +3576,7 @@ await step('recording time opens the studio', async () => {
   expect(await page.evaluate(() => window.__stops) === 1, 'only «Стоп» must stop the recording');
   // the way to the studio from any section is the chip of the recording button; the strip no longer repeats it
   await page.evaluate(() => { switchAppView('libtable'); strip.html = ''; renderStrip(); });
-  expect(!(await page.isVisible('#strip-acts button[data-click="openRecordStudio"]')), 'the strip still repeats the way to the studio');
+  await gone('#strip-acts button[data-click="openRecordStudio"]', 'the strip still repeats the way to the studio');
   await page.click('#tb-rec-studio');
   await sleep(300);
   expect(await page.evaluate(() => state.appView) === 'studio', 'the «Студия» chip did not open the studio');
@@ -3580,6 +3591,7 @@ await step('studio entry without a recording', async () => {
   const w0 = await page.evaluate(() => document.getElementById('tb-rec-wrap').getBoundingClientRect().width);
   await page.click('#tb-rec-studio');
   await until(() => state.appView === 'studio', '«Студия» did not open the studio without a recording');
+  await until(() => document.getElementById('tb-rec-wrap').getBoundingClientRect().width === 0, 'the capsule stays in the studio', 2000).catch(() => {});
   const r = await page.evaluate(() => [isRecording(), document.getElementById('tb-rec-studio').getAttribute('aria-current'),
     document.getElementById('tb-rec-wrap').getBoundingClientRect().width]);
   expect(!r[0] && r[1] === 'page' && r[2] === 0 && w0 > 0, `in the studio: recording, not current or the capsule still there: ${r} / ${w0}`);
@@ -3795,14 +3807,14 @@ await step('queue and load windows', async () => {
   const r = await page.evaluate(() => [document.getElementById('q-pop').getBoundingClientRect(), document.getElementById('app-strip').getBoundingClientRect()].map(x => [x.top, x.right, x.bottom]));
   expect(Math.abs(r[0][0] - r[1][2]) < 2 && Math.abs(r[0][1] - page.viewportSize().width) < 2, `the drawer is not under the strip at the right edge: ${JSON.stringify(r)}`);
   await page.keyboard.press('Escape');
-  expect(!(await page.isVisible('#q-pop')), 'Escape did not close the drawer');
+  await gone('#q-pop', 'Escape did not close the drawer');
   await page.evaluate(() => { state.queue = []; clearTimeout(qd.doneTimer); qd.doneTimer = null; qd.chip = ''; renderQueueChip(); });
   await page.click('#sb-load');
   await sleep(500);
   expect(await page.isVisible('#load-pop'), 'the load window did not open');
   expect((await page.textContent('#load-pop')).includes('CPU'), 'the load window has no processor');
   await page.mouse.click(700, 26);
-  expect(!(await page.isVisible('#load-pop')), 'a click outside did not close the load window');
+  await gone('#load-pop', 'a click outside did not close the load window');
 });
 
 // The language and the dashboard follow the server, not only this origin's localStorage: when 8765 is
@@ -3944,7 +3956,7 @@ await step('queue window meeting states', async () => {
     expect(ran.length === 0, 'started without «Да»');
     hold = { kind: 'meeting', reason: 'call' };
     await page.evaluate(() => loadQueue());
-    if (!(await page.isVisible('#q-pop'))) await page.click('#q-btn');  // a click in the question closes it, as «Отменить всё»
+    if ((await hid('#q-pop'))) await page.click('#q-btn');  // a click in the question closes it, as «Отменить всё»
     await sleep(300);
     await page.click('#q-pop .qd-go');
     await sleep(300);
@@ -3993,7 +4005,7 @@ await step('queue window background reason', async () => {
     win = { kind: 'idle' };
     await page.evaluate(() => loadQueue());
     expect((await page.textContent('#q-btn .q-long')).includes('Ждут свободного компьютера'), 'the chip while the computer is busy');
-    if (!(await page.isVisible('#q-pop'))) await page.click('#q-btn');
+    if ((await hid('#q-pop'))) await page.click('#q-btn');
     await sleep(300);
     expect((await page.textContent('#q-pop .qd-next .qd-val')).trim() === 'ждёт, пока компьютер свободен', 'the item while the computer is busy');
     if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/queue-when-window-idle.png` });
@@ -4061,15 +4073,15 @@ await step('one menu at a time', async () => {
   expect(await page.isVisible('#rec-menu'), 'rec menu did not open');
   await page.click('#strip-import-more'); await sleep(250);
   expect(await page.isVisible('#imp-menu'), 'import menu did not open');
-  expect(!(await page.isVisible('#rec-menu')), '«● Запись ▾» stayed open with «Импорт ▾»');
+  await gone('#rec-menu', '«● Запись ▾» stayed open with «Импорт ▾»');
   await page.click('#strip-import-more'); await sleep(250);
-  expect(!(await page.isVisible('#imp-menu')), 'a second click did not close «Импорт ▾»');
+  await gone('#imp-menu', 'a second click did not close «Импорт ▾»');
   await page.click('#tb-rec-more'); await sleep(200);
   await page.click('#tb-rec-more'); await sleep(250);
-  expect(!(await page.isVisible('#rec-menu')), 'a second click did not close «● Запись ▾»');
+  await gone('#rec-menu', 'a second click did not close «● Запись ▾»');
   await page.click('#tb-rec-more'); await sleep(200);
   await page.keyboard.press('Escape'); await sleep(200);
-  expect(!(await page.isVisible('#rec-menu')), 'Esc did not close «● Запись ▾»');
+  await gone('#rec-menu', 'Esc did not close «● Запись ▾»');
 });
 await step('esc closes the top layer only', async () => {
   await page.evaluate(() => switchAppView('settings')); await sleep(600);
@@ -4078,16 +4090,16 @@ await step('esc closes the top layer only', async () => {
   expect(await page.isVisible('#load-pop'), 'no load window');
   await page.keyboard.press('Escape'); await sleep(300);
   const after = await page.evaluate(() => state.appView);
-  expect(!(await page.isVisible('#load-pop')) && after === view, `Esc: load ${await page.isVisible('#load-pop')}, view ${view} → ${after}`);
+  expect((await hid('#load-pop')) && after === view, `Esc: load ${await page.isVisible('#load-pop')}, view ${view} → ${after}`);
   // the recording's menus: Esc and a second click
   await page.evaluate(() => openMeeting(1)); await sleep(1200);
   await page.click('[data-click="openActiveRecordingMenu"]'); await sleep(250);
   expect(await page.isVisible('#recording-context-menu'), 'no ⋯ menu');
   await page.click('[data-click="openActiveRecordingMenu"]'); await sleep(350);
-  expect(!(await page.isVisible('#recording-context-menu')), 'a second click did not close ⋯');
+  await gone('#recording-context-menu', 'a second click did not close ⋯');
   await page.click('[data-click="openActiveRecordingMenu"]'); await sleep(250);
   await page.keyboard.press('Escape'); await sleep(350);
-  expect(!(await page.isVisible('#recording-context-menu')), 'Esc did not close ⋯');
+  await gone('#recording-context-menu', 'Esc did not close ⋯');
   // «Обзор»: «Показатели» over the drawer, one Esc each
   await page.evaluate(() => switchAppView('dashboard')); await sleep(1200);
   await page.evaluate(() => dbOpenDetail('meetings')); await sleep(600);
@@ -4240,7 +4252,7 @@ await step('mix wait countdown', async () => {
   await page.click('#tx-rc-mixnow');
   for (let i = 0; i < 30 && (asked !== 'POST' || await page.isVisible('#tx-rc-mixnow')); i++) await sleep(100);
   expect(asked === 'POST', '«Свести сейчас» did not ask the server');
-  expect(!(await page.isVisible('#tx-rc-mixnow')), '«Свести сейчас» is still offered after the mix started');
+  await gone('#tx-rc-mixnow', '«Свести сейчас» is still offered after the mix started');
   await page.evaluate(() => { delete state.activeMeeting.mix_why; });
   await page.evaluate(() => {
     state.activeMeeting.mix_wait = Date.now() / 1000 + 100;
@@ -5053,7 +5065,7 @@ await step('export menu', async () => {
   await page.evaluate(() => { switchAppView('library'); return openMeeting(1); });
   await until(() => state.activeMeeting && state.activeMeeting.id === 1 && !!document.querySelector('[data-click="toggleExportMenu"]')?.offsetParent, 'the recording did not open');
   const open = async () => {
-    if (!(await page.isVisible('#export-menu'))) await page.click('[data-click="toggleExportMenu"]');
+    if (await page.evaluate(() => document.getElementById('export-menu').classList.contains('hidden'))) await page.click('[data-click="toggleExportMenu"]');
     await until(() => !document.getElementById('export-menu').classList.contains('hidden'), 'the export menu did not open');
   };
   await open();
@@ -5419,7 +5431,7 @@ await step('recognition in one place', async () => {
   expect(!/Свести/.test(await page.textContent('#tx-subbar')), 'a merge button in the top bar');
   const onMerged = await acts();
   expect(onMerged.every(a => !a.off), `an action is off on «Сведённая»: ${JSON.stringify(onMerged)}`);
-  expect(!(await page.isVisible('#tx-merge-btn')), '«Свести версии» with an up-to-date merged version');
+  await gone('#tx-merge-btn', '«Свести версии» with an up-to-date merged version');
   await fake('gigaam-v3');
   const onModel = await acts();
   expect(JSON.stringify(onModel) === JSON.stringify(onMerged), `the actions moved: ${JSON.stringify(onMerged)} → ${JSON.stringify(onModel)}`);
@@ -6288,7 +6300,7 @@ await step('the interface «Основное»: «Записи»', async () => {
   await page.evaluate(() => applyUiLevel('basic'));
   try {
     expect(await cols() === 'name,date,duration,status', `the columns of «Основное»: ${await cols()}`);
-    expect(!(await page.isVisible('#lt-bar')) && !(await page.isVisible('#lt-process')), 'the bar of the filters or «Обработать всё» is shown');
+    expect((await hid('#lt-bar')) && (await hid('#lt-process')), 'the bar of the filters or «Обработать всё» is shown');
     expect(await place() === fullPlace, `the icon, the name or the search moved: ${fullPlace} -> ${await place()}`);
     await page.fill('#lt-q', 'Планёрка');
     await until(() => document.querySelectorAll('#lt-body .lt-row').length === 1, 'the search of «Основное» does not find the recording');
@@ -6313,7 +6325,7 @@ await step('the interface «Основное»: «Сегодня»', async () =>
   try {
     await until(() => document.querySelectorAll('#td-cards .td-card').length === 1 && !!document.querySelector('#td-cards .td-card-mine'),
       'the cards of «Основное» are not «Мои задачи» alone');
-    expect(!(await page.isVisible('#td-spans')) && !(await page.isVisible('#td-mode')), 'the calendar or the cards of the modes are shown');
+    expect((await hid('#td-spans')) && (await hid('#td-mode')), 'the calendar or the cards of the modes are shown');
     expect(await page.isVisible('#td-day'), 'the meetings of the day are not shown');
     // the head of «Сегодня» starts where the head of «Записи» does (found by the user: «Основное» centred «Сегодня»
     // in a narrow column, the content jumped between the sections)
@@ -6373,7 +6385,7 @@ await step('the interface «Основное»: the recording screen', async () 
   await page.evaluate(() => applyUiLevel('basic'));
   try {
     for (const sel of ['#st-cap-pill', '#st-tr-pill', '#st-models-pill', '#st-cap-more-btn', '#st-tab-ask', '#side-studio', '#studio-view .st-presets'])
-      expect(!(await page.isVisible(sel)), `«Основное» shows ${sel} on the recording screen`);
+      expect((await hid(sel)), `«Основное» shows ${sel} on the recording screen`);
     expect(await page.isVisible('#live-cap-sw') && await page.isVisible('#live-tr-sel'), 'the switch or the list is not shown');
     expect(await rowH() === fullH, `the row of the tabs changed its height: ${fullH} -> ${await rowH()}`);
     expect(await tabX() === fullX, `«Текст» moved: ${fullX} -> ${await tabX()}`);
@@ -6392,7 +6404,7 @@ await step('the interface «Основное»: the recording screen', async () 
       studioPrefsFromSettings(); }, saved);
     await page.evaluate(() => applyUiLevel('full'));
   }
-  expect(await page.isVisible('#st-cap-pill') && !(await page.isVisible('#live-cap-sw')), '«Всё» did not get the chips back');
+  expect(await page.isVisible('#st-cap-pill') && (await hid('#live-cap-sw')), '«Всё» did not get the chips back');
   await page.evaluate(() => switchAppView('home'));
 });
 
@@ -6418,12 +6430,12 @@ await step('the interface «Основное»: the open recording', async () =>
   const place = () => page.evaluate(() => ['meeting-title-input', 'nav-transcript', 'nav-info'].map(i => {
     const r = document.getElementById(i).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; }));
   const fullPlace = await place();
-  expect(!(await page.isVisible('#tx-sum')) && !(await page.isVisible('#transcript-inner .spk-ask')), '«Всё» shows the parts of «Основное»');
+  expect((await hid('#tx-sum')) && (await hid('#transcript-inner .spk-ask')), '«Всё» shows the parts of «Основное»');
   await page.evaluate(() => applyUiLevel('basic'));
   try {
     expect(JSON.stringify(await place()) === JSON.stringify(fullPlace), `the title or the tabs moved: ${JSON.stringify(fullPlace)} -> ${JSON.stringify(await place())}`);
     for (const sel of ['#nav-speakers', '#translate-menu-btn', '#meeting-features', '#tx-model-chip', '#tx-more-btn', '#tx-layout-chat', '#speaker-pills-container', '#chapters-bar'])
-      expect(!(await page.isVisible(sel)), `«Основное» shows ${sel} in the recording`);
+      expect((await hid(sel)), `«Основное» shows ${sel} in the recording`);
     expect(await page.textContent('#nav-summary .tb-lbl:not(.ui-full-only)') === await page.evaluate(() => t('tabSummaryBasic')), '«Анализ» is not «Итоги»');
     expect(await page.isVisible('#transcript-search'), 'the search in the text is gone');
     // the summary above the text and its copy
@@ -6454,7 +6466,7 @@ await step('the interface «Основное»: the open recording', async () =>
       await openMeeting(id);
     }, [id, was, h]);
   }
-  expect(await page.isVisible('#nav-speakers') && !(await page.isVisible('#tx-sum')), '«Всё» did not get «Участники» back');
+  expect(await page.isVisible('#nav-speakers') && (await hid('#tx-sum')), '«Всё» did not get «Участники» back');
   await page.click('[data-click="openActiveRecordingMenu"]');
   await until(() => document.getElementById('ctx-translate-item').classList.contains('hidden'), '«Всё» shows «Перевести…» in «⋯»');
   await page.evaluate(() => hideContextMenu());
@@ -6653,7 +6665,7 @@ await step('models drawer', async () => {
     expect(cols.every(c => c[0] === cols[0][0] && c[1] === cols[0][1]), `the sizes and buttons are not in one column: ${JSON.stringify(cols)}`);
     if (shots) await page.locator('#md-pop').screenshot({ path: `${shots}/models-drawer.png` });
     await page.keyboard.press('Escape');
-    expect(!(await page.isVisible('#md-pop')), 'Escape did not close «Модели»');
+    await gone('#md-pop', 'Escape did not close «Модели»');
     // «Обработка» shows the download as a row that opens «Модели»
     await page.evaluate(() => openQueueDrawer());
     await until(() => !!document.querySelector('#qd-models .qd-row'), '«Обработка» has no row of the download');
@@ -6750,7 +6762,7 @@ await step('notifications', async () => {
     // a read row is quiet beside a new one
     await until(() => !document.querySelector('#nt-pop .nt-read-all.is-on') && getComputedStyle(document.querySelector('#nt-pop .nt-read-all')).visibility === 'hidden',
       '«Отметить всё прочитанным» stays with nothing new');
-    expect(!(await page.isVisible('#nt-pop .nt-read-all')), '«Отметить всё прочитанным» visible with nothing new');
+    await gone('#nt-pop .nt-read-all', '«Отметить всё прочитанным» visible with nothing new');
     await page.evaluate(() => { nt.items[0].read = false; ntSave(); renderNoticeBell(); renderNoticeDrawer(); });
     await until(() => document.querySelector('#nt-pop .nt-read-all.is-on') && getComputedStyle(document.querySelector('#nt-pop .nt-read-all')).opacity === '1',
       '«Отметить всё прочитанным» did not come back with something new');
@@ -6765,7 +6777,7 @@ await step('notifications', async () => {
     expect(await page.locator('#nt-old .nt').count() === 2 && await page.locator('#nt-new').count() === 0, 'the read ones are not under «Ранее»');
     expect(/новых нет/.test(await page.getAttribute('#tb-bell', 'title')), 'the title of the bell when all is read');
     await page.keyboard.press('Escape');
-    expect(!(await page.isVisible('#nt-pop')), 'Escape did not close the drawer');
+    await gone('#nt-pop', 'Escape did not close the drawer');
     // kept in this browser
     const kept = await page.evaluate(() => { ntLoad(); return [nt.items.length, nt.items.every(x => x.read)]; });
     expect(kept[0] === 2 && kept[1], `the list was not kept: ${kept}`);
@@ -6787,6 +6799,42 @@ await step('notifications', async () => {
 // The card of a new version: first in «Уведомления» and at the top of Settings → Обновления, «Скачано → Подпись
 // проверена → Установится при выходе», «Перезапустить сейчас» installs, «Что нового» shows the notes; while it
 // downloads, its percent and no restart
+// A part shown or hidden by the class «hidden» fades in and out (asked by the user: things blinked); the class is the
+// state at once; a swap (one hidden, one shown) does not stand both at once; «less motion» has none
+await step('parts fade in and out', async () => {
+  const r = await page.evaluate(async () => {
+    const box = document.createElement('div');
+    box.innerHTML = '<div id="fp-a" style="height:20px">a</div><div id="fp-b" class="hidden" style="height:20px">b</div>';
+    document.body.appendChild(box);
+    const a = document.getElementById('fp-a'), b = document.getElementById('fp-b');
+    const tick = () => new Promise(res => setTimeout(res, 0));
+    const out = {};
+    a.classList.add('hidden'); await tick();
+    out.leaving = [a.classList.contains('hidden'), getComputedStyle(a).display, a.getAnimations().length, getComputedStyle(a).pointerEvents];
+    await new Promise(res => setTimeout(res, 260));
+    out.left = [getComputedStyle(a).display, a.style.display + a.style.pointerEvents, a.style.height];
+    a.classList.remove('hidden'); await tick();
+    out.entering = a.getAnimations().length;
+    a.classList.add('hidden'); b.classList.remove('hidden'); await tick();
+    out.swap = [getComputedStyle(a).display, b.getAnimations().length];
+    box.remove();
+    return out;
+  });
+  expect(r.leaving[0] && r.leaving[1] === 'block' && r.leaving[2] === 1 && r.leaving[3] === 'none', `leaving: ${r.leaving}`);
+  expect(r.left[0] === 'none' && r.left[1] === '' && r.left[2] === '20px', `left: ${r.left}`);
+  expect(r.entering === 1, `entering: ${r.entering}`);
+  expect(r.swap[0] === 'none' && r.swap[1] === 1, `a swap: ${r.swap}`);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  try {
+    const still = await page.evaluate(async () => {
+      const a = document.createElement('div'); a.textContent = 'a'; document.body.appendChild(a);
+      a.classList.add('hidden'); await new Promise(res => setTimeout(res, 0));
+      const d = getComputedStyle(a).display; a.remove(); return d;
+    });
+    expect(still === 'none', `with less motion: ${still}`);
+  } finally { await page.emulateMedia({ reducedMotion: null }); }
+});
+
 await step('update card', async () => {
   const info = { current: '0.9.8', available: true, auto: true, enabled: true, signature_checked: true, git_checkout: false, can_install: true, checked_at: 1,
     latest: { version: '9.9.9', zip_size: 50331648, notes: '## 9.9.9 — English\n\n- New.\n\n## 9.9.9\n\n- Новое.', url: '' },
@@ -6815,7 +6863,7 @@ await step('update card', async () => {
     await until(() => !!document.getElementById('upd-dlg'), '«Что нового» did not open the notes');
     expect((await page.textContent('#upd-dlg')).includes('Новое'), 'the notes of the version');
     await page.evaluate(() => document.getElementById('upd-dlg')?.remove());
-    if (!(await page.isVisible('#nt-pop'))) await page.click('#tb-bell');
+    if ((await hid('#nt-pop'))) await page.click('#tb-bell');
     await page.click('#nt-pop .vcard .qd-acts button:nth-child(1)');
     await until(() => installs === 1, '«Перезапустить сейчас» did not install', 3000).catch(() => {});
     expect(installs === 1, `install asked ${installs} times`);
@@ -6871,7 +6919,7 @@ await step('the interface «Основное»: recognize again', async () => {
   await page.evaluate(() => applyUiLevel('basic'));
   try {
     expect(await page.isVisible('#tx-redo-basic'), 'no «Распознать заново…» in «Основное»');
-    expect(!(await page.isVisible('#tx-model-chip')) && !(await page.isVisible('#tx-more-btn')), 'the version or «⋯» is shown in «Основное»');
+    expect((await hid('#tx-model-chip')) && (await hid('#tx-more-btn')), 'the version or «⋯» is shown in «Основное»');
     await page.click('#tx-redo-basic');
     await until(() => !!document.getElementById('recog-dlg-title'), '«Распознать заново…» did not open the dialog');
     await page.keyboard.press('Escape');
@@ -6879,7 +6927,7 @@ await step('the interface «Основное»: recognize again', async () => {
   } finally {
     await page.evaluate(() => applyUiLevel('full'));
   }
-  expect(!(await page.isVisible('#tx-redo-basic')) && await page.isVisible('#tx-more-btn'), '«Всё» did not get «⋯» back');
+  expect((await hid('#tx-redo-basic')) && await page.isVisible('#tx-more-btn'), '«Всё» did not get «⋯» back');
 });
 
 await step('the interface «Основное»: the models in the status bar', async () => {
@@ -6894,7 +6942,7 @@ await step('the interface «Основное»: the models in the status bar', a
   try {
     let lead = await show([]);
     expect(await page.isVisible('#sb-load') && await page.isVisible('#sb-load-lead'), 'no models in the status bar of «Основное»');
-    expect(!(await page.isVisible('#sb-cpu')) && !(await page.isVisible('#sb-ram')), 'the processor or the memory is shown in «Основное»');
+    expect((await hid('#sb-cpu')) && (await hid('#sb-ram')), 'the processor or the memory is shown in «Основное»');
     expect(/при начале обработки|when processing starts/.test(lead), `nothing loaded: ${lead}`);
     lead = await show([whisper(true), demo]);
     expect(/В работе: расшифровка|At work: transcription/.test(lead), `at work: ${lead}`);
