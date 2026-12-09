@@ -1369,6 +1369,34 @@ def _analysis_leave() -> None:
 
 
 LLM_RETRY_ANSWER_TOKENS = 8192  # once, when an answer was cut at LLM_MAX_ANSWER_TOKENS
+# The answer comes word by word (stream): a request ends with an error only when the model has written nothing
+# for this long (it hangs), not when a whole answer takes long. A whole-answer limit of 10 minutes broke off the
+# analysis of a 34-minute meeting on a laptop without a video card (gemma4:e4b on the processor) at every step,
+# though the model was writing (a colleague's log). Reading a long transcript before the first word takes the
+# longest: a few minutes on a slow processor
+ANSWER_SILENCE_SEC = 900.0
+
+
+def _chat_data(resp: Any) -> Dict[str, Any]:
+    """Ollama's answer to /api/chat as one object: the lines of a streamed answer (one JSON object each, the words
+    in message.content and message.thinking, the last with done_reason) put together; an answer in one piece as is."""
+    text = getattr(resp, "text", None)
+    if not isinstance(text, str):
+        return resp.json()
+    parts = [json.loads(line) for line in text.splitlines() if line.strip()]
+    if not parts:
+        return {}
+    if len(parts) == 1:
+        return parts[0]
+    for part in parts:
+        if part.get("error"):
+            raise RuntimeError(f"Ollama ответила ошибкой: {str(part['error']).strip()[:200]}")
+    message: Dict[str, Any] = {"role": "assistant",
+                               "content": "".join(str((p.get("message") or {}).get("content") or "") for p in parts)}
+    thinking = "".join(str((p.get("message") or {}).get("thinking") or "") for p in parts)
+    if thinking:
+        message["thinking"] = thinking
+    return {**parts[-1], "message": message}
 
 
 def _goes_round(text: str) -> bool:
@@ -1393,7 +1421,7 @@ def _ollama_chat(base_url: str, model: str, system: str, user: str, short: bool 
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ],
-        "stream": False,
+        "stream": True,  # word by word: see ANSWER_SILENCE_SEC
         "options": {
             "temperature": 0.1,
             "top_p": 0.85,
@@ -1426,10 +1454,10 @@ def _ollama_chat(base_url: str, model: str, system: str, user: str, short: bool 
             payload.update(thinking_on(model, base_url=base_url))
         else:
             payload.update(thinking_off(model, analysis=not (short or plain), base_url=base_url))
-        with httpx.Client(timeout=600.0) as client:
+        with httpx.Client(timeout=httpx.Timeout(ANSWER_SILENCE_SEC, connect=10.0)) as client:
             resp = client.post(f"{base_url}/api/chat", json=payload)
             raise_for_ollama(resp)
-            data = resp.json()
+            data = _chat_data(resp)
             # Cut at the answer limit (a model that reasons spends part of it thinking: gemma4's summaries
             # lost their end in 6 of 9 recordings): asked once more with room to finish, not saved cut
             # Not for a short answer (a title, a yes or no) and not for a model gone round in circles: more room
@@ -1441,7 +1469,7 @@ def _ollama_chat(base_url: str, model: str, system: str, user: str, short: bool 
                 payload["options"]["num_predict"] = LLM_RETRY_ANSWER_TOKENS
                 resp = client.post(f"{base_url}/api/chat", json=payload)
                 raise_for_ollama(resp)
-                data = resp.json()
+                data = _chat_data(resp)
             if data.get("done_reason") == "length":
                 print(f"[ollama] {model}: the answer is cut at {payload['options']['num_predict']} tokens", flush=True)
             msg = data.get("message") or {}
@@ -1452,10 +1480,18 @@ def _ollama_chat(base_url: str, model: str, system: str, user: str, short: bool 
 
         ollama_unload([model])
 
+    def answer() -> str:
+        try:
+            return request()
+        except httpx.TimeoutException:
+            minutes = int(ANSWER_SILENCE_SEC // 60)
+            raise RuntimeError(f"Модель анализа не написала ни слова за {minutes} мин и, похоже, зависла. "
+                               "Перезапустите программу или выберите модель полегче в «Настройки → Анализ».") from None
+
     _work_started()
     _analysis_enter(model)
     try:
-        return cancel_scope.call(request, on_abort=stop_answer)
+        return cancel_scope.call(answer, on_abort=stop_answer)
     finally:
         _analysis_leave()
         _work_done()
