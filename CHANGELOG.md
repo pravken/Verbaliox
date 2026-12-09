@@ -6,6 +6,27 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 Описание каждой версии берётся отсюда в страницу релиза (раздел с её номером): сначала английский, затем
 русский. Бета-версии (`vX.Y.Z-beta.N`) показывают раздел своей будущей версии.
 
+## 0.9.14 — English
+
+### Interface
+
+- **Parts of the window that appear and disappear on a click fade in and out** instead of blinking in one frame: rows,
+  buttons, bands, panels, hints. A part going no longer catches clicks or the keyboard; one replaced by another goes at
+  once, a list filtered at once and the settings search do not move, and with «Animation effects» off in Windows there is no motion.
+- **The card of a new version in Settings → Updates** is as wide as the settings under it, fades in, keeps its buttons
+  at the right, and the row under it no longer repeats «Restart and update».
+
+## 0.9.14
+
+### Интерфейс
+
+- **Части окна, которые появляются и пропадают по клику, плавно проявляются и гаснут**, а не мигают за один кадр:
+  строки, кнопки, полосы, панели, подсказки. Уходящая часть уже не ловит клики и клавиатуру; заменённая другой уходит
+  сразу, список, отфильтрованный целиком, и поиск по настройкам не двигаются, а при выключенных «Эффектах анимации» в
+  Windows движения нет.
+- **Карточка новой версии в «Настройки → Обновления»** — шириной с настройки под ней, плавно появляется, кнопки
+  справа, а строка под ней больше не повторяет «Перезапустить и обновить».
+
 ## 0.9.13 — English
 
 ### Queue and processing
