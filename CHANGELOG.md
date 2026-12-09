@@ -6,6 +6,28 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 Описание каждой версии берётся отсюда в страницу релиза (раздел с её номером): сначала английский, затем
 русский. Бета-версии (`vX.Y.Z-beta.N`) показывают раздел своей будущей версии.
 
+## 0.9.15 — English
+
+### Analysis
+
+- **The analysis is no longer broken off on a slow computer.** The model's answer is read word by word, and it
+  ends with an error only when the model writes nothing for 15 minutes. On a laptop without a video card the
+  analysis of a half-hour meeting ended with «timed out» though the model was writing; such a stop is now told
+  in plain words, with what to do.
+- **The load window counts the analysis model in Verbaliox's share**: it said 1 % and 0,1 GB while the model
+  filled the processor, and the analysis looked hung.
+
+## 0.9.15
+
+### Анализ
+
+- **Анализ больше не обрывается на медленном компьютере.** Ответ модели читается по словам, и ошибкой он
+  заканчивается, только если модель 15 минут не пишет ни слова. На ноутбуке без видеокарты анализ получасовой
+  встречи заканчивался «timed out», хотя модель писала; такая остановка теперь объясняется понятными словами и
+  с тем, что делать.
+- **Окно «Нагрузка» учитывает модель анализа в доле Verbaliox**: оно показывало 1 % и 0,1 ГБ, пока модель
+  занимала весь процессор, и анализ выглядел зависшим.
+
 ## 0.9.14 — English
 
 ### Interface

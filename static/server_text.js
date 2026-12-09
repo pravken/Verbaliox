@@ -425,6 +425,8 @@ const SERVER_PATTERNS_EN = [
   ["{}: нужен адрес вида http(s)://сервер[:порт]", "{0}: an address like http(s)://server[:port] is needed"],
   ["Не удалось извлечь звук: {}", "Could not extract the sound: {0}"],
   ["Сведение дорожек: удаление эха колонок… {}%", "Mixing the tracks: removing the speakers' echo… {0}%"],
+  ["Модель анализа не написала ни слова за {} мин и, похоже, зависла. Перезапустите программу или выберите модель полегче в «Настройки → Анализ».", "The analysis model wrote nothing for {0} min and seems to hang. Restart the program or choose a lighter model in Settings → Analysis."],
+  ["Ollama ответила ошибкой: {}", "Ollama answered with an error: {0}"],
   ["Модели не хватило памяти ({}). Закройте другие программы, выберите модель меньшего размера или уменьшите запас в «Настройки → Общие → Оставлять системе».", "The model did not have enough memory ({0}). Close other programs, choose a smaller model or lower the reserve in Settings → General → Leave to the system."],
   ["Сведение дорожек: очистка голоса… {}", "Mixing the tracks: cleaning the voice… {0}"],
   ["Сведение дорожек: ждёт, пока компьютер свободен, или расписания: с {}", "Mixing the tracks: waits until the computer is free, or for the schedule: from {0}"],

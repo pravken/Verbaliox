@@ -37,6 +37,17 @@ class ProcStatTest(unittest.TestCase):
         self.assertNotIn("live", guess["parts"])  # a process that is gone is left out
         self.assertEqual((guess["gpu_gb"], guess["gpu_exact"]), (4.0, False))
 
+    def test_the_model_runner_counts_whatever_its_name(self):
+        """A colleague's PC: the analysis model filled the processor and 6 GB in a runner named llama_server.exe,
+        and the load window said Verbaliox 1 % and 0,1 GB: Ollama's runners are found as its children."""
+        procstat._ollama_pids.update(at=0.0, pids=[])
+        # 10: ollama app.exe, 11: ollama.exe serve (its child), 12: llama_server.exe (the runner), 13: something else
+        parents = {10: 1, 11: 10, 12: 11, 13: 1}
+        with mock.patch.object(procstat, "_find_by_name", return_value=[10, 11]), \
+             mock.patch.object(procstat, "parent_map", return_value=parents):
+            self.assertEqual(sorted(procstat.ollama_pids(fresh=True)), [10, 11, 12])
+        procstat._ollama_pids.update(at=0.0, pids=[])
+
 
 if __name__ == "__main__":
     unittest.main()
