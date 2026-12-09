@@ -3845,6 +3845,7 @@ function settingsCardText(card) {
 }
 
 function settingsSearch(value) {
+  vxQuiet();
   const q = String(value || '').trim().toLowerCase();
   state.settingsQuery = q;
   const main = document.getElementById('settings-main');
@@ -3873,6 +3874,7 @@ function settingsSearch(value) {
 }
 
 function clearSettingsSearch(keepTab) {
+  vxQuiet();
   state.settingsQuery = '';
   const input = document.getElementById('settings-search');
   if (input) input.value = '';

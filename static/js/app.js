@@ -14,6 +14,9 @@ function renderUpdateStatus() {
   const dl = info.download || {};
   const ver = () => (info.latest || {}).version || '';
   let msg = t('updInstalled').replace('{v}', () => info.current);
+  // the card of the new version above says the rest and has its button (notices.js): not told twice
+  const card = typeof ntUpdPhase === 'function' && !!ntUpdPhase(info) && !!document.getElementById('upd-card-set');
+  if (card) { text.textContent = msg; btn.classList.add('hidden'); return; }
   if (dl.active) msg += ' ' + t('updDownloading').replace('{v}', () => ver()).replace('{pct}', () => dl.progress);
   else if (dl.error) msg += ' ' + dl.error;
   else if (info.available && info.git_checkout) msg += ' ' + t('updGitClone').replace('{v}', () => ver());

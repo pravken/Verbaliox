@@ -808,10 +808,16 @@ def state(settings: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
 
 
 # --- The loop ---
+def _tick() -> None:
+    """One look of the loop (a test stubs it: the loop of a server started by another test looked on the clock of now
+    between two looks of a test on its own clock, and the meeting's mode was dropped)."""
+    refresh()
+
+
 def _loop() -> None:
     while True:
         try:
-            refresh()
+            _tick()
         except Exception:
             traceback.print_exc()
         time.sleep(TICK_SEC)

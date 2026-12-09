@@ -194,8 +194,15 @@ function renderUpdateCards() {
     const html = updCardHtml(info);
     // compared with the HTML made last, not with the page's own (it writes «disabled» as «disabled=""»): the card was
     // drawn again at every look at the update, its buttons losing focus and hover (found in a review)
+    const was = !!slot.dataset.html;
     if (slot.dataset.html !== html) { slot.innerHTML = html; slot.dataset.html = html; }
     slot.classList.toggle('hidden', !html);
+    // it comes in with a fade (asked by the user: it appeared at once), only when it was not shown: the card is
+    // drawn again with each percent of the download
+    if (html && !was) {
+      slot.classList.add('vcard-in');
+      slot.addEventListener('animationend', () => slot.classList.remove('vcard-in'), { once: true });
+    }
   }
   renderNoticeBell();
   renderNoticeDrawer();
@@ -211,7 +218,7 @@ function renderNoticeBell() {
   const n = ntUnread();
   const badge = document.getElementById('tb-bell-n');
   const text = n > 99 ? '99+' : String(n);
-  if (badge.textContent !== text) badge.textContent = text;
+  if (n && badge.textContent !== text) badge.textContent = text;  // the last count stays on it while it fades out, not «0»
   badge.classList.toggle('hidden', !n);
   const label = n ? t('ntBellTip').replace('{n}', () => n) : t('ntBellNone');
   if (btn.title !== label) { btn.title = label; btn.setAttribute('aria-label', label); }
