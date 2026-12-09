@@ -41,6 +41,11 @@ class WorkModesTest(unittest.TestCase):
         self.no_calendar = mock.patch.object(work_modes, "_calendar_meetings", return_value=[])
         self.no_calendar.start()
         self.addCleanup(self.no_calendar.stop)
+        # the loop of a server started by another test looks on the clock of now: not between this test's looks on its
+        # own clock (it dropped the meeting's mode kept for its processing, CI on Windows once)
+        self.no_loop = mock.patch.object(work_modes, "_tick")
+        self.no_loop.start()
+        self.addCleanup(self.no_loop.stop)
 
     def tearDown(self):
         _reset()
