@@ -321,13 +321,25 @@ def own_pids() -> List[int]:
     return sorted(pids)
 
 
+def _with_runners(servers: List[int], parents: Dict[int, int]) -> List[int]:
+    """Ollama's processes and every process they started: the runner that holds the model and does the work is
+    not always named «ollama…» (a colleague's PC: the load window said Verbaliox 1 % and 0,1 GB while the analysis
+    model filled the processor and 6 GB in a runner named llama_server.exe)."""
+    out: List[int] = []
+    for pid in servers:
+        for p in descendants(pid, parents) if parents else [pid]:
+            if p not in out:
+                out.append(p)
+    return out
+
+
 def ollama_pids(fresh: bool = False) -> List[int]:
     """Ollama's processes (the server and its model runners), looked up at most every 30 s (fresh: now)."""
     now = time.monotonic()
     with _lock:
         if not fresh and now - _ollama_pids["at"] < 30 and _ollama_pids["at"]:
             return list(_ollama_pids["pids"])
-    pids = _find_by_name("ollama")
+    pids = _with_runners(_find_by_name("ollama"), parent_map())
     with _lock:
         _ollama_pids.update(at=now, pids=pids)
     return pids
