@@ -41,10 +41,16 @@ class MeetingGuardTest(unittest.TestCase):
         self.no_calendar.start()
         self.no_call = mock.patch.object(meeting_guard, "_in_call", return_value=False)
         self.no_call.start()
+        # the guard's own looks on the clock of now (its loop, started by a test of the server, and kick()) are not
+        # this test's: one between two checks on the test's clock put «quiet since» years after it, and the
+        # recording was never sent (CI on Windows, once)
+        self.no_loop = mock.patch.object(meeting_guard, "_safe_check")
+        self.no_loop.start()
 
     def tearDown(self):
         self.no_calendar.stop()
         self.no_call.stop()
+        self.no_loop.stop()
         app_status.set_recording(False)
 
     def test_a_recording_or_the_calendar_is_a_meeting(self):
