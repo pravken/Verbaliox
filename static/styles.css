@@ -5676,6 +5676,8 @@ html input[type="checkbox"]:not(.vs-switch):not(.sr-only):checked { background: 
 .vcard-slot.vcard-in .vcard { animation: vcard-in 0.32s cubic-bezier(0.2, 0.7, 0.2, 1); }
 @keyframes vcard-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .vcard-slot.vcard-in .vcard { animation: none; } }
+/* A part fading out (core.js vxFadeOut): shown again for 140 ms, its own entrance and its children's not played again */
+.vx-fading-out, .vx-fading-out * { animation: none !important; }
 
 /* The top-left corner without a notch (asked by the user): the first button of the rail exactly as high as the strip,
    from the top, without a line of its own (the strip keeps its colours of the states) */

@@ -6803,31 +6803,62 @@ await step('notifications', async () => {
 // state at once; a swap (one hidden, one shown) does not stand both at once; «less motion» has none
 await step('parts fade in and out', async () => {
   const r = await page.evaluate(async () => {
+    const tick = (ms = 0) => new Promise(res => setTimeout(res, ms));
     const box = document.createElement('div');
-    box.innerHTML = '<div id="fp-a" style="height:20px">a</div><div id="fp-b" class="hidden" style="height:20px">b</div>';
+    box.innerHTML = '<div id="fp-a" style="height:20px"><button>a</button></div><div id="fp-b" class="hidden" style="height:20px">b</div>'
+      + '<div id="fp-c" class="hidden" style="height:40px"><span id="fp-c1" class="hidden">c</span></div><div id="fp-list"></div>'
+      + '<div id="fp-d" class="macos-menu" style="position:static">d</div>';
     document.body.appendChild(box);
-    const a = document.getElementById('fp-a'), b = document.getElementById('fp-b');
-    const tick = () => new Promise(res => setTimeout(res, 0));
+    await tick(400);  // nothing shown in the last 350 ms
+    const a = document.getElementById('fp-a'), b = document.getElementById('fp-b'), c = document.getElementById('fp-c');
     const out = {};
     a.classList.add('hidden'); await tick();
-    out.leaving = [a.classList.contains('hidden'), getComputedStyle(a).display, a.getAnimations().length, getComputedStyle(a).pointerEvents];
-    await new Promise(res => setTimeout(res, 260));
-    out.left = [getComputedStyle(a).display, a.style.display + a.style.pointerEvents, a.style.height];
+    out.leaving = [a.classList.contains('hidden'), getComputedStyle(a).display, a.getAnimations().length, getComputedStyle(a).pointerEvents, a.inert];
+    await tick(260);
+    out.left = [getComputedStyle(a).display, a.style.display + a.style.pointerEvents, a.style.height, a.inert, a.classList.contains('vx-fading-out')];
     a.classList.remove('hidden'); await tick();
     out.entering = a.getAnimations().length;
     a.classList.add('hidden'); b.classList.remove('hidden'); await tick();
     out.swap = [getComputedStyle(a).display, b.getAnimations().length];
+    // a band shown with its button: only the band fades in
+    c.classList.remove('hidden'); document.getElementById('fp-c1').classList.remove('hidden'); await tick();
+    out.nested = [c.getAnimations().length, document.getElementById('fp-c1').getAnimations().length];
+    await tick(400);
+    // a list drawn again in the same moment as its empty state is hidden: the empty state goes at once
+    b.classList.add('hidden'); document.getElementById('fp-list').innerHTML = '<p>row</p>'; await tick();
+    out.drawn = getComputedStyle(b).display;
+    await tick(400);
+    // a part with its own entrance does not play it again on the way out
+    const d = document.getElementById('fp-d');
+    d.classList.add('hidden'); await tick(20);
+    out.own = [getComputedStyle(d).display, d.getAnimations().filter(x => x.animationName).length];
+    await tick(300);
+    // a filter typed (vxQuiet): no motion
+    c.classList.add('hidden'); vxQuiet(); await tick();
+    out.quiet = getComputedStyle(c).display;
+    await tick(400);
+    // shown again while it fades out and focused at once (a menu reopened from the keyboard): the focus lands
+    a.classList.remove('hidden'); await tick(400);
+    a.classList.add('hidden'); await tick(20);
+    a.classList.remove('hidden'); a.querySelector('button').focus();
+    out.refocus = document.activeElement === a.querySelector('button');
     box.remove();
     return out;
   });
-  expect(r.leaving[0] && r.leaving[1] === 'block' && r.leaving[2] === 1 && r.leaving[3] === 'none', `leaving: ${r.leaving}`);
-  expect(r.left[0] === 'none' && r.left[1] === '' && r.left[2] === '20px', `left: ${r.left}`);
+  expect(r.leaving[0] && r.leaving[1] === 'block' && r.leaving[2] === 1 && r.leaving[3] === 'none' && r.leaving[4], `leaving: ${r.leaving}`);
+  expect(r.left[0] === 'none' && r.left[1] === '' && r.left[2] === '20px' && !r.left[3] && !r.left[4], `left: ${r.left}`);
   expect(r.entering === 1, `entering: ${r.entering}`);
   expect(r.swap[0] === 'none' && r.swap[1] === 1, `a swap: ${r.swap}`);
+  expect(r.nested[0] === 1 && r.nested[1] === 0, `nested: ${r.nested}`);
+  expect(r.drawn === 'none', `a list drawn with its empty state hidden: ${r.drawn}`);
+  expect(r.own[0] === 'block' && r.own[1] === 0, `its own entrance played on the way out: ${r.own}`);
+  expect(r.quiet === 'none', `a quiet change faded: ${r.quiet}`);
+  expect(r.refocus, 'a part shown again while fading out did not take the focus');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   try {
     const still = await page.evaluate(async () => {
       const a = document.createElement('div'); a.textContent = 'a'; document.body.appendChild(a);
+      await new Promise(res => setTimeout(res, 400));
       a.classList.add('hidden'); await new Promise(res => setTimeout(res, 0));
       const d = getComputedStyle(a).display; a.remove(); return d;
     });

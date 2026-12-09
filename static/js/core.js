@@ -1567,46 +1567,74 @@ if (document.body) initSegGlide(); else document.addEventListener('DOMContentLoa
 // --- Things shown and hidden with the class «hidden» fade in and out (asked by the user: they blinked) ---
 // Some 300 places show or hide a part of the page by the class: they are left as they are, and one watcher
 // gives each change a short fade. The class is the state at once, as before (a check of it, the tests);
-// a part going keeps its place, with the pointer going through it, for 140 ms. What has its own entrance
-// or exit (menus, dialogs, drawers: is-leaving, vx-drawer-*) is not touched, nor anything with data-no-fade
-const VX_FADE_IN = 170, VX_FADE_OUT = 140;
-let _vxFadeObs = null;
+// a part going keeps its place for 140 ms, out of reach of the pointer and the keyboard (inert), its own
+// entrance not played again (vx-fading-out). What has its own entrance or exit (menus, dialogs, drawers:
+// is-leaving, vx-drawer-*) does not fade in, nor anything with data-no-fade. A part goes at once when
+// something else is drawn with it (a swap, a list drawn again over its empty state), when something has
+// been shown in the last 350 ms (a view just opened finishing its drawing), or when the change is a whole
+// list at once
+const VX_FADE_IN = 170, VX_FADE_OUT = 140, VX_SETTLE = 350;
+let _vxFadeObs = null, _vxShownAt = 0, _vxQuiet = false;
+// a filter run by typing (the settings search): its changes come at once, not some letters fading and some not
+function vxQuiet() {
+  if (_vxQuiet) return;
+  _vxQuiet = true;
+  setTimeout(() => { _vxQuiet = false; }, 0);  // after the watcher has seen this task's changes
+}
+const _vxLeaving = new Set();
 function vxFadeSkip(el) {
   return !el.isConnected || el.closest('[data-no-fade], .is-leaving, .vx-drawer-out') || el.closest('.hidden') !== null && !el.classList.contains('hidden');
 }
-function vxFadeIn(el) {
-  if (el._vxOut) vxFadeOutEnd(el);
+function vxFadeIn(el, plain) {
   if (vxFadeSkip(el) || !el.getClientRects().length) return;
   const cs = getComputedStyle(el);
   if (cs.animationName && cs.animationName !== 'none') return;  // its own entrance (a menu, a dialog)
-  const small = el.offsetHeight < 140;
-  el.animate(small ? [{ opacity: 0, translate: '0 -3px' }, { opacity: 1, translate: '0 0' }] : [{ opacity: 0 }, { opacity: 1 }],
+  // inside a part coming in with its own motion (a view, a settings section): that one is enough
+  for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+    if (a.getAnimations().some(x => x.playState === 'running' && x.effect?.target === a)) return;
+  }
+  // a swap in place (the play and pause icons, one button for another) and anything large: no slide
+  const slide = !plain && el.offsetHeight < 140 && !(el instanceof SVGElement);
+  el.animate(slide ? [{ opacity: 0, translate: '0 -3px' }, { opacity: 1, translate: '0 0' }] : [{ opacity: 0 }, { opacity: 1 }],
     { duration: VX_FADE_IN, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' });
 }
 function vxFadeOut(el, display) {
   const box = el.parentElement;
   if (!display || display === 'none' || !box || vxFadeSkip(box) || !box.getClientRects().length) return;
-  el._vxOutStyle = [el.style.getPropertyValue('display'), el.style.getPropertyPriority('display'), el.style.getPropertyValue('pointer-events')];
+  el._vxOutStyle = [el.style.getPropertyValue('display'), el.style.getPropertyPriority('display'), el.style.getPropertyValue('pointer-events'), el.inert];
+  el.classList.add('vx-fading-out');  // its own entrance and its children's do not play again on the way out
   el.style.setProperty('display', display, 'important');
   el.style.setProperty('pointer-events', 'none');
-  const small = el.offsetHeight < 140;
-  const anim = el._vxOut = el.animate(small ? [{ opacity: 1, translate: '0 0' }, { opacity: 0, translate: '0 -3px' }] : [{ opacity: 1 }, { opacity: 0 }],
+  el.inert = true;  // Tab and Enter do not reach a menu already closed
+  const slide = el.offsetHeight < 140 && !(el instanceof SVGElement);
+  const anim = el._vxOut = el.animate(slide ? [{ opacity: 1, translate: '0 0' }, { opacity: 0, translate: '0 -3px' }] : [{ opacity: 1 }, { opacity: 0 }],
     { duration: VX_FADE_OUT, easing: 'ease-in', fill: 'forwards' });
+  _vxLeaving.add(el);
   anim.onfinish = () => { if (el._vxOut === anim) vxFadeOutEnd(el); };
 }
 function vxFadeOutEnd(el) {
   const anim = el._vxOut;
   el._vxOut = null;
-  const [d, p, pe] = el._vxOutStyle || ['', '', ''];
+  _vxLeaving.delete(el);
+  const [d, p, pe, inert] = el._vxOutStyle || ['', '', '', false];
   if (d) el.style.setProperty('display', d, p); else el.style.removeProperty('display');
   if (pe) el.style.setProperty('pointer-events', pe); else el.style.removeProperty('pointer-events');
+  el.inert = !!inert;
+  el.classList.remove('vx-fading-out');
   if (anim) anim.cancel();
 }
 const vxHasHidden = (cls) => /(^|\s)hidden(\s|$)/.test(cls || '');
 function vxFadeWatch(records) {
-  if (scrollMotion() === 'auto') return;
+  if (scrollMotion() === 'auto' || _vxQuiet) return;
   const first = new Map();  // each element's class before this batch of changes
-  for (const m of records) if (!first.has(m.target)) first.set(m.target, m.oldValue || '');
+  let drawn = false;        // something put in the page (a list drawn again, a recording's text)
+  for (const m of records) {
+    if (m.type === 'childList') {
+      if (!drawn) for (const n of m.addedNodes) if (n.nodeType === 1 && !n.closest?.('.vx-fading-out')) { drawn = true; break; }
+      continue;
+    }
+    if (!first.has(m.target)) first.set(m.target, m.oldValue || '');
+  }
   const shown = new Set(), gone = new Set();
   for (const [el, old] of first) {
     const was = vxHasHidden(old), now = el.classList.contains('hidden');
@@ -1614,10 +1642,13 @@ function vxFadeWatch(records) {
     if (/(^|\s)(is-leaving|vx-drawer-out|vx-drawer-in)(\s|$)/.test(old)) continue;  // its own exit just ended
     (now ? gone : shown).add(el);
   }
-  // a whole list filtered at once: no motion; something shown with something hidden (a swap, an empty
-  // state for a list): the new one fades in, the old one goes at once, so the two never stand together
-  if (shown.size + gone.size > 12) { gone.forEach(el => el._vxOut && vxFadeOutEnd(el)); return; }
-  if (gone.size && !shown.size) {
+  if (!shown.size && !gone.size) return;
+  const now = performance.now();
+  // what fades out goes at once when anything is shown, here or in a drawer of its own (the queue's drawer for
+  // the bell's: they stood one over the other)
+  if (shown.size) { _vxLeaving.forEach(vxFadeOutEnd); }
+  const calm = shown.size || drawn || shown.size + gone.size > 12 || now - _vxShownAt < VX_SETTLE;
+  if (gone.size && !calm) {
     // the display each one had: read with the class off for a moment, its records dropped below
     const disp = new Map();
     for (const el of gone) {
@@ -1628,15 +1659,31 @@ function vxFadeWatch(records) {
     }
     _vxFadeObs.takeRecords();
     for (const [el, d] of disp) vxFadeOut(el, d);
-  } else {
-    gone.forEach(el => el._vxOut && vxFadeOutEnd(el));
   }
-  shown.forEach(vxFadeIn);
+  if (!shown.size) return;
+  _vxShownAt = now;
+  if (shown.size + gone.size > 12) return;  // a whole list at once: no motion
+  const list = [...shown];
+  for (const el of list) {
+    // one shown inside another shown with it (a band and its button): only the outer one fades
+    if (list.some(o => o !== el && o.contains(el))) continue;
+    vxFadeIn(el, gone.size > 0);
+  }
+}
+// a part shown again while it fades out is still inert until the watcher runs: a focus put in it at once
+// (a menu reopened from the keyboard) ends its fade first
+function vxFocusGuard() {
+  const focus = HTMLElement.prototype.focus;
+  HTMLElement.prototype.focus = function (...args) {
+    if (_vxLeaving.size) for (const el of [..._vxLeaving]) if (!el.classList.contains('hidden') && el.contains(this)) vxFadeOutEnd(el);
+    return focus.apply(this, args);
+  };
 }
 function initVxFade() {
   if (!window.MutationObserver || !Element.prototype.animate) return;
+  vxFocusGuard();
   _vxFadeObs = new MutationObserver(vxFadeWatch);
   // after the first drawing of the page: what it shows as it starts does not fade in piece by piece
-  setTimeout(() => _vxFadeObs.observe(document.body, { subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['class'] }), 1200);
+  setTimeout(() => _vxFadeObs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ['class'] }), 1200);
 }
 if (document.body) initVxFade(); else document.addEventListener('DOMContentLoaded', initVxFade);

@@ -218,7 +218,7 @@ function renderNoticeBell() {
   const n = ntUnread();
   const badge = document.getElementById('tb-bell-n');
   const text = n > 99 ? '99+' : String(n);
-  if (badge.textContent !== text) badge.textContent = text;
+  if (n && badge.textContent !== text) badge.textContent = text;  // the last count stays on it while it fades out, not «0»
   badge.classList.toggle('hidden', !n);
   const label = n ? t('ntBellTip').replace('{n}', () => n) : t('ntBellNone');
   if (btn.title !== label) { btn.title = label; btn.setAttribute('aria-label', label); }
