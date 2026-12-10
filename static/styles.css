@@ -4634,7 +4634,7 @@ html[data-ui-level="basic"] .td-body .td-cards { display: flex; align-items: str
 }
 
 /* «Итоги» in cards: the main column and «Темы» on the right; one card with an icon square, the name and the count */
-.sum-grid { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; align-items: start; }
+.sum-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
 .sum-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .sum-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; position: sticky; top: 0; }
 .sum-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
@@ -4672,12 +4672,36 @@ button.sc-at:hover { color: var(--accent-text); }
 .sc-quiet { padding: 4px 0 2px; font-size: var(--fs-caption); line-height: 1.45; color: var(--hc-dim, #8E8E93); }
 .sc-make { margin-top: 6px; height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid rgb(var(--accent-rgb) / 0.4); font-size: var(--fs-caption); color: var(--accent-text); cursor: pointer; }
 .sc-make:hover { background: rgb(var(--accent-rgb) / 0.12); }
-.sum-ask { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03);
-  font-size: var(--fs-caption); color: var(--hc-dim, #8E8E93); text-align: left; cursor: pointer; }
-.sum-ask svg { width: 15px; height: 15px; flex: none; }
-.sum-ask:hover { color: #F5F5F7; border-color: rgb(var(--accent-rgb) / 0.5); }
-.sum-ask[aria-disabled="true"] { opacity: 0.6; }
-@media (max-width: 1250px) { .sum-grid { grid-template-columns: minmax(0, 1fr) 220px; } .sc-who { width: 88px; } }
+/* «Спросить о записи» (recAskCardHtml in static/js/assistant.js): the questions about the recording as in the assistant */
+.rec-ask { display: flex; flex-direction: column; gap: 10px; border-color: rgb(var(--accent-rgb) / 0.35);
+  background: linear-gradient(180deg, rgb(var(--accent-rgb) / 0.08), transparent 60%), var(--card); }
+.rec-ask .sc-h { margin: 0; }
+.rec-ask-open { height: 24px; padding: 0 8px; border-radius: 7px; font-size: var(--fs-label); font-weight: 500; color: var(--accent-text); }
+.rec-ask-open:hover { background: rgba(255, 255, 255, 0.06); }
+.rec-ask-thread { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; }
+.rec-ask-thread:empty { display: none; }
+.rec-ask-thread .as-q { max-width: 92%; }
+.rec-ask-thread .as-q-bubble { padding: 7px 11px; font-size: var(--fs-ui); }
+.rec-ask-thread .as-a { padding: 10px 12px 8px; }
+.rec-ask-thread .as-a .markdown-body { font-size: var(--fs-ui); }
+.rec-ask-thread .as-model { display: none; }
+.rec-ask-thread .as-actions { flex-wrap: wrap; row-gap: 6px; }
+.rec-ask-thread .as-steps { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.rec-ask-sugg { display: flex; flex-wrap: wrap; gap: 6px; }
+.rec-ask-sugg .as-chip-q { height: auto; min-height: 28px; padding: 4px 11px; text-align: left; font-size: var(--fs-caption); }
+.rec-ask-box { display: flex; align-items: flex-end; gap: 6px; padding: 6px 6px 6px 10px; border-radius: 12px;
+  border: 1px solid var(--hc-line, rgba(255, 255, 255, 0.14)); background: rgba(0, 0, 0, 0.25); }
+.rec-ask-box:focus-within { border-color: var(--accent); }
+.rec-ask-box textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 160px; resize: vertical; padding: 4px 0; border: 0; background: transparent;
+  font: inherit; font-size: var(--fs-ui); line-height: 1.45; color: #F5F5F7; outline: none; }
+.rec-ask-box textarea::placeholder { color: var(--hc-dim, #8E8E93); }
+.rec-ask-send { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 9px;
+  background: var(--accent-lo); color: #FFFFFF; }
+.rec-ask-send svg { width: 16px; height: 16px; }
+.rec-ask-send:hover { background: var(--accent-deep); }
+.rec-ask-send:disabled, .rec-ask-send[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.rec-ask-send.as-send-stop { background: rgba(255, 255, 255, 0.12); }
+@media (max-width: 1250px) { .sum-grid { grid-template-columns: minmax(0, 1fr) 280px; } .sc-who { width: 88px; } }
 @container (max-width: 860px) {
   .sum-grid { grid-template-columns: minmax(0, 1fr); }
   .sum-side { position: static; }

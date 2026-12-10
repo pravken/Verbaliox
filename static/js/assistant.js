@@ -8,9 +8,13 @@
 const ASSIST = { chats: [], loaded: false, chatId: null, query: '', saveTimer: null, aborts: new Map(), saved: new Map(), ready: false, howOpen: new Set() };
 
 // --- Conversations: loaded once, saved a moment after each change ---
-async function assistantLoad() {
-  if (ASSIST.loaded) return;
-  ASSIST.loaded = true;
+// (one load: a second call gets the promise of the first, which the card of a recording waits for)
+function assistantLoad() {
+  if (!ASSIST.loading) { ASSIST.loaded = true; ASSIST.loading = assistantLoadOnce(); }
+  return ASSIST.loading;
+}
+
+async function assistantLoadOnce() {
   const data = await fetch('/api/assistant/chats').then(r => (r.ok ? r.json() : { chats: [] })).catch(() => ({ chats: [] }));
   ASSIST.chats = Array.isArray(data.chats) ? data.chats : [];
   for (const c of ASSIST.chats) if (c && c.model === 'cloud') c.model = '';  // the cloud model of earlier versions
@@ -18,6 +22,7 @@ async function assistantLoad() {
   ASSIST.saved = assistantSavedMap(assistantToSave());
   ASSIST.ready = true;  // the list is the server's: what changes from now on is compared with it
   renderAssistant();
+  recAskRender();
 }
 
 // What is stored: only answers are kept (a question that failed or was stopped is not saved), nor a conversation of
@@ -548,12 +553,13 @@ function assistantHistory(chat, item) {
     .map(x => ({ question: String(x.question).slice(0, 1000), answer: String(x.data.answer).replace(CITE_STRIP, '').slice(0, 2000) }));
 }
 
-async function assistantSend(text, scopeArg) {
-  const input = document.getElementById('library-question');
-  const question = String(text ?? input.value).trim();
-  if (!question || assistantPending()) return;
-  let chat = currentChat();
-  if (assistantModelOff(chat?.model || '')) { flashNoAiBanner('as-noai'); return; }
+// `chatArg`: the conversation of a recording (the card «Спросить о записи», recAskSend), else the one shown
+async function assistantSend(text, scopeArg, chatArg) {
+  const input = document.getElementById(chatArg ? 'rec-ask-input' : 'library-question');
+  const question = String(text ?? (input ? input.value : '')).trim();
+  if (!question || assistantPending(chatArg || currentChat())) return;
+  let chat = chatArg || currentChat();
+  if (assistantModelOff(chat?.model || '')) { flashNoAiBanner(chatArg ? undefined : 'as-noai'); return; }
   if (!chat) { chat = newChatObject(); ASSIST.chats.unshift(chat); ASSIST.chatId = chat.id; }
   const scope = { ...(scopeArg || state.askScope) };
   const item = { id: newAskItemId(), question, scope, scopeLabel: assistantScopeLabel(scope), status: 'pending', data: null, error: '', at: new Date().toISOString() };
@@ -565,8 +571,8 @@ async function assistantSend(text, scopeArg) {
   // the newest conversation goes first in the list
   ASSIST.chats.splice(ASSIST.chats.indexOf(chat), 1);
   ASSIST.chats.unshift(chat);
-  if (text == null) input.value = '';
-  renderAssistant(true);
+  if (text == null && input) { input.value = ''; if (chatArg) REC_ASK.draft = ''; }
+  assistantRefresh(chat, true);
   const ctrl = new AbortController();
   ASSIST.aborts.set(item.id, ctrl);
   try {
@@ -586,8 +592,18 @@ async function assistantSend(text, scopeArg) {
   } finally {
     ASSIST.aborts.delete(item.id);
   }
-  renderAssistant(true);
+  assistantRefresh(chat, true);
   assistantSaveSoon();
+}
+
+// A conversation changed: the assistant, and the card of the recording it is about when that recording is open
+function assistantRefresh(chat, scrollDown) {
+  renderAssistant(scrollDown);
+  if (chat && chat.meeting != null && state.activeMeeting && state.activeMeeting.id === chat.meeting) recAskRender(scrollDown);
+}
+
+function assistantChatOf(itemId) {
+  return ASSIST.chats.find(c => c.items.some(i => i.id === itemId)) || null;
 }
 
 function assistantStop(itemId) {
@@ -595,7 +611,7 @@ function assistantStop(itemId) {
   if (!item || item.status !== 'pending') return;
   item.status = 'stopped';
   ASSIST.aborts.get(itemId)?.abort();
-  renderAssistant();
+  assistantRefresh(assistantChatOf(itemId));
   assistantSaveSoon();
 }
 
@@ -609,7 +625,9 @@ function assistantFindItem(itemId) {
 
 function assistantRetry(itemId) {
   const item = assistantFindItem(itemId);
-  if (item) assistantSend(item.question, item.scope);
+  const chat = assistantChatOf(itemId);
+  // a question of a recording's conversation is asked again there, whichever conversation is shown
+  if (item) assistantSend(item.question, item.scope, chat && chat.meeting != null ? chat : undefined);
 }
 
 // The question goes back to the field to be changed and asked again
@@ -747,12 +765,13 @@ function renderAssistantEmpty() {
   </div>`;
 }
 
-function renderAssistantItem(item, isLast) {
+// `rec`: in the card of a recording (its own field and follow-ups; the scope, the recording itself, not named)
+function renderAssistantItem(item, isLast, rec = false) {
   // when it was asked and answered (asked by the user: the messages had no date or time); an answer kept from before
   // has only the time asked
   const q = `<div class="as-q">
       <div class="as-q-bubble">${escapeHtml(item.question)}</div>
-      <div class="as-q-meta">${item.at ? `<time class="as-when" datetime="${escapeHtml(item.at)}">${escapeHtml(asWhen(item.at))}</time> · ` : ''}${escapeHtml(item.scopeLabel || '')} · <button data-click="assistantEditQuestion" data-click-args='[${Number(item.id) || 0}]' class="as-link">${escapeHtml(t('rdSasEdit'))}</button></div>
+      <div class="as-q-meta">${item.at ? `<time class="as-when" datetime="${escapeHtml(item.at)}">${escapeHtml(asWhen(item.at))}</time> · ` : ''}${rec ? '' : `${escapeHtml(item.scopeLabel || '')} · `}<button data-click="${rec ? 'recAskEdit' : 'assistantEditQuestion'}" data-click-args='[${Number(item.id) || 0}]' class="as-link">${escapeHtml(t('rdSasEdit'))}</button></div>
     </div>`;
   let body;
   if (item.status === 'pending') {
@@ -792,7 +811,7 @@ function renderAssistantItem(item, isLast) {
     }
   }
   const follow = isLast && item.status === 'done' && item.data?.found && (item.data.sources || []).length
-    ? `<div class="as-follow"><span>${escapeHtml(t('rdSasAskNext'))}</span>${ASSIST_FOLLOW.map((k, i) => `<button data-click="assistantFollow" data-click-args='[${i}]' class="as-chip-q">${escapeHtml(t(k))}</button>`).join('')}</div>` : '';
+    ? `<div class="as-follow"><span>${escapeHtml(t('rdSasAskNext'))}</span>${ASSIST_FOLLOW.map((k, i) => `<button data-click="${rec ? 'recAskFollow' : 'assistantFollow'}" data-click-args='[${i}]' class="as-chip-q">${escapeHtml(t(k))}</button>`).join('')}</div>` : '';
   return q + body + follow;
 }
 
@@ -811,8 +830,7 @@ function assistantStageEvent(ev) {
     if (!item) continue;
     if (item.status !== 'pending') return;
     item.progress = { plan: Array.isArray(ev.plan) ? ev.plan : null, steps: Array.isArray(ev.steps) ? ev.steps : [] };
-    const el = document.querySelector(`#ask-thread [data-as-steps="${Number(item.id) || 0}"]`);
-    if (el) el.outerHTML = assistantStepsHtml(item);
+    document.querySelectorAll(`[data-as-steps="${Number(item.id) || 0}"]`).forEach(el => { el.outerHTML = assistantStepsHtml(item); });
     return;
   }
 }
@@ -875,10 +893,10 @@ function assistantHowToggle(itemId) {
   const id = Number(itemId) || 0;
   if (ASSIST.howOpen.has(id)) ASSIST.howOpen.delete(id);
   else ASSIST.howOpen.add(id);
-  const btn = document.querySelector(`#ask-thread .as-how-btn[data-click-args='[${id}]']`);
-  if (!btn) return;
-  btn.setAttribute('aria-expanded', String(ASSIST.howOpen.has(id)));
-  btn.nextElementSibling.hidden = !ASSIST.howOpen.has(id);
+  document.querySelectorAll(`.as-how-btn[data-click-args='[${id}]']`).forEach(btn => {
+    btn.setAttribute('aria-expanded', String(ASSIST.howOpen.has(id)));
+    btn.nextElementSibling.hidden = !ASSIST.howOpen.has(id);
+  });
 }
 
 // A source that is a whole recording (a brief, a digest, an overview: start 0 meant nothing, reported by the user:
@@ -954,7 +972,15 @@ function renderAssistant(scrollDown) {
     return;
   }
   box.innerHTML = chat.items.map((it, i) => renderAssistantItem(it, i === chat.items.length - 1)).join('');
-  // the answers: sanitized markdown, then "[2]" becomes a link with its quote
+  assistantFillAnswers(box, chat);
+  if (scrollDown) {
+    const scroller = document.getElementById('library-answer');
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  }
+}
+
+// The answers of a conversation in `box`: sanitized markdown, then "[2]" becomes a link with its quote
+function assistantFillAnswers(box, chat) {
   for (const item of chat.items) {
     const el = box.querySelector(`[data-as-answer="${Number(item.id) || 0}"]`);
     if (!el) continue;
@@ -970,10 +996,126 @@ function renderAssistant(scrollDown) {
     });
     markAnswerNames(el, item);  // a person's name: a click puts another person in its place (app.js)
   }
-  if (scrollDown) {
-    const scroller = document.getElementById('library-answer');
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+}
+
+// --- The questions about the open recording (asked by the user: the small «Вопрос об этой записи» opened a small
+// field; the questions are now a conversation as in the assistant): the card «Спросить о записи» of «Итоги». Its
+// conversation is one of the assistant's, tied to the recording (chat.meeting), its scope the recording; it is
+// listed in the assistant too, where it goes on. The field keeps its text while «Итоги» are drawn again
+const REC_ASK = { draft: '' };
+const REC_ASK_SUGGEST = ['recAskS1', 'recAskS2', 'recAskS3'];
+
+function recAskChat(m, create = false) {
+  if (!m) return null;
+  let chat = ASSIST.chats.find(c => c.meeting === m.id) || null;
+  if (!chat && create) {
+    chat = newChatObject();
+    chat.meeting = m.id;
+    chat.title = m.title || '';
+    ASSIST.chats.unshift(chat);
   }
+  return chat;
+}
+
+// The card's markup (renderSummaryPanel); its conversation is drawn by recAskRender
+function recAskCardHtml(ai) {
+  const tip = ai ? '' : ` aria-disabled="true" title="${escapeHtml(t('anNeedModel'))}"`;
+  return `<section id="rec-ask" class="scard rec-ask">
+      <h3 class="sc-h"><span class="sc-ic" aria-hidden="true">${recCardIcon('ask')}</span><span class="sc-name">${escapeHtml(t('recAskTitle'))}</span>
+        <span class="flex-1"></span><button class="rec-ask-open" data-click="recAskOpenAssistant" title="${escapeHtml(t('recAskOpenTip'))}">${escapeHtml(t('recAskOpen'))}</button></h3>
+      <div id="rec-ask-thread" class="rec-ask-thread"></div>
+      <div class="rec-ask-box">
+        <textarea id="rec-ask-input" rows="2" data-keydown="recAskKey" data-keydown-args='[{"$": "event"}]' data-input="recAskSync"
+          placeholder="${escapeHtml(t('recAskPh'))}" aria-label="${escapeHtml(t('recAskPh'))}"></textarea>
+        <button id="rec-ask-send" class="rec-ask-send" data-click="recAskSendOrStop"${tip}></button>
+      </div>
+    </section>`;
+}
+
+function recAskRender(scrollDown) {
+  const box = document.getElementById('rec-ask-thread');
+  const m = state.activeMeeting;
+  if (!box || !m) return;
+  if (!ASSIST.ready) { assistantLoad(); return; }  // drawn once the conversations are loaded
+  const chat = recAskChat(m);
+  const items = chat ? chat.items : [];
+  box.innerHTML = items.length ? items.map((it, i) => renderAssistantItem(it, i === items.length - 1, true)).join('')
+    : `<div class="rec-ask-sugg">${REC_ASK_SUGGEST.map((k, i) => `<button class="as-chip-q" data-click="recAskSuggest" data-click-args='[${i}]'>${escapeHtml(t(k))}</button>`).join('')}</div>`;
+  if (chat) assistantFillAnswers(box, chat);
+  if (scrollDown) box.scrollTop = box.scrollHeight;
+  const input = document.getElementById('rec-ask-input');
+  if (input && input.value !== REC_ASK.draft && document.activeElement !== input) input.value = REC_ASK.draft;
+  recAskSync();
+}
+
+function recAskSync() {
+  const input = document.getElementById('rec-ask-input');
+  const btn = document.getElementById('rec-ask-send');
+  if (!input || !btn) return;
+  REC_ASK.draft = input.value;
+  const pending = assistantPending(recAskChat(state.activeMeeting));
+  const label = pending ? t('rdSasStop') : t('asSendTip');
+  btn.innerHTML = pultIcon(pending ? 'stop' : 'send');
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  btn.classList.toggle('as-send-stop', !!pending);
+  btn.disabled = !pending && !input.value.trim();
+}
+
+function recAskSend(text) {
+  const m = state.activeMeeting;
+  if (!m) return;
+  if (!aiAvailable()) { flashNoAiBanner(); return; }
+  if (!ASSIST.ready) { assistantLoad().then(() => recAskSend(text)); return; }
+  assistantSend(text, { type: 'meeting', id: m.id }, recAskChat(m, true));
+}
+
+function recAskSendOrStop() {
+  const p = assistantPending(recAskChat(state.activeMeeting));
+  if (p) assistantStop(p.id);
+  else recAskSend();
+}
+
+function recAskKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); recAskSendOrStop(); }
+}
+
+function recAskSuggest(i) { recAskSend(t(REC_ASK_SUGGEST[i])); }
+function recAskFollow(i) { recAskSend(t(ASSIST_FOLLOW[i])); }
+
+function recAskEdit(itemId) {
+  const item = assistantFindItem(itemId);
+  const input = document.getElementById('rec-ask-input');
+  if (!item || !input) return;
+  input.value = item.question;
+  recAskSync();
+  input.focus();
+}
+
+// The field from elsewhere (the menu of «Итоги»: «Задать вопрос…»)
+function recAskFocus() {
+  let input = document.getElementById('rec-ask-input');
+  if (!input) {  // another section of the analysis is shown: the card is in «Итоги»
+    state.activeSummaryTab = 'protocol';
+    renderSummaryPanel();
+    input = document.getElementById('rec-ask-input');
+  }
+  if (!input) return;
+  input.scrollIntoView({ block: 'nearest', behavior: scrollMotion() });
+  input.focus();
+}
+
+// The conversation goes on in the assistant, with the recording as its scope
+function recAskOpenAssistant() {
+  const m = state.activeMeeting;
+  if (!m) return;
+  const go = () => {
+    const chat = recAskChat(m, true);
+    ASSIST.chatId = chat.id;
+    openLibraryAsk(REC_ASK.draft, { type: 'meeting', id: m.id });
+    renderAssistant(true);
+  };
+  if (ASSIST.ready) go(); else assistantLoad().then(go);
 }
 
 // Ctrl+N in the assistant: a new conversation

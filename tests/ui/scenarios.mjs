@@ -7027,6 +7027,66 @@ await step('copy the reference of a recording', async () => {
   await page.evaluate(() => switchAppView('library'));
 });
 
+// «Спросить о записи» (asked by the user: the small button opened a small field): a card of «Итоги» with ready
+// questions and a field; the answer, its sources and the follow-ups come in the card as in the assistant, the
+// question is asked about this recording only, the conversation is kept (tied to the recording) and survives a
+// redraw of «Итоги», the field keeps its text and focus, «В Ассистенте» goes on there
+await step('questions about the recording', async () => {
+  let asked = null;
+  await page.route('**/api/library/ask', async r => {
+    asked = JSON.parse(r.request().postData() || '{}');
+    await sleep(400);
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ found: true, model: 'demo',
+      answer: 'Перенесли срок на пятницу [1].', sources: [{ n: 1, meeting_id: asked.meeting_ids?.[0] || 1, title: 'Демо', date: '2026-12-10', start: 12, speaker: 'Анна', text: 'Переносим на пятницу' }],
+      steps: [{ stage: 'search', ms: 100, records: 1 }, { stage: 'write', ms: 300, cited: 1 }] }) });
+  });
+  await page.evaluate(() => {
+    window.__ai = window.aiAvailable; window.aiAvailable = () => true;
+    window.__off = window.assistantModelOff; window.assistantModelOff = () => false;
+    switchAppView('library'); openMeeting(1);
+  });
+  try {
+    await page.waitForFunction(() => state.activeMeeting && state.activeMeeting.id === 1);
+    await page.evaluate(() => openRecordTab('summary'));
+    await page.waitForSelector('#rec-ask-input', { state: 'visible' });
+    const id = await page.evaluate(() => state.activeMeeting.id);
+    expect(await page.locator('#rec-ask .rec-ask-sugg .as-chip-q').count() === 3 || await page.locator('#rec-ask-thread .as-q').count() > 0, 'no ready questions in the empty card');
+    expect(await page.isDisabled('#rec-ask-send'), '«Отправить» with an empty field');
+    await page.fill('#rec-ask-input', 'Что решили по сроку?');
+    await page.keyboard.press('Shift+Enter');  // a new line, not a send
+    expect(asked === null && (await page.inputValue('#rec-ask-input')).includes('\n'), 'Shift+Enter sent the question');
+    await page.fill('#rec-ask-input', 'Что решили по сроку?');
+    await page.focus('#rec-ask-input');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#rec-ask-thread .as-steps');
+    expect(await page.evaluate(() => document.getElementById('rec-ask-send').classList.contains('as-send-stop')), 'no «Стоп» while the answer is made');
+    await page.waitForSelector('#rec-ask-thread [data-as-answer] .as-ref');
+    expect(asked && asked.question === 'Что решили по сроку?' && JSON.stringify(asked.meeting_ids) === JSON.stringify([id]), `not asked about this recording: ${JSON.stringify(asked)}`);
+    expect(await page.inputValue('#rec-ask-input') === '', 'the field kept the question sent');
+    const card = await page.evaluate(() => [document.getElementById('rec-ask').getBoundingClientRect().width, document.querySelector('#rec-ask-thread .as-actions').scrollWidth <= document.querySelector('#rec-ask-thread .as-actions').clientWidth + 1]);
+    expect(card[0] >= 270 && card[1], `the card is narrow or its buttons stick out: ${card}`);
+    // a redraw of «Итоги» keeps the conversation, the text being typed and the focus
+    await page.fill('#rec-ask-input', 'А кто отвечает?');
+    await page.evaluate(() => renderSummaryPanel());
+    expect(await page.locator('#rec-ask-thread .as-q').count() === 1, 'the conversation went with a redraw');
+    expect(await page.inputValue('#rec-ask-input') === 'А кто отвечает?' && await page.evaluate(() => document.activeElement.id === 'rec-ask-input'), 'the field lost its text or focus');
+    const chat = await page.evaluate(i => { const c = ASSIST.chats.find(x => x.meeting === i); return c && [c.items.length, c.items[0].scope]; }, id);
+    expect(chat && chat[0] === 1 && chat[1].type === 'meeting' && chat[1].id === id, `the conversation is not tied to the recording: ${JSON.stringify(chat)}`);
+    if (shots) await page.locator('#rec-ask').screenshot({ path: `${shots}/rec-ask.png` });
+    await page.click('#rec-ask .rec-ask-open');
+    await page.waitForFunction(() => state.appView === 'ask');
+    expect(await page.locator('#ask-thread .as-q').count() === 1 && /А кто отвечает/.test(await page.inputValue('#library-question')), '«В Ассистенте» did not go on in the conversation');
+  } finally {
+    await page.unroute('**/api/library/ask');
+    await page.evaluate(() => {
+      window.aiAvailable = window.__ai; window.assistantModelOff = window.__off;
+      document.getElementById('library-question').value = ''; REC_ASK.draft = '';
+      const c = ASSIST.chats.find(x => x.meeting != null); if (c) assistantDeleteChat(c.id);
+      switchAppView('library');
+    });
+  }
+});
+
 await browser.close();
 if (errors.length) {
   console.error(errors.join('\n'));
