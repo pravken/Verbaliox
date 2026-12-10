@@ -363,6 +363,36 @@ def models_on_disk(models_dir: Optional[str] = None) -> List[str]:
     return sorted(set(names))
 
 
+# The models Ollama listed the last time it answered (a JSON list in the settings)
+SEEN_MODELS_KEY = "ollama_models_seen"
+
+
+def remember_models(models: List[str]) -> None:
+    """Keeps the list Ollama gave for the times it is stopped or busy: its models folder may be one the program
+    does not know (chosen in Ollama's own settings), and a downloaded model must not read as missing then."""
+    text = json.dumps(sorted({str(m) for m in models if m}), ensure_ascii=False)
+    try:
+        if get_all_settings().get(SEEN_MODELS_KEY) != text:
+            update_settings({SEEN_MODELS_KEY: text})
+    except Exception:
+        traceback.print_exc()
+
+
+def models_known(models_dir: Optional[str] = None) -> List[str]:
+    """The models while Ollama does not answer: the ones in its folder and the ones it listed last."""
+    out = models_on_disk(models_dir)
+    try:
+        seen = json.loads(get_all_settings().get(SEEN_MODELS_KEY) or "[]")
+    except (ValueError, TypeError):
+        seen = []
+    have = {m.lower() for m in out}
+    for m in seen if isinstance(seen, list) else []:
+        if isinstance(m, str) and m and m.lower() not in have:
+            out.append(m)
+            have.add(m.lower())
+    return out
+
+
 def use_program_folder_for_ollama_models() -> None:
     """Before the app installs Ollama: its models (gigabytes each) go next to the program, as the speech
     models do, instead of the system disk. Only when nobody chose a folder (OLLAMA_MODELS) and Ollama
@@ -709,6 +739,7 @@ def get_ollama_status(base_url: Optional[str] = None) -> Dict[str, Any]:
                 if resp.status_code == 200:
                     data = resp.json()
                     models = [m["name"] for m in data.get("models", [])]
+                    remember_models(models)
         except Exception:
             running = False
     if running and not _pull_state["active"] and _raw_hymt_1_8b(models):
@@ -716,8 +747,8 @@ def get_ollama_status(base_url: Optional[str] = None) -> Dict[str, Any]:
     if running and not _pull_state["active"]:
         check_translator_files(base_url, models)  # once per model: is the downloaded file the checked one
     if not running:
-        # started only when analysis needs it: what it has downloaded is on the disk
-        models = models_on_disk()
+        # started only when analysis needs it: what it has downloaded is on the disk, or was listed by it last
+        models = models_known()
 
     # The embedding model chosen as the analysis model (it was listed among them before 0.5.1), or a
     # translator: the first model that writes text takes its place, once

@@ -112,9 +112,10 @@ class ModelChoicesTest(unittest.TestCase):
 @unittest.skipIf(ollama_client is None, "app dependencies not installed")
 class TranslateOnlyTest(unittest.TestCase):
     def setUp(self):
-        from app.database import init_db
+        from app.database import init_db, update_settings
 
         init_db()
+        update_settings({ollama_client.SEEN_MODELS_KEY: "[]"})  # no list of another test's Ollama
 
     def test_translators_are_not_analysis_models(self):
         models = ["gemma4:e4b", RAW_7B, LOCAL_1_8B, RAW_1_8B, "bge-m3:latest"]
@@ -530,9 +531,10 @@ class TranslateGemmaTest(unittest.TestCase):
     analysis model; listed with the translators, its license to check."""
 
     def setUp(self):
-        from app.database import init_db
+        from app.database import init_db, update_settings
 
         init_db()
+        update_settings({ollama_client.SEEN_MODELS_KEY: "[]"})  # no list of another test's Ollama
 
     def test_it_is_a_translator(self):
         for m in (TG_12B, "translategemma:4b", "TranslateGemma:27b"):

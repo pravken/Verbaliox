@@ -240,20 +240,25 @@ def _base_url() -> str:
     return url.replace("localhost", "127.0.0.1").rstrip("/")
 
 
-def installed_models() -> List[str]:
+def installed_models(known: bool = False) -> List[str]:
     """The models the captions can translate with (the translators too); a downloaded Hy-MT3 1.8B with its
-    broken template is repaired on the way (app/ollama_client.repair_hymt_models)."""
-    from app.ollama_client import repair_hymt_models, translate_models
+    broken template is repaired on the way (app/ollama_client.repair_hymt_models). Ollama stopped or busy: none,
+    or with `known` the ones it has (app/ollama_client.models_known: its folder and the list it gave last), for
+    what the studio shows; the captions themselves wait for Ollama's own list."""
+    from app.ollama_client import models_known, remember_models, repair_hymt_models, translate_models
 
     try:
         with httpx.Client(timeout=2.0) as c:
-            names = [m.get("name") for m in c.get(f"{_base_url()}/api/tags").json().get("models") or []]
+            resp = c.get(f"{_base_url()}/api/tags")
+            resp.raise_for_status()
+            names = [m.get("name") for m in resp.json().get("models") or []]
     except Exception:
-        return []
+        return translate_models(models_known()) if known else []
     try:
         names = repair_hymt_models(_base_url(), names)
     except Exception:
         traceback.print_exc()
+    remember_models(names)
     return translate_models(names)
 
 
@@ -286,12 +291,12 @@ def choose_models(models: List[str], settings: Dict[str, Any]) -> Dict[str, Any]
     return out
 
 
-def model_choices() -> Dict[str, Any]:
-    """choose_models for the models Ollama has now. A model chosen in the studio
+def model_choices(known: bool = False) -> Dict[str, Any]:
+    """choose_models for the models Ollama has now (`known`: installed_models). A model chosen in the studio
     (LiveTranslator.model_override) comes before both."""
     from app.database import get_all_settings
 
-    return choose_models(installed_models(), get_all_settings())
+    return choose_models(installed_models(known), get_all_settings())
 
 
 def translation_model(kind: str = "quality", start_ollama: bool = False) -> Optional[str]:

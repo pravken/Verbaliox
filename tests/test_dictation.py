@@ -260,8 +260,10 @@ class OllamaModelsOnDiskTest(unittest.TestCase):
         from pathlib import Path
 
         from app import ollama_client
+        from app.database import update_settings
 
         init_db()
+        update_settings({ollama_client.SEEN_MODELS_KEY: "[]"})  # no list of another test's Ollama
         with tempfile.TemporaryDirectory() as d:
             man = Path(d) / "manifests"
             for rel in ("registry.ollama.ai/library/gemma4/e4b", "registry.ollama.ai/library/bge-m3/latest",
