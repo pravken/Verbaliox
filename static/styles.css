@@ -2975,6 +2975,11 @@ html[data-ui-level="basic"] .lt-hrow .lt-cbx, html[data-ui-level="basic"] .lt-ro
 .lt-snip:hover { color: #F5F5F7; }
 .lt-snip-t { flex: none; font-family: var(--font-mono); font-size: var(--fs-label); color: var(--accent-text); }
 .lt-ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lt-name-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.lt-copy { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--hc-dim, #8E8E93); cursor: pointer; visibility: hidden; }
+.lt-copy svg { width: 14px; height: 14px; }
+.lt-row:hover .lt-copy, .lt-copy:focus-visible { visibility: visible; }
+.lt-copy:hover { color: #F5F5F7; background: rgba(255, 255, 255, 0.08); }
 .lt-mono { font-family: var(--font-mono); font-size: var(--fs-label); color: #D1D1D6; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* «Длительность» at the right edge of its column, one form for all rows (ltDur): the colons stand in one line */
 .lt-c-duration, .lt-hc[data-col="duration"] .lt-th { padding-right: 6px; text-align: right; }

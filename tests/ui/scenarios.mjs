@@ -707,7 +707,7 @@ await step('recording menu submenus', async () => {
   await open(300, 120); await sleep(300);
   const rows = await page.evaluate(() => [...document.querySelectorAll('#recording-context-menu > button')]
     .filter(b => !b.classList.contains('hidden')).map(b => b.dataset.click || b.dataset.submenu));
-  expect(JSON.stringify(rows) === JSON.stringify(['ctxOpenInfo', 'ctxRenameRecording', 'ctxMoveToFolder', 'openSeriesMenu',
+  expect(JSON.stringify(rows) === JSON.stringify(['ctxOpenInfo', 'ctxRenameRecording', 'ctxCopyMeetingRef', 'ctxMoveToFolder', 'openSeriesMenu',
     'ctxOpenReconfigureModal', 'ctx-sub-export', 'ctx-sub-cut', 'ctx-sub-more', 'ctxDeleteRecording']), `the rows: ${rows}`);
   // the «›» of the submenu rows and the shortcuts at the same right edge
   const edges = await page.evaluate(() => [...document.querySelectorAll('#recording-context-menu .tm-key, #recording-context-menu .vx-sub-chev')]
@@ -6990,6 +6990,41 @@ await step('the interface «Основное»: the models in the status bar', a
     await page.evaluate(() => applyUiLevel('full'));
   }
   expect(await page.isVisible('#sb-cpu'), 'the processor is not back in «Всё»');
+});
+
+// The copy of a recording's title, date, length and number (asked by the user: to tell an agent which meeting to
+// search): the icon in the header of the recording, the icon of a row in «Записи» (with the pointer on it; a click
+// copies and opens nothing), the item of the recording's menu
+await step('copy the reference of a recording', async () => {
+  await page.evaluate(() => { window.__copied = null; navigator.clipboard.writeText = async s => { window.__copied = s; }; });
+  const copied = async () => { for (let i = 0; i < 20; i++) { const c = await page.evaluate(() => window.__copied); if (c) return c; await sleep(50); } return ''; };
+  const ref = /^Встреча «.+» — .+, \d+ мин, запись № \d+$|^Meeting “.+” — .+, \d+ min, recording #\d+$/;
+  await page.evaluate(() => openMeeting(1));
+  await page.waitForSelector('#meeting-copy-ref', { state: 'visible' });
+  await page.click('#meeting-copy-ref');
+  let c = await copied();
+  expect(ref.test(c) && (c.includes("№ 1") || c.includes("#1")), `the header's copy: «${c}»`);
+
+  await page.evaluate(() => { window.__copied = null; switchAppView('libtable'); });
+  const row = page.locator('#lt-body [data-mid]').first();
+  await row.waitFor();
+  const id = Number(await row.getAttribute('data-mid'));
+  expect(await row.locator('.lt-copy').evaluate(e => getComputedStyle(e).visibility) === 'hidden', 'the row\'s copy is seen without the pointer');
+  await row.hover();
+  const left = () => page.evaluate(() => [...document.querySelectorAll('#lt-body [data-mid] .lt-name .lt-ell')].map(e => Math.round(e.getBoundingClientRect().left)));
+  const l = await left();
+  expect(l.every(x => x === l[0]), `the titles are not in one column: ${l}`);
+  await row.locator('.lt-copy').click();
+  c = await copied();
+  expect(ref.test(c) && (c.includes(`№ ${id}`) || c.includes(`#${id}`)), `the row's copy: «${c}»`);
+  expect(await page.evaluate(() => state.appView) === 'libtable' && await page.evaluate(() => state.multi.size) === 0, 'the copy opened or selected the recording');
+
+  await page.evaluate(() => { window.__copied = null; });
+  await row.click({ button: 'right' });
+  await page.click('#recording-context-menu [data-click="ctxCopyMeetingRef"]');
+  c = await copied();
+  expect(ref.test(c) && (c.includes(`№ ${id}`) || c.includes(`#${id}`)), `the menu's copy: «${c}»`);
+  await page.evaluate(() => switchAppView('library'));
 });
 
 await browser.close();

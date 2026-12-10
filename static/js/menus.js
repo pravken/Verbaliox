@@ -751,6 +751,24 @@ function hideTranslateMenu() {
   document.getElementById('translate-menu')?.classList.add('hidden');
 }
 
+// A recording named in one line for another program or an agent: «Встреча «Название» — 12 мая 2026 г., 14:30,
+// 45 мин, запись № 123» (the number is the id the agent's tools take: app/mcp_server.get_meeting)
+function meetingRefText(m) {
+  const min = Math.max(1, Math.round(Number(m.duration || 0) / 60));
+  return t('meetingRefText').replace('{title}', () => m.title || '').replace('{date}', () => formatDateTime(m.recorded_at || m.created_at))
+    .replace('{min}', () => String(min)).replace('{id}', () => String(m.id));
+}
+
+function copyActiveMeetingRef() {
+  if (state.activeMeeting) copyText(meetingRefText(state.activeMeeting));
+}
+
+function ctxCopyMeetingRef() {
+  hideContextMenu();
+  const m = state.meetings.find(x => x.id === state.contextMeetingId);
+  if (m) copyText(meetingRefText(m));
+}
+
 async function ctxRenameRecording() {
   hideContextMenu();
   const m = state.meetings.find(x => x.id === state.contextMeetingId);
