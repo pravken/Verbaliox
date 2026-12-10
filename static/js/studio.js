@@ -2577,20 +2577,26 @@ function recordSound(kind) {
     _recSoundCtx = _recSoundCtx || new Ctx();
     const ctx = _recSoundCtx;
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-    const notes = { soon: [[880, 0], [880, 0.22]], start: [[523.25, 0], [783.99, 0.14]], stop: [[783.99, 0], [523.25, 0.14]] }[kind] || [];
+    // start and stop: two short tones, up and down. A meeting soon (asked by the user: it sounded like the start):
+    // a bell of three notes, a partial over each and a long fade, so it is told from the recording's sounds
+    const notes = { soon: [[1318.51, 0], [1046.5, 0.2], [1318.51, 0.4]], start: [[523.25, 0], [783.99, 0.14]], stop: [[783.99, 0], [523.25, 0.14]] }[kind] || [];
+    const bell = kind === 'soon';
+    const fade = bell ? 0.55 : 0.16;
     const t0 = ctx.currentTime + 0.02;
     for (const [freq, at] of notes) {
-      const osc = ctx.createOscillator(), gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, t0 + at);
-      gain.gain.exponentialRampToValueAtTime(0.18, t0 + at + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 0.16);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t0 + at);
-      osc.stop(t0 + at + 0.18);
+      for (const [mult, level] of bell ? [[1, 0.14], [2.76, 0.035]] : [[1, 0.18]]) {
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq * mult;
+        gain.gain.setValueAtTime(0.0001, t0 + at);
+        gain.gain.exponentialRampToValueAtTime(level, t0 + at + (bell ? 0.008 : 0.02));
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + fade);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(t0 + at);
+        osc.stop(t0 + at + fade + 0.02);
+      }
     }
-    const len = notes.length ? notes[notes.length - 1][1] + 0.2 : 0;
+    const len = notes.length ? notes[notes.length - 1][1] + fade + 0.04 : 0;
     return new Promise(resolve => setTimeout(resolve, len * 1000 + 60));
   } catch (e) {
     return Promise.resolve();
