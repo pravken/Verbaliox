@@ -219,7 +219,7 @@ class LivePhraseSessionTest(unittest.TestCase):
     def _session(self):
         from app import asr_onnx, live
 
-        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v3"):
+        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v4"):
             s = live.LiveSession("ru", None)
         self.patches = [mock.patch.object(asr_onnx, "live_phrases", return_value=True),
                         mock.patch.object(asr_onnx, "is_loaded", return_value=True),
@@ -380,13 +380,13 @@ class LivePhraseSessionTest(unittest.TestCase):
     def test_waits_for_the_model_keeping_the_audio(self):
         from app import asr_onnx, live
 
-        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v3"):
+        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v4"):
             s = live.LiveSession("ru", None)
         with mock.patch.object(asr_onnx, "live_phrases", return_value=True), \
                 mock.patch.object(asr_onnx, "is_loaded", return_value=False), \
                 mock.patch.object(asr_onnx, "preload_async", return_value="") as pre:
             self._feed(s, np.full(3 * SR, 0.5, dtype=np.float32))
-        pre.assert_called_with("gigaam-v3")
+        pre.assert_called_with("gigaam-v4")
         self.assertEqual(s.audio.size, 3 * SR)
 
     def test_an_hour_in_quarter_seconds_keeps_the_buffer_bounded(self):
@@ -433,24 +433,24 @@ class PhraseVariantTest(unittest.TestCase):
         for p in self.patches:
             p.start()
         self.addCleanup(lambda: [p.stop() for p in reversed(self.patches)])
-        (self.dir / "gigaam-v3").mkdir()
-        (self.dir / "gigaam-v3" / "v3_e2e_rnnt_encoder.onnx").write_bytes(b"x")
+        (self.dir / "gigaam-v4").mkdir()
+        (self.dir / "gigaam-v4" / "v4_rnnt_encoder.onnx").write_bytes(b"x")
         (self.dir / "vad").mkdir()
         (self.dir / "vad" / "silero_vad.onnx").write_bytes(b"x")
 
     def test_without_the_file_the_window_and_a_download_in_the_background(self):
         with mock.patch.object(self.asr, "fetch") as fetch:
-            self.assertFalse(self.asr.live_phrases("gigaam-v3"))
-            self.assertEqual(self.asr._variant("gigaam-v3", "live")["onnx_name"], "gigaam-v3-e2e-rnnt")
+            self.assertFalse(self.asr.live_phrases("gigaam-v4"))
+            self.assertEqual(self.asr._variant("gigaam-v4", "live")["onnx_name"], "gigaam-v4-e2e-rnnt")
             for t in __import__("threading").enumerate():
-                if t.name == "onnx_complete_gigaam-v3":
+                if t.name == "onnx_complete_gigaam-v4":
                     t.join(5)
-        fetch.assert_called_once_with("gigaam-v3")  # once, not on every step
-        for name in ("v3_e2e_ctc.int8.onnx", "v3_e2e_ctc_vocab.txt"):
-            (self.dir / "gigaam-v3" / name).write_bytes(b"x")
-        self.assertTrue(self.asr.live_phrases("gigaam-v3"))
-        v = self.asr._variant("gigaam-v3", "live")
-        self.assertEqual((v["onnx_name"], v["quantization"]), ("gigaam-v3-e2e-ctc", "int8"))
+        fetch.assert_called_once_with("gigaam-v4")  # once, not on every step
+        for name in ("v4_ctc.int8.onnx", "v4_ctc_e2e_vocab.txt"):
+            (self.dir / "gigaam-v4" / name).write_bytes(b"x")
+        self.assertTrue(self.asr.live_phrases("gigaam-v4"))
+        v = self.asr._variant("gigaam-v4", "live")
+        self.assertEqual((v["onnx_name"], v["quantization"]), ("gigaam-v4-e2e-ctc", "int8"))
         self.assertFalse(self.asr.live_phrases("parakeet-v3"))  # English and the rest: the window
 
     def test_a_copy_made_before_the_download_is_made_again(self):
@@ -464,17 +464,17 @@ class PhraseVariantTest(unittest.TestCase):
                 mock.patch.object(self.asr, "fetch"), mock.patch.object(self.asr, "_complete_async"), \
                 mock.patch.dict(self.asr._loaded, {}, clear=True), mock.patch.dict(self.asr._made, {}, clear=True), \
                 mock.patch.dict(self.asr._plain, {}, clear=True):
-            self.asr._load("gigaam-v3", live=True)
-            self.assertTrue(self.asr.is_loaded("gigaam-v3"))
-            for name in ("v3_e2e_ctc.int8.onnx", "v3_e2e_ctc_vocab.txt"):
-                (self.dir / "gigaam-v3" / name).write_bytes(b"x")
-            self.assertFalse(self.asr.is_loaded("gigaam-v3"))  # the CTC is there now: loaded in the background
-            self.asr._load("gigaam-v3", live=True)
-            self.assertTrue(self.asr.is_loaded("gigaam-v3"))
+            self.asr._load("gigaam-v4", live=True)
+            self.assertTrue(self.asr.is_loaded("gigaam-v4"))
+            for name in ("v4_ctc.int8.onnx", "v4_ctc_e2e_vocab.txt"):
+                (self.dir / "gigaam-v4" / name).write_bytes(b"x")
+            self.assertFalse(self.asr.is_loaded("gigaam-v4"))  # the CTC is there now: loaded in the background
+            self.asr._load("gigaam-v4", live=True)
+            self.assertTrue(self.asr.is_loaded("gigaam-v4"))
             names = [(c.args[0], c.kwargs.get("quantization")) for c in fake.load_model.call_args_list]
-            self.assertEqual(names, [("gigaam-v3-e2e-rnnt", None), ("gigaam-v3-e2e-ctc", "int8")])
-            self.assertIn("gigaam-v3@live", self.asr._plain)
-            self.asr.release("gigaam-v3")
+            self.assertEqual(names, [("gigaam-v4-e2e-rnnt", None), ("gigaam-v4-e2e-ctc", "int8")])
+            self.assertIn("gigaam-v4@live", self.asr._plain)
+            self.asr.release("gigaam-v4")
             self.assertEqual(self.asr._plain, {})
 
     def test_a_job_on_the_processor_takes_the_rnnt_int8_and_the_card_fp32(self):
@@ -490,16 +490,16 @@ class PhraseVariantTest(unittest.TestCase):
                 mock.patch.object(self.asr, "fetch"), mock.patch.object(self.asr, "_complete_async") as complete, \
                 mock.patch.object(onnx_gpu, "prepare_cuda"), mock.patch.object(self.asr, "queue_threads", return_value=4), \
                 mock.patch.dict(self.asr._loaded, {}, clear=True), mock.patch.dict(self.asr._made, {}, clear=True):
-            self.asr._load("gigaam-v3")  # not downloaded yet: fp32, its int8 fetched in the background
-            complete.assert_called_with("gigaam-v3")
-            for name in self.asr.ONNX_MODELS["gigaam-v3"]["variants"]["cpu"]["files"]:
-                (self.dir / "gigaam-v3" / name).write_bytes(b"x")
-            self.asr._load("gigaam-v3")  # the next job: int8
-            self.asr._load("gigaam-v3", gpu=True)
+            self.asr._load("gigaam-v4")  # not downloaded yet: fp32, its int8 fetched in the background
+            complete.assert_called_with("gigaam-v4")
+            for name in self.asr.ONNX_MODELS["gigaam-v4"]["variants"]["cpu"]["files"]:
+                (self.dir / "gigaam-v4" / name).write_bytes(b"x")
+            self.asr._load("gigaam-v4")  # the next job: int8
+            self.asr._load("gigaam-v4", gpu=True)
             self.asr._load("parakeet-v3")
         got = [(c.args[0], c.kwargs.get("quantization")) for c in fake.load_model.call_args_list]
-        self.assertEqual(got, [("gigaam-v3-e2e-rnnt", None), ("gigaam-v3-e2e-rnnt", "int8"),
-                               ("gigaam-v3-e2e-rnnt", None), ("nemo-parakeet-tdt-0.6b-v3", None)])
+        self.assertEqual(got, [("gigaam-v4-e2e-rnnt", None), ("gigaam-v4-e2e-rnnt", "int8"),
+                               ("gigaam-v4-e2e-rnnt", None), ("nemo-parakeet-tdt-0.6b-v3", None)])
 
     def test_recognize_phrase_cuts_sentences_at_words(self):
         from types import SimpleNamespace
@@ -507,9 +507,9 @@ class PhraseVariantTest(unittest.TestCase):
         res = SimpleNamespace(text="Да. Хорошо", tokens=["▁Да", ".", "▁Хо", "рошо"], timestamps=[0.1, 0.3, 1.2, 1.5])
         plain = mock.Mock()
         plain.recognize.return_value = res
-        with mock.patch.object(self.asr, "_load"), mock.patch.dict(self.asr._plain, {"gigaam-v3@live": plain}):
-            out = self.asr.recognize_phrase("gigaam-v3", np.zeros(2 * SR, dtype=np.float32))
-            self.assertEqual(self.asr.recognize_phrase("gigaam-v3", np.zeros(100, dtype=np.float32)), [])
+        with mock.patch.object(self.asr, "_load"), mock.patch.dict(self.asr._plain, {"gigaam-v4@live": plain}):
+            out = self.asr.recognize_phrase("gigaam-v4", np.zeros(2 * SR, dtype=np.float32))
+            self.assertEqual(self.asr.recognize_phrase("gigaam-v4", np.zeros(100, dtype=np.float32)), [])
         self.assertEqual([o[2] for o in out], ["Да.", "Хорошо"])
         self.assertEqual(out[1][0], 1.2)
         self.assertEqual(out[1][1], 2.0)

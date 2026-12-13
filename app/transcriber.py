@@ -2555,7 +2555,7 @@ def apply_speaker_marks(speakers: Dict[str, Dict[str, Any]], segments: List[Dict
 
 
 # --- The precise mode: other models recognize the recording too, and the versions are merged ---
-ENSEMBLE_CANDIDATES = ("gigaam-v3", "large-v3", "parakeet-v3", "large-v3-turbo")
+ENSEMBLE_CANDIDATES = ("gigaam-v4", "large-v3", "parakeet-v3", "large-v3-turbo")
 ENSEMBLE_MAX_MODELS = 4  # with the main one, every speech model (the user asked for all of them): each is one more pass
 ENSEMBLE_ALWAYS = "large-v3"  # Whisper Pro
 
@@ -2571,6 +2571,7 @@ def ensemble_models(settings: Dict[str, str], main_model: str, lang: Optional[st
 
     chosen = [str(m).strip() for m in (for_recording or []) if str(m).strip()] \
         or [m.strip() for m in (settings.get("asr_ensemble_models") or "").split(",") if m.strip()]
+    chosen = [asr_onnx.REPLACED.get(m, m) for m in chosen]  # a choice made before GigaAM v3 became v4
     whisper_ids = {m["id"] for m in WHISPER_CATALOG}
     out: List[str] = []
     for m in chosen or ENSEMBLE_CANDIDATES:

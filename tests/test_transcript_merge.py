@@ -26,17 +26,17 @@ def texts(res):
 class MergeTest(unittest.TestCase):
     def test_two_of_three_models_win(self):
         res = tm.merge({
-            "gigaam-v3": version("дайте ему пилюли утром", "и вечером тоже"),
+            "gigaam-v4": version("дайте ему пилюли утром", "и вечером тоже"),
             "large-v3": version("дайте ему пили утром", "и вечером тоже"),
             "parakeet-v3": version("дайте ему пилюли утром", "и вечером тоже"),
         }, "ru")
         self.assertEqual(texts(res), ["дайте ему пилюли утром", "и вечером тоже"])
         self.assertEqual(res["disputed"], 0)
-        self.assertEqual(res["base"], "gigaam-v3")
+        self.assertEqual(res["base"], "gigaam-v4")
 
     def test_the_majority_overrules_the_base_model(self):
         res = tm.merge({
-            "gigaam-v3": version("он принял таблетку"),
+            "gigaam-v4": version("он принял таблетку"),
             "large-v3": version("он принял таблетки"),
             "parakeet-v3": version("он принял таблетки"),
         }, "ru")
@@ -44,7 +44,7 @@ class MergeTest(unittest.TestCase):
 
     def test_a_word_only_one_model_heard_is_dropped_and_one_two_heard_is_added(self):
         res = tm.merge({
-            "gigaam-v3": version("ну я пришёл домой"),
+            "gigaam-v4": version("ну я пришёл домой"),
             "large-v3": version("я пришёл домой"),
             "parakeet-v3": version("я пришёл поздно домой"),
             "large-v3-turbo": version("я пришёл поздно домой"),
@@ -61,7 +61,7 @@ class MergeTest(unittest.TestCase):
             asked.append(user)
             return json.dumps({"choices": [2]})
 
-        res = tm.merge({"gigaam-v3": version("купи хлеб и молоко"), "large-v3": version("купи хлеб и малако")}, "ru", chat)
+        res = tm.merge({"gigaam-v4": version("купи хлеб и молоко"), "large-v3": version("купи хлеб и малако")}, "ru", chat)
         self.assertEqual(res["disputed"], 1)
         self.assertEqual(res["by_llm"], 1)
         self.assertIn("«молоко»", asked[0])
@@ -71,15 +71,15 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(sorted(a["text"] for a in word["alts"]), ["малако", "молоко"])
 
     def test_without_an_analysis_model_the_more_accurate_one_wins(self):
-        res = tm.merge({"large-v3": version("купи хлеб и малако"), "gigaam-v3": version("купи хлеб и молоко")}, "ru")
+        res = tm.merge({"large-v3": version("купи хлеб и малако"), "gigaam-v4": version("купи хлеб и молоко")}, "ru")
         self.assertEqual(texts(res), ["купи хлеб и молоко"])
         self.assertIn("alts", res["segments"][0]["words"][-1])
         # the hint over the word says it was picked by accuracy, and whose variant it is
         self.assertEqual(res["segments"][0]["words"][-1]["by"], "rank")
-        self.assertEqual(res["segments"][0]["words"][-1]["by_model"], "gigaam-v3")
+        self.assertEqual(res["segments"][0]["words"][-1]["by_model"], "gigaam-v4")
 
     def test_an_answer_out_of_range_keeps_the_accurate_variant(self):
-        res = tm.merge({"gigaam-v3": version("купи хлеб и молоко"), "large-v3": version("купи хлеб и малако")}, "ru",
+        res = tm.merge({"gigaam-v4": version("купи хлеб и молоко"), "large-v3": version("купи хлеб и малако")}, "ru",
                        lambda s, u: '{"choices": [7]}')
         self.assertEqual(texts(res), ["купи хлеб и молоко"])
         self.assertEqual(res["by_llm"], 0)
@@ -91,25 +91,25 @@ class MergeTest(unittest.TestCase):
         for w, b in zip(other["segments"][0]["words"], [w for s in base["segments"] for w in s["words"]]):
             w["start"], w["end"] = b["start"] + 0.1, b["end"] + 0.1
         third = json.loads(json.dumps(base))
-        res = tm.merge({"gigaam-v3": base, "large-v3": other, "parakeet-v3": third}, "ru")
+        res = tm.merge({"gigaam-v4": base, "large-v3": other, "parakeet-v3": third}, "ru")
         self.assertEqual(texts(res), ["раз два три", "четыре пять шесть"])
         self.assertEqual(res["disputed"], 0)
 
     def test_punctuation_and_case_do_not_make_a_dispute(self):
-        res = tm.merge({"gigaam-v3": version("Привет, мир."), "large-v3": version("привет мир")}, "ru")
+        res = tm.merge({"gigaam-v4": version("Привет, мир."), "large-v3": version("привет мир")}, "ru")
         self.assertEqual(texts(res), ["Привет, мир."])
         self.assertEqual(res["disputed"], 0)
 
     def test_one_model_is_not_enough(self):
         with self.assertRaises(ValueError):
-            tm.merge({"gigaam-v3": version("текст"), "merged": version("текст")}, "ru")
+            tm.merge({"gigaam-v4": version("текст"), "merged": version("текст")}, "ru")
 
     def test_english_takes_parakeet_as_the_base(self):
         res = tm.merge({"large-v3": version("hello there"), "parakeet-v3": version("hello there")}, "en")
         self.assertEqual(res["base"], "parakeet-v3")
 
     def test_choosing_another_variant(self):
-        res = tm.merge({"gigaam-v3": version("купи хлеб и молоко"), "large-v3": version("купи хлеб и малако")}, "ru")
+        res = tm.merge({"gigaam-v4": version("купи хлеб и молоко"), "large-v3": version("купи хлеб и малако")}, "ru")
         seg = res["segments"][0]
         tm.choose_alternative(seg, 3, "малако")
         self.assertEqual(seg["text"], "купи хлеб и малако")
@@ -137,7 +137,7 @@ class MergeJobTest(unittest.TestCase):
         database.init_db()
         self.mid = database.create_meeting(title="Сведение", filename="s.wav", media_path="s.wav")["id"]
         self.addCleanup(database.delete_meeting, self.mid)
-        for model, text in (("large-v3", "купи хлеб и малако"), ("gigaam-v3", "купи хлеб и молоко")):
+        for model, text in (("large-v3", "купи хлеб и малако"), ("gigaam-v4", "купи хлеб и молоко")):
             v = version(text)
             database.stash_transcript_for(self.mid, model)
             database.save_meeting_results(self.mid, speakers=v["speakers"], segments=v["segments"], language="ru",
@@ -151,13 +151,13 @@ class MergeJobTest(unittest.TestCase):
         m = self.db.get_meeting(self.mid)
         self.assertEqual(m["transcript_model"], "merged")
         self.assertEqual([s["text"] for s in m["segments"]], ["купи хлеб и молоко"])
-        self.assertEqual(sorted(v["model"] for v in m["transcript_versions"]), ["gigaam-v3", "large-v3"])
+        self.assertEqual(sorted(v["model"] for v in m["transcript_versions"]), ["gigaam-v4", "large-v3"])
         self.assertIn("спорных мест 1", done)
         self.assertIn("Модель анализа недоступна", done)
         # merged again (from the merged one shown): the versions of the models are used, not itself
         transcriber._merge_runner(self.mid)
         m = self.db.get_meeting(self.mid)
-        self.assertEqual(sorted(v["model"] for v in m["transcript_versions"]), ["gigaam-v3", "large-v3"])
+        self.assertEqual(sorted(v["model"] for v in m["transcript_versions"]), ["gigaam-v4", "large-v3"])
 
     def test_the_names_given_on_screen_stay(self):
         """The version shown (GigaAM) had its speaker renamed: the merged text keeps that name."""
@@ -165,7 +165,7 @@ class MergeJobTest(unittest.TestCase):
         sid = next(iter(m["speakers"]))
         speakers = {**m["speakers"], sid: {**m["speakers"][sid], "name": "Анна"}}
         self.db.save_meeting_results(self.mid, speakers=speakers, segments=m["segments"], language="ru",
-                                     transcript_model="gigaam-v3")
+                                     transcript_model="gigaam-v4")
         transcriber._merge_runner(self.mid)
         self.assertEqual(self.db.get_meeting(self.mid)["speakers"][sid]["name"], "Анна")
 
@@ -190,7 +190,7 @@ class MergeJobTest(unittest.TestCase):
         with self.assertRaises(transcriber.JobCancelled):
             transcriber._merge_runner(self.mid)
         m = self.db.get_meeting(self.mid)
-        self.assertEqual(m["transcript_model"], "gigaam-v3")
+        self.assertEqual(m["transcript_model"], "gigaam-v4")
         self.assertEqual([v["model"] for v in m["transcript_versions"]], ["large-v3"])
         self.assertEqual(m["mfu"], "1. Отчёт — Участник 1")
 
@@ -206,7 +206,7 @@ class MergeJobTest(unittest.TestCase):
         transcriber._merge_runner(self.mid)  # and merged again
         m = self.db.get_meeting(self.mid)
         self.assertEqual(m["transcript_model"], "merged")
-        self.assertEqual(sorted(v["model"] for v in m["transcript_versions"]), ["gigaam-v3", "large-v3"])
+        self.assertEqual(sorted(v["model"] for v in m["transcript_versions"]), ["gigaam-v4", "large-v3"])
         self.assertEqual(m["mfu"], "1. Отчёт — Участник 1")
 
     def test_a_disputed_word_can_take_the_other_variant(self):

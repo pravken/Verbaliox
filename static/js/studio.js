@@ -1163,7 +1163,7 @@ function studioCapModelId() {
   const chosen = studioCapChoice();
   if (isOnnx(chosen) && fits(onnx.find(x => x.id === chosen))) return chosen;
   if (chosen === 'auto') {
-    const m = (lang === 'ru' ? ['gigaam-v3', 'parakeet-v3'] : ['parakeet-v3']).map(id => onnx.find(x => x.id === id)).find(fits);
+    const m = (lang === 'ru' ? ['gigaam-v4', 'parakeet-v3'] : ['parakeet-v3']).map(id => onnx.find(x => x.id === id)).find(fits);
     if (m) return m.id;
   }
   if (!cat.length) return '';

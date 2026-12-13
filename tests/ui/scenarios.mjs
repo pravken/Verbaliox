@@ -180,7 +180,7 @@ await step('import window', async () => {
       return [...document.querySelectorAll('#imp-sound .imp-sw')].filter(e => e.classList.contains('is-na'))
         .map(e => [e.dataset.key, e.querySelector('input').disabled, !!e.querySelector('.imp-sw-why')?.textContent]);
     }, model);
-    const w = await na('large-v3'), g = await na('gigaam-v3-e2e-rnnt');
+    const w = await na('large-v3'), g = await na('gigaam-v4-e2e-rnnt');
     expect(JSON.stringify(w) === '[["leveling",true,true]]', `Whisper: ${JSON.stringify(w)}`);
     expect(JSON.stringify(g) === '[["vad",true,true]]', `GigaAM: ${JSON.stringify(g)}`);
     // the start sends what the stages say (a path, answered here)
@@ -199,7 +199,7 @@ await step('import window', async () => {
     await page.unroute('**/api/import/folder-files');
     const pr = sent[0] && sent[0].processing;
     expect(pr && pr.transcribe === true && pr.diarization === false && pr.summary === false && pr.leveling === true && pr.vad === false
-      && sent[0].model_name === 'gigaam-v3-e2e-rnnt', `what was sent: ${JSON.stringify(sent)}`);
+      && sent[0].model_name === 'gigaam-v4-e2e-rnnt', `what was sent: ${JSON.stringify(sent)}`);
   } finally {
     await page.evaluate((l) => {
       if (typeof impIsOpen === 'function' && impIsOpen()) closeModal('import');
@@ -259,7 +259,7 @@ await step('read a recording', async () => {
 await step('recognition by several models: the versions to come are shown', async () => {
   // the recording's own model leads, Whisper Pro runs, a third model waits (GigaAM, or Turbo if GigaAM is its own)
   const [id, own] = await page.evaluate(() => [state.activeMeeting.id, state.activeMeeting.transcript_model]);
-  const third = own === 'gigaam-v3' ? 'large-v3-turbo' : 'gigaam-v3';
+  const third = own === 'gigaam-v4' ? 'large-v3-turbo' : 'gigaam-v4';
   await page.route(`**/api/meetings/${id}/precise-models`, r => r.fulfill({ json: { models: [own, 'large-v3', third] } }));
   await page.route(`**/api/meetings/${id}/transcript-versions/large-v3`, r => r.request().method() === 'GET'
     ? r.fulfill({ json: { model: 'large-v3', at: '2026-12-08 10:00:00', language: 'ru', speakers: { SPEAKER_00: { name: 'Анна' } },
@@ -1485,7 +1485,7 @@ await step('first run wizard', async () => {
   expect(first.asr_ensemble === 'true', `precise mode not saved: ${JSON.stringify(first)}`);
   expect((first.asr_ensemble_models || '').split(',').length === 4, `not every model in the precise mode: ${JSON.stringify(first)}`);
   expect(!(await page.$('#first-run-wizard')), 'the wizard stayed open');
-  expect(first.speech_model_ru === 'gigaam-v3', `Russian model not set: ${JSON.stringify(first)}`);
+  expect(first.speech_model_ru === 'gigaam-v4', `Russian model not set: ${JSON.stringify(first)}`);
   expect(['parakeet-v3', 'large-v3-turbo'].includes(first.whisper_model), `main model not set: ${JSON.stringify(first)}`);
   expect(first.language === 'auto', `language not left to detection: ${JSON.stringify(first)}`);
   expect(first.record_default_preset === 'note', `the sound source not saved as the default preset: ${JSON.stringify(first)}`);
@@ -1655,7 +1655,7 @@ await step('first run wizard, no analysis', async () => {
   }
   expect(status === 200, `the settings were refused (HTTP ${status})`);
   const v = await page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
-  expect(v.speech_model_ru === 'gigaam-v3', `Russian model not saved: ${v.speech_model_ru}`);
+  expect(v.speech_model_ru === 'gigaam-v4', `Russian model not saved: ${v.speech_model_ru}`);
   expect(!('llm_provider' in v), 'a cloud setting is stored');
   expect(v.ui_level === 'full', `the interface chosen already is not «Всё»: ${v.ui_level}`);
   await page.evaluate(() => closeModal('settings'));
@@ -5414,11 +5414,11 @@ await step('recognition in one place', async () => {
   await page.evaluate(async () => { switchAppView('library'); await openMeeting(1); switchWorkspaceTab('transcript'); });
   await until(() => state.activeMeeting?.id === 1 && document.querySelectorAll('#transcript-container .segment-row').length > 0, 'the recording did not open', 8000);
   const fake = shown => page.evaluate(([shown]) => {
-    for (const id of ['gigaam-v3', 'large-v3', 'parakeet-v3']) { const c = (state.whisperCatalog || []).find(i => i.id === id); if (c) c.installed = true; }
+    for (const id of ['gigaam-v4', 'large-v3', 'parakeet-v3']) { const c = (state.whisperCatalog || []).find(i => i.id === id); if (c) c.installed = true; }
     const m = state.activeMeeting;
-    const at = { 'gigaam-v3': '2026-11-30 10:00:00', 'large-v3': '2026-11-30 10:01:00', merged: '2026-11-30 10:05:00' };
-    Object.assign(m, { status: 'completed', transcript_model: shown, transcript_at: at[shown], merged_models: shown === 'merged' ? ['gigaam-v3', 'large-v3'] : [],
-      transcript_versions: Object.keys(at).filter(x => x !== shown).map(x => ({ model: x, at: at[x], lines: 10, ...(x === 'merged' ? { models: ['gigaam-v3', 'large-v3'] } : {}) })) });
+    const at = { 'gigaam-v4': '2026-11-30 10:00:00', 'large-v3': '2026-11-30 10:01:00', merged: '2026-11-30 10:05:00' };
+    Object.assign(m, { status: 'completed', transcript_model: shown, transcript_at: at[shown], merged_models: shown === 'merged' ? ['gigaam-v4', 'large-v3'] : [],
+      transcript_versions: Object.keys(at).filter(x => x !== shown).map(x => ({ model: x, at: at[x], lines: 10, ...(x === 'merged' ? { models: ['gigaam-v4', 'large-v3'] } : {}) })) });
     toggleTxModelBar(true);
   }, [shown]);
   const acts = () => page.evaluate(() => ['tx-recog-btn', 'tx-resplit-btn', 'tx-delete-version-btn'].map(id => {
@@ -5432,7 +5432,7 @@ await step('recognition in one place', async () => {
   const onMerged = await acts();
   expect(onMerged.every(a => !a.off), `an action is off on «Сведённая»: ${JSON.stringify(onMerged)}`);
   await gone('#tx-merge-btn', '«Свести версии» with an up-to-date merged version');
-  await fake('gigaam-v3');
+  await fake('gigaam-v4');
   const onModel = await acts();
   expect(JSON.stringify(onModel) === JSON.stringify(onMerged), `the actions moved: ${JSON.stringify(onMerged)} → ${JSON.stringify(onModel)}`);
   // a model's version newer than the merged one: «Свести версии» comes, the others stay where they were
@@ -5452,9 +5452,9 @@ await step('recognition in one place', async () => {
   await until(() => !!document.querySelector('#recog-dlg .rg-models input'), 'the dialog did not open');
   const d1 = await page.evaluate(() => ({ several: document.querySelector('#recog-dlg input[value="several"]').checked,
     models: [...document.querySelectorAll('#recog-dlg .rg-models input:checked')].map(x => x.value).sort().join() }));
-  expect(d1.several && d1.models === 'gigaam-v3,large-v3', `the dialog on «Сведённая»: ${JSON.stringify(d1)}`);
+  expect(d1.several && d1.models === 'gigaam-v4,large-v3', `the dialog on «Сведённая»: ${JSON.stringify(d1)}`);
   await page.check('#recog-dlg input[value="one"]');
-  await page.selectOption('#recog-dlg select[data-rg="one"]', 'gigaam-v3');
+  await page.selectOption('#recog-dlg select[data-rg="one"]', 'gigaam-v4');
   const dim = () => page.evaluate(() => Object.fromEntries(['leveling', 'vad', 'denoise'].map(k => [k, document.querySelector(`#recog-dlg [data-row="${k}"]`).classList.contains('is-off')])));
   const d2 = await dim();
   expect(!(await page.isChecked('#recog-dlg input[value="several"]')) && d2.vad && !d2.leveling && !d2.denoise, `one model, GigaAM: ${JSON.stringify(d2)}`);

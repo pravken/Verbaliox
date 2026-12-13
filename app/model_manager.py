@@ -43,7 +43,9 @@ WHISPER_REPLACED = {"medium": "large-v3-turbo", "small": "large-v3-turbo"}
 
 
 def remove_retired_models() -> None:
-    """Moves settings off removed models (Whisper and ONNX) and deletes their files."""
+    """Moves settings off removed models (Whisper and ONNX) and deletes their files. An ONNX model that was
+    installed has its replacement downloaded in the background right away (GigaAM v3 -> v4), so the first
+    recording after the update does not wait for it."""
     from app import asr_onnx
 
     replaced = {**WHISPER_REPLACED, **asr_onnx.REPLACED}
@@ -53,9 +55,14 @@ def remove_retired_models() -> None:
         update_settings(changes)
     for old in WHISPER_REPLACED:
         delete_whisper_model(old)
-    for old in asr_onnx.REPLACED:
+    for old, new in asr_onnx.REPLACED.items():
         if asr_onnx.model_dir(old).is_dir():
             shutil.rmtree(asr_onnx.model_dir(old), ignore_errors=True)
+            if not asr_onnx.is_installed(new):
+                try:
+                    asr_onnx.start_download(new, load=False)
+                except Exception as e:
+                    print(f"[models] {new} was not downloaded in place of {old}: {e}", flush=True)
 
 
 _WHISPER_DISPLAY_NAMES: Dict[str, str] = {
@@ -70,10 +77,12 @@ def format_whisper_model_name(model_id: str) -> str:
     raw = (model_id or "").strip()
     if not raw:
         return "Whisper"
-    from app.asr_onnx import ONNX_MODELS
+    from app.asr_onnx import ONNX_MODELS, RETIRED_NAMES
 
     if raw in ONNX_MODELS:
         return ONNX_MODELS[raw]["name"]
+    if raw in RETIRED_NAMES:  # a recording transcribed by a model replaced since keeps its name
+        return RETIRED_NAMES[raw]
     return _WHISPER_DISPLAY_NAMES.get(raw.lower(), f"Whisper {raw.replace('-', ' ').title()}")
 
 

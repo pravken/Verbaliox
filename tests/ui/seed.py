@@ -54,7 +54,7 @@ for title in ("Планёрка отдела", "Созвон по проекту
         summaries={"protocol": "## Итоги\n- План согласован\n- Сроки уточнить\n\n## Решения\n- Список к пятнице готовит Олег [00:12]\n\n"
                                "## Следующие шаги\n- Анна посмотрит сроки до среды [00:30]", "tldr": "Обсудили план и сроки.",
                    "chapters": "- [00:00] Начало — темы встречи\n- [00:18] Сроки — что уточнить\n- [00:42] Итоги — прошлая неделя"},
-        language="ru", transcript_model="gigaam-v3")
+        language="ru", transcript_model="gigaam-v4")
     conn = db.get_connection()
     conn.execute("UPDATE meetings SET status = 'completed', progress = 100, duration = 60 WHERE id = ?", (m["id"],))
     conn.commit()

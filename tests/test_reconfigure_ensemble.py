@@ -13,7 +13,7 @@ try:
 except ImportError:  # app dependencies are not installed
     main = None
 
-INSTALLED = {"gigaam-v3", "parakeet-v3", "large-v3"}
+INSTALLED = {"gigaam-v4", "parakeet-v3", "large-v3"}
 
 
 @unittest.skipIf(main is None, "app dependencies not installed")
@@ -35,12 +35,12 @@ class ReconfigureEnsembleTest(unittest.TestCase):
         return self.c.post(f"/api/meetings/{self.mid}/reconfigure", json={"language": "ru", **body})
 
     def test_the_models_are_kept_and_the_recordings_model_leads(self):
-        r = self.post(model_name="gigaam-v3", processing={"ensemble": True, "denoise": False},
-                      ensemble_models=["large-v3", "gigaam-v3", "large-v3"])
+        r = self.post(model_name="gigaam-v4", processing={"ensemble": True, "denoise": False},
+                      ensemble_models=["large-v3", "gigaam-v4", "large-v3"])
         self.assertEqual(r.status_code, 200, r.text)
         m = get_meeting(self.mid)
-        self.assertEqual(m["model_name"], "gigaam-v3")
-        self.assertEqual(m["processing"]["ensemble_models"], ["gigaam-v3", "large-v3"])
+        self.assertEqual(m["model_name"], "gigaam-v4")
+        self.assertEqual(m["processing"]["ensemble_models"], ["gigaam-v4", "large-v3"])
         self.assertFalse(m["processing"]["denoise"])
 
     def test_the_first_model_leads_when_the_main_one_is_not_chosen(self):
@@ -49,17 +49,17 @@ class ReconfigureEnsembleTest(unittest.TestCase):
         self.assertEqual(get_meeting(self.mid)["model_name"], "parakeet-v3")
 
     def test_refused(self):
-        cases = [(["gigaam-v3"], "хотя бы две"), (["gigaam-v3", "no-such-model"], "Неизвестная модель"),
-                 (["gigaam-v3", "large-v3-turbo"], "не скачана"), (["gigaam-v3", "merged"], "Неизвестная модель")]
+        cases = [(["gigaam-v4"], "хотя бы две"), (["gigaam-v4", "no-such-model"], "Неизвестная модель"),
+                 (["gigaam-v4", "large-v3-turbo"], "не скачана"), (["gigaam-v4", "merged"], "Неизвестная модель")]
         for models, why in cases:
-            r = self.post(model_name="gigaam-v3", processing={"ensemble": True}, ensemble_models=models)
+            r = self.post(model_name="gigaam-v4", processing={"ensemble": True}, ensemble_models=models)
             self.assertEqual(r.status_code, 400, models)
             self.assertIn(why, r.json()["detail"])
         self.assertNotIn("ensemble_models", get_meeting(self.mid)["processing"])
 
     def test_one_model_drops_the_list(self):
-        self.post(model_name="gigaam-v3", processing={"ensemble": True}, ensemble_models=["gigaam-v3", "large-v3"])
-        r = self.post(model_name="large-v3", processing={"ensemble": False}, ensemble_models=["gigaam-v3", "large-v3"])
+        self.post(model_name="gigaam-v4", processing={"ensemble": True}, ensemble_models=["gigaam-v4", "large-v3"])
+        r = self.post(model_name="large-v3", processing={"ensemble": False}, ensemble_models=["gigaam-v4", "large-v3"])
         self.assertEqual(r.status_code, 200, r.text)
         m = get_meeting(self.mid)
         self.assertEqual(m["model_name"], "large-v3")
@@ -67,6 +67,6 @@ class ReconfigureEnsembleTest(unittest.TestCase):
         self.assertNotIn("ensemble_models", m["processing"])
 
     def test_the_list_only_goes_with_the_precise_mode(self):
-        set_meeting_processing(self.mid, {"ensemble": False, "ensemble_models": ["gigaam-v3", "large-v3"]})
-        self.assertNotIn("ensemble_models", effective_processing({"ensemble": True, "ensemble_models": "gigaam-v3"}, {}))
+        set_meeting_processing(self.mid, {"ensemble": False, "ensemble_models": ["gigaam-v4", "large-v3"]})
+        self.assertNotIn("ensemble_models", effective_processing({"ensemble": True, "ensemble_models": "gigaam-v4"}, {}))
         self.assertNotIn("ensemble_models", get_meeting(self.mid)["processing"])

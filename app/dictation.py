@@ -4,7 +4,7 @@ microphone; the same keys again stop it, the speech is recognized and the text i
 window that has the focus (through the clipboard and Ctrl+V; the clipboard is put back after; with an
 image or copied files in the clipboard, as keystrokes, the clipboard untouched).
 
-Recognition uses the models already downloaded: GigaAM v3 for Russian, Parakeet for other
+Recognition uses the models already downloaded: GigaAM v4 for Russian, Parakeet for other
 languages (both on the CPU, a second or two), otherwise the live-caption Whisper worker. Each
 dictation is also kept in the library (folder "Dictations"): the sound, the
 text and its translation; off in Settings ("dictation_save").

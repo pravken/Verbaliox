@@ -124,7 +124,7 @@ class ModelHearingRouteTest(unittest.TestCase):
         self.assertGreater(float(np.abs(audio[:16000 * 17]).max()), 0.01)
 
     def test_all_off_is_the_raw_sound_and_onnx_levels_without_vad(self):
-        m = main.create_meeting(title="Raw", filename="talk.wav", media_path=str(self.src), model_name="gigaam-v3")["id"]
+        m = main.create_meeting(title="Raw", filename="talk.wav", media_path=str(self.src), model_name="gigaam-v4")["id"]
         database.set_meeting_processing(m, {"denoise": False, "loudnorm": False, "leveling": False, "vad": True})
         with closing(self._client()) as c:
             r = c.get(f"/api/meetings/{m}/model-hearing?start=80")

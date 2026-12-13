@@ -85,6 +85,15 @@ MODELS: Dict[str, Dict[str, Any]] = {
     "gigaam-rnnt-int8": {"kind": "onnx", "name": "gigaam-v3-e2e-rnnt", "repo": "istupakov/gigaam-v3-onnx",
                          "rev": "322c3b29492673eb7d0b434bfa9dfb8653e34d02", "quant": "int8", "license": "MIT",
                          "langs": ["ru"]},
+    # GigaAM v4 (the program's since 0.9.16, bench-report/models-2026-12.md); v3 above for comparison
+    "gigaam4-ctc-int8": {"kind": "onnx", "name": "gigaam-v4-e2e-ctc", "repo": "istupakov/gigaam-v4-onnx",
+                         "rev": "a4c476374f33b39f014838dc0e7fb2232e4700d0", "quant": "int8", "license": "MIT",
+                         "langs": ["ru"]},
+    "gigaam4-rnnt": {"kind": "onnx", "name": "gigaam-v4-e2e-rnnt", "repo": "istupakov/gigaam-v4-onnx",
+                     "rev": "a4c476374f33b39f014838dc0e7fb2232e4700d0", "quant": None, "license": "MIT", "langs": ["ru"]},
+    "gigaam4-rnnt-int8": {"kind": "onnx", "name": "gigaam-v4-e2e-rnnt", "repo": "istupakov/gigaam-v4-onnx",
+                          "rev": "a4c476374f33b39f014838dc0e7fb2232e4700d0", "quant": "int8", "license": "MIT",
+                          "langs": ["ru"]},
     "canary-int8": {"kind": "onnx", "name": "nemo-canary-1b-v2", "repo": "istupakov/canary-1b-v2-onnx",
                     "rev": "5ebc1520ce", "quant": "int8", "license": "CC-BY-4.0", "langs": ["ru", "en", "de"]},
     "nemotron-160": {"kind": "sherpa-nemotron", "archive": "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11",
@@ -100,6 +109,8 @@ MODELS: Dict[str, Dict[str, Any]] = {
     "qwen3-0.6b": {"kind": "qwen", "name": "Qwen/Qwen3-ASR-0.6B", "license": "Apache-2.0", "langs": ["ru", "en", "de"]},
 }
 VAD_REPO = ("istupakov/silero-vad-onnx", "b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6")
+# The program's VAD (app/asr_onnx.VAD_OPTIONS, the values onnx-asr 0.12 used; 0.13 takes them as they are)
+VAD_OPTIONS = {"min_silence_duration_ms": 540, "min_speech_duration_ms": 10, "speech_pad_ms": 120}
 NEMOTRON_LANG = {"ru": "ru-RU", "en": "en-US", "de": "de-DE"}
 QWEN_LANG = {"ru": "Russian", "en": "English", "de": "German"}
 
@@ -632,9 +643,8 @@ def recognize_long(model: "Model", root: Path, audio) -> str:
         import onnx_asr
 
         vad = onnx_asr.load_vad("silero", vad_path(root))
-        m = model.asr.with_vad(vad, max_speech_duration_s=20, min_silence_duration_ms=300, speech_pad_ms=120,
-                               batch_size=8)
-        return " ".join(str(r.text or "") for r in m.recognize(audio, sample_rate=SR))
+        m = model.asr.with_vad(vad, max_speech_duration_s=20, **VAD_OPTIONS)
+        return " ".join(str(r.text or "") for r in m.recognize(audio, sample_rate=SR, batch_size=8))
     if kind == "whisper":
         segs, _ = model.w.transcribe(audio, language=model.lang, beam_size=5, vad_filter=True)
         return " ".join(s.text.strip() for s in segs)
@@ -791,9 +801,9 @@ def live_window_app(root: Path, job: Dict[str, Any], audio, segs, total: float) 
     if os.environ.get("BENCH_LIVE_THREADS"):  # another thread count of the captions' copy (asr_onnx.LIVE_THREADS)
         asr_onnx.LIVE_THREADS = int(os.environ["BENCH_LIVE_THREADS"])
     init_db()
-    mid = "gigaam-v3" if job["model"].startswith("gigaam") else "parakeet-v3"
+    mid = "gigaam-v4" if job["model"].startswith("gigaam") else "parakeet-v3"
     update_settings({"live_whisper_model": mid, "cpu_threads": str(job["threads_setting"])})
-    if job["model"] not in ("parakeet-fp32", "gigaam-rnnt"):
+    if job["model"] not in ("parakeet-fp32", "gigaam4-rnnt"):
         # the same code with another quantization: the model from the bench's folder, as int8
         key = job["model"]
         import onnx_asr
@@ -1040,13 +1050,12 @@ def worker_queue(root: Path, job: Dict[str, Any]) -> Dict[str, Any]:
         asr = onnx_asr.load_model(m["name"], model_dir(root, job["model"]), quantization=m["quant"],
                                   sess_options=ort_options(job["threads"], job["spin"]))
         vad = onnx_asr.load_vad("silero", vad_path(root), sess_options=ort_options(1, job["spin"]))
-        model = asr.with_vad(vad, max_speech_duration_s=20, min_silence_duration_ms=300, speech_pad_ms=120,
-                             batch_size=8)
+        model = asr.with_vad(vad, max_speech_duration_s=20, **VAD_OPTIONS)
         load = time.perf_counter() - t0
         while not stop.exists():
             t = time.perf_counter()
             reached = 0.0  # audio time transcribed in this pass
-            for r in model.recognize(audio, sample_rate=SR):
+            for r in model.recognize(audio, sample_rate=SR, batch_size=8):
                 reached = float(r.end)
                 if stop.exists():
                     break

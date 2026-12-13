@@ -191,7 +191,7 @@ def get_hardware_info() -> Dict[str, Any]:
         "recommended_ollama_model": "gemma4:e2b",
         "recommended_translate_model": TRANSLATE_SMALL,
         "tier": "cpu",
-        "tier_description": "Работа на процессоре: быстрее всего GigaAM v3 (русский) и Parakeet; Whisper Turbo — в режиме int8",
+        "tier_description": "Работа на процессоре: быстрее всего GigaAM v4 (русский) и Parakeet; Whisper Turbo — в режиме int8",
     }
 
     try:

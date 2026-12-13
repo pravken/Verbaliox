@@ -122,10 +122,10 @@ class OnnxGpuTest(unittest.TestCase):
     def test_job_uses_gpu_only_with_room(self):
         with mock.patch.object(onnx_gpu, "enabled", return_value=True), \
              mock.patch("app.vram.gpu_memory", return_value={"free_gb": 2.0, "used_gb": 1, "total_gb": 3}):
-            self.assertTrue(onnx_gpu.gpu_for_job("gigaam-v3"))     # needs 1.5 GB
+            self.assertTrue(onnx_gpu.gpu_for_job("gigaam-v4"))     # needs 1.5 GB
             self.assertFalse(onnx_gpu.gpu_for_job("parakeet-v3"))  # needs 3 GB
         with mock.patch.object(onnx_gpu, "enabled", return_value=False):
-            self.assertFalse(onnx_gpu.gpu_for_job("gigaam-v3"))
+            self.assertFalse(onnx_gpu.gpu_for_job("gigaam-v4"))
 
     def test_a_model_set_to_the_processor_never_takes_the_card(self):
         """Asked by the user: GigaAM or Parakeet on the processor, the video card left free."""
@@ -135,36 +135,39 @@ class OnnxGpuTest(unittest.TestCase):
         roomy = {"free_gb": 20.0, "used_gb": 1, "total_gb": 24}
         with mock.patch.object(onnx_gpu, "enabled", return_value=True), mock.patch("app.vram.gpu_memory", return_value=roomy):
             update_settings({"onnx_gigaam_device": "cpu", "onnx_parakeet_device": "auto"})
-            self.assertFalse(onnx_gpu.gpu_for_job("gigaam-v3"))
+            self.assertFalse(onnx_gpu.gpu_for_job("gigaam-v4"))
             self.assertTrue(onnx_gpu.gpu_for_job("parakeet-v3"))
             update_settings({"onnx_gigaam_device": "auto"})
-            self.assertTrue(onnx_gpu.gpu_for_job("gigaam-v3"))
+            self.assertTrue(onnx_gpu.gpu_for_job("gigaam-v4"))
 
 
 class OnnxLoadProvidersTest(unittest.TestCase):
     def test_gpu_and_cpu_copies(self):
         fake = types.ModuleType("onnx_asr")
         model = mock.Mock()
-        model.with_vad.return_value.with_timestamps.return_value = "asr"
         fake.load_model = mock.Mock(return_value=model)
         fake.load_vad = mock.Mock(return_value="vad")
         with mock.patch.dict(sys.modules, {"onnx_asr": fake}), mock.patch.object(asr_onnx, "ensure_package"), \
              mock.patch.object(asr_onnx, "fetch"), mock.patch.object(onnx_gpu, "prepare_cuda") as prep, \
              mock.patch.dict(asr_onnx._loaded, {}, clear=True):
-            asr_onnx._load("gigaam-v3", gpu=True)
-            asr_onnx._load("gigaam-v3")
-            self.assertEqual(asr_onnx.loaded_models(), ["gigaam-v3"])
-            self.assertTrue(asr_onnx.on_gpu("gigaam-v3"))
+            gpu_copy = asr_onnx._load("gigaam-v4", gpu=True)
+            cpu_copy = asr_onnx._load("gigaam-v4")
+            self.assertEqual(asr_onnx.loaded_models(), ["gigaam-v4"])
+            self.assertTrue(asr_onnx.on_gpu("gigaam-v4"))
             asr_onnx.release_gpu()
-            self.assertFalse(asr_onnx.on_gpu("gigaam-v3"))
-            self.assertEqual(asr_onnx.loaded_models(), ["gigaam-v3"])
+            self.assertFalse(asr_onnx.on_gpu("gigaam-v4"))
+            self.assertEqual(asr_onnx.loaded_models(), ["gigaam-v4"])
         prep.assert_called_once()
         gpu_providers = fake.load_model.call_args_list[0].kwargs["providers"]
         self.assertEqual(gpu_providers[0][0], "CUDAExecutionProvider")
         self.assertEqual(fake.load_model.call_args_list[1].kwargs["providers"], ["CPUExecutionProvider"])
         self.assertEqual(fake.load_vad.call_args_list[0].kwargs["providers"], ["CPUExecutionProvider"])
-        self.assertEqual(model.with_vad.call_args_list[0].kwargs["batch_size"], asr_onnx.GPU_BATCH)  # bigger batches on the GPU
-        self.assertEqual(model.with_vad.call_args_list[1].kwargs["batch_size"], asr_onnx.CPU_BATCH)
+        self.assertNotIn("batch_size", model.with_vad.call_args_list[0].kwargs)  # onnx-asr 0.13: in recognize()
+        self.assertEqual(gpu_copy.batch, asr_onnx.GPU_BATCH)  # bigger batches on the GPU
+        self.assertEqual(cpu_copy.batch, asr_onnx.CPU_BATCH)
+        cpu_copy.recognize("audio", sample_rate=16000)
+        model.with_vad.return_value.with_timestamps.return_value.recognize.assert_called_with(
+            "audio", sample_rate=16000, batch_size=asr_onnx.CPU_BATCH)
 
 
 class OnnxTextTest(unittest.TestCase):

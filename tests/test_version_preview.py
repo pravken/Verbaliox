@@ -37,7 +37,7 @@ class VersionPreviewTest(unittest.TestCase):
         self.assertEqual((after["status"], after.get("transcript_model")), (before["status"], before.get("transcript_model")))
 
     def test_no_such_version(self):
-        self.assertEqual(self.c.get(f"/api/meetings/{self.mid}/transcript-versions/gigaam-v3").status_code, 404)
+        self.assertEqual(self.c.get(f"/api/meetings/{self.mid}/transcript-versions/gigaam-v4").status_code, 404)
         self.assertEqual(self.c.get("/api/meetings/999999/transcript-versions/large-v3").status_code, 404)
 
 

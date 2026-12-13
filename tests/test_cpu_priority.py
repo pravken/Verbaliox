@@ -75,8 +75,8 @@ class CpuPriorityTest(unittest.TestCase):
                 mock.patch.object(cpu_priority, "_WINDOWS", True), \
                 mock.patch.object(cpu_priority, "_kernel32", return_value=_FakeKernel()) as kk:
             k = kk.return_value
-            asr_onnx.transcribe("gigaam-v3", None, 1.0, lambda _r: None, lambda: None)
-            asr_onnx.transcribe("gigaam-v3", None, 1.0, lambda _r: None, lambda: None, gpu=True)
+            asr_onnx.transcribe("gigaam-v4", None, 1.0, lambda _r: None, lambda: None)
+            asr_onnx.transcribe("gigaam-v4", None, 1.0, lambda _r: None, lambda: None, gpu=True)
         self.assertEqual(seen, [cpu_priority.THREAD_PRIORITY_BELOW_NORMAL, 0])
 
 

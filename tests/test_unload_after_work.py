@@ -228,14 +228,14 @@ class CaptionsFreeTheCardTest(unittest.TestCase):
         from app import asr_onnx
 
         with mock.patch.object(live, "has_sessions", return_value=True), \
-                mock.patch.object(live, "onnx_models_in_use", return_value={"gigaam-v3"}), \
+                mock.patch.object(live, "onnx_models_in_use", return_value={"gigaam-v4"}), \
                 mock.patch.object(transcriber, "whisper_cache_key", return_value=None), \
                 mock.patch("app.vram.ecapa_loaded_on", return_value=None), \
                 mock.patch("app.nemotron_diar.loaded", return_value=False), \
-                mock.patch.dict(asr_onnx._loaded, {"gigaam-v3@live": 1, "gigaam-v3": 2, "gigaam-v3@gpu": 3,
+                mock.patch.dict(asr_onnx._loaded, {"gigaam-v4@live": 1, "gigaam-v4": 2, "gigaam-v4@gpu": 3,
                                                    "parakeet-v3@live": 4}, clear=True):
             out = idle_unload.release_speech_models()
-            self.assertEqual(asr_onnx.copies(), ["gigaam-v3@live"])  # the queue's copies and the unused one go
+            self.assertEqual(asr_onnx.copies(), ["gigaam-v4@live"])  # the queue's copies and the unused one go
         self.assertEqual(out, ["onnx"])
 
     def test_a_session_start_and_its_end(self):
