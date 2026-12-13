@@ -7037,7 +7037,7 @@ await step('questions about the recording', async () => {
     asked = JSON.parse(r.request().postData() || '{}');
     await sleep(400);
     await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ found: true, model: 'demo',
-      answer: 'Перенесли срок на пятницу [1].', sources: [{ n: 1, meeting_id: asked.meeting_ids?.[0] || 1, title: 'Демо', date: '2026-12-10', start: 12, speaker: 'Анна', text: 'Переносим на пятницу' }],
+      answer: 'Перенесли срок на пятницу [1], подробнее — [00:34].', sources: [{ n: 1, meeting_id: asked.meeting_ids?.[0] || 1, title: 'Демо', date: '2026-12-10', start: 12, speaker: 'Анна', text: 'Переносим на пятницу' }],
       steps: [{ stage: 'search', ms: 100, records: 1 }, { stage: 'write', ms: 300, cited: 1 }] }) });
   });
   await page.evaluate(() => {
@@ -7063,6 +7063,17 @@ await step('questions about the recording', async () => {
     await page.waitForSelector('#rec-ask-thread [data-as-answer] .as-ref');
     expect(asked && asked.question === 'Что решили по сроку?' && JSON.stringify(asked.meeting_ids) === JSON.stringify([id]), `not asked about this recording: ${JSON.stringify(asked)}`);
     expect(await page.inputValue('#rec-ask-input') === '', 'the field kept the question sent');
+    // a time the model wrote itself («[00:34]», the moment inside the fragment found) seeks there too: the source's
+    // own link goes to the fragment's start (found on a PC: «▶ 00:00» for words at 00:34)
+    const seek = await page.evaluate(async () => {
+      const b = document.querySelector('#rec-ask-thread [data-as-answer] .ts-link');
+      if (!b) return null;
+      const was = window.selectMeetingAndSeek; let got = null;
+      window.selectMeetingAndSeek = (mid, sec) => { got = [mid, sec]; };
+      try { b.click(); } finally { window.selectMeetingAndSeek = was; }
+      return [b.textContent, got];
+    });
+    expect(seek && seek[0] === '00:34' && seek[1] && seek[1][0] === id && seek[1][1] === 34, `the time in the answer is not a link to it: ${JSON.stringify(seek)}`);
     const card = await page.evaluate(() => [document.getElementById('rec-ask').getBoundingClientRect().width, document.querySelector('#rec-ask-thread .as-actions').scrollWidth <= document.querySelector('#rec-ask-thread .as-actions').clientWidth + 1]);
     expect(card[0] >= 270 && card[1], `the card is narrow or its buttons stick out: ${card}`);
     // a redraw of «Итоги» keeps the conversation, the text being typed and the focus

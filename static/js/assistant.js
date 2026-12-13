@@ -994,6 +994,12 @@ function assistantFillAnswers(box, chat) {
       b.className = 'as-ref';
       b.textContent = `▶ ${asRefLabel(s, item)}`;
     });
+    // A time the model wrote itself («[00:34]») seeks there, as in «Итоги»: a source's link goes to the start of the
+    // fragment found, which may be half a minute before the words cited (found on a PC). Only for an answer about one
+    // recording, where a bare time has one place to go
+    const recs = new Set((item.data?.sources || []).map(s => s.meeting_id));
+    const mid = chat.meeting ?? (recs.size === 1 ? [...recs][0] : null);
+    if (mid != null) linkifyTimestamps(el, 0, sec => { switchAppView('library'); selectMeetingAndSeek(mid, sec); });
     markAnswerNames(el, item);  // a person's name: a click puts another person in its place (app.js)
   }
 }
