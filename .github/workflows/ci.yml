@@ -53,6 +53,9 @@ jobs:
       - name: Install browser
         if: runner.os == 'Linux'
         run: |
+          # The runner's Microsoft package source answers 403 on Ubuntu 26.04 and fails the whole apt update that
+          # --with-deps runs (2026-12-13); Chromium's libraries come from Ubuntu's own sources
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           npm install --no-save playwright@1.49.1
           npx playwright install --with-deps chromium
 
