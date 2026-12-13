@@ -38,7 +38,9 @@ ONNX_MODELS: Dict[str, Dict[str, Any]] = {
         "name": "GigaAM v4",
         "size_mb": 1380,  # MiB: 904 for the main fp32 model, 474 for the int8 copies (2026-12-13)
         "license": "MIT",
-        "vram_gb": 1.5,  # on the GPU (app/onnx_gpu.py)
+        # free video memory a job asks for (app/onnx_gpu.gpu_for_job): its peak at 8 phrases per batch, measured on a PC
+        # (10 min of speech): 1.3 GB of weights and the rest for the batch. v3 took 2.5 GB
+        "vram_gb": 3.6,
         "languages": ["ru"],
         "desc_ru": "Модель Сбера (ONNX), обученная на русской речи. Сразу расставляет пунктуацию и регистр, числа пишет цифрами. Самая точная для русского среди моделей программы: на FLEURS ошибок на 28 % меньше, чем у GigaAM v3 (WER 3,6 % против 5,0 % на одном наборе фраз). Быстрая и на процессоре (≈40× реального времени). Только русский язык.",
         "desc_en": "Sber's model (ONNX) trained on Russian speech. Writes punctuation and capital letters itself, numbers as digits. The most accurate for Russian among the app's models: 28% fewer errors on FLEURS than GigaAM v3 (WER 3.6% against 5.0% on the same phrases). Fast on the CPU too (≈40× real time). Russian only.",
@@ -48,7 +50,7 @@ ONNX_MODELS: Dict[str, Dict[str, Any]] = {
         "name": "Parakeet TDT v3",
         "size_mb": 2600,
         "license": "CC-BY-4.0 (NVIDIA)",
-        "vram_gb": 3.0,
+        "vram_gb": 5.5,  # the peak of a job, as GigaAM v4's (2.8 GB of weights)
         "languages": ["en", "ru", "de", "fr", "es", "it", "pt", "nl", "pl", "uk", "cs", "sk", "bg", "hr", "da",
                       "fi", "el", "hu", "lv", "lt", "mt", "ro", "sl", "sv", "et"],
         "desc_ru": "NVIDIA Parakeet TDT 0.6B v3 (FastConformer, ONNX): 25 европейских языков, включая русский и английский, с пунктуацией и регистром. WER на FLEURS: 5,5 % — русский, 7,8 % — английский. Быстрая на процессоре (≈23× реального времени), на видеокарте 56–72×.",

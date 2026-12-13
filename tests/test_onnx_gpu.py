@@ -120,10 +120,19 @@ class OnnxGpuTest(unittest.TestCase):
         self.assertFalse(onnx_gpu.REMOVE_MARK.exists())
 
     def test_job_uses_gpu_only_with_room(self):
-        with mock.patch.object(onnx_gpu, "enabled", return_value=True), \
-             mock.patch("app.vram.gpu_memory", return_value={"free_gb": 2.0, "used_gb": 1, "total_gb": 3}):
-            self.assertTrue(onnx_gpu.gpu_for_job("gigaam-v4"))     # needs 1.5 GB
-            self.assertFalse(onnx_gpu.gpu_for_job("parakeet-v3"))  # needs 3 GB
+        """The room asked for is the peak of a job (8 phrases per batch, measured on a PC): GigaAM v4 3.6 GB, Parakeet
+        5.5 GB. With the weights alone (1.5 and 3 GB) a job started on a card that had 2 GB free and failed there."""
+        def free(gb):
+            return mock.patch("app.vram.gpu_memory", return_value={"free_gb": gb, "used_gb": 1, "total_gb": 8})
+
+        with mock.patch.object(onnx_gpu, "enabled", return_value=True):
+            with free(2.0):
+                self.assertFalse(onnx_gpu.gpu_for_job("gigaam-v4"))
+            with free(4.0):
+                self.assertTrue(onnx_gpu.gpu_for_job("gigaam-v4"))
+                self.assertFalse(onnx_gpu.gpu_for_job("parakeet-v3"))
+            with free(6.0):
+                self.assertTrue(onnx_gpu.gpu_for_job("parakeet-v3"))
         with mock.patch.object(onnx_gpu, "enabled", return_value=False):
             self.assertFalse(onnx_gpu.gpu_for_job("gigaam-v4"))
 

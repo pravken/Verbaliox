@@ -2062,11 +2062,12 @@ function uiSizeText(text) {
 // processor, vram on the card.
 const MODEL_METERS = {
   // GigaAM v4: not in gpu-report; v3's 3.53 % there times v4/v3 on the same 100 FLEURS phrases (3.64 / 5.03), its
-  // speed on the processor v3's times 1.3 (bench-report/models-2026-12.md); on the card not measured, as v3
-  'gigaam-v4': { wer: { ru: 2.6 }, acc: { ru: 5 }, speed: { cpu: [5, '40'], gpu: [4, '50'] }, load: [1], ram: 1.4, vram: 2.5 },
+  // speed on the processor v3's times 1.3 (bench-report/models-2026-12.md); on the card not measured, as v3. vram: the
+  // peak of a job at 8 phrases per batch, as app/asr_onnx ONNX_MODELS vram_gb (Parakeet too)
+  'gigaam-v4': { wer: { ru: 2.6 }, acc: { ru: 5 }, speed: { cpu: [5, '40'], gpu: [4, '50'] }, load: [1], ram: 1.4, vram: 3.6 },
   'large-v3': { wer: { ru: 3.84, en: 5.65 }, acc: { ru: 4.5, en: 5 }, speed: { cpu: [1, ''], gpu: [2.5, '14–21'] }, load: [3], ram: 3.1, vram: 3.9 },
   'large-v3-turbo': { wer: { ru: 3.97, en: 5.82 }, acc: { ru: 4, en: 4.5 }, speed: { cpu: [1.5, ''], gpu: [4.5, '48–59'] }, load: [2], ram: 1.6, vram: 2.2 },
-  'parakeet-v3': { wer: { ru: 5.48, en: 7.78 }, acc: { ru: 2.5, en: 3 }, speed: { cpu: [4, '23'], gpu: [5, '56–72'] }, load: [2], ram: 3.4, vram: 3.3 },
+  'parakeet-v3': { wer: { ru: 5.48, en: 7.78 }, acc: { ru: 2.5, en: 3 }, speed: { cpu: [4, '23'], gpu: [5, '56–72'] }, load: [2], ram: 3.4, vram: 5.5 },
   'gemma4:e4b': { quality: 5, speed: { cpu: [2, ''], gpu: [3.5, ''] }, load: [3], ram: 6, vram: 5 },
   'gemma4:e2b': { quality: 3, speed: { cpu: [4, ''], gpu: [4.5, ''] }, load: [2], ram: 4, vram: 3 },
   // no longer offered (a gemma4 is better on every count), still rated for those who have them
