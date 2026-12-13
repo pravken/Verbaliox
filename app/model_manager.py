@@ -51,6 +51,11 @@ def remove_retired_models() -> None:
     replaced = {**WHISPER_REPLACED, **asr_onnx.REPLACED}
     settings = get_all_settings()
     changes = {k: replaced[v] for k in ("whisper_model", "live_whisper_model", "speech_model_ru") if (v := settings.get(k)) in replaced}
+    # «Все модели»: Settings tick the boxes by these ids, so a v3 left here showed v4 unticked, and the next save
+    # dropped it from the precise mode (found on a PC)
+    picked = [m.strip() for m in (settings.get("asr_ensemble_models") or "").split(",") if m.strip()]
+    if any(m in replaced for m in picked):
+        changes["asr_ensemble_models"] = ",".join(dict.fromkeys(replaced.get(m, m) for m in picked))
     if changes:
         update_settings(changes)
     for old in WHISPER_REPLACED:

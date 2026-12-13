@@ -108,6 +108,18 @@ class ReplacedV3Test(unittest.TestCase):
         self.assertEqual(format_whisper_model_name("gigaam-v3"), "GigaAM v3")
         self.assertEqual(format_whisper_model_name("gigaam-v4"), "GigaAM v4")
 
+    def test_the_saved_precise_mode_choice_moves_to_v4(self):
+        # found on a PC: the setting kept «gigaam-v3», so Settings showed GigaAM v4 unticked in «Все модели» and the
+        # next save of the settings dropped it from the precise mode
+        from app.database import get_all_settings, update_settings
+        from app.model_manager import remove_retired_models
+
+        self.addCleanup(update_settings, {"asr_ensemble_models": ""})
+        update_settings({"asr_ensemble_models": "large-v3-turbo, gigaam-v3,gigaam-v4,medium"})
+        with mock.patch.object(asr_onnx, "start_download"):
+            remove_retired_models()
+        self.assertEqual(get_all_settings()["asr_ensemble_models"], "large-v3-turbo,gigaam-v4")
+
     def test_a_precise_mode_choice_of_v3_takes_v4(self):
         from app.transcriber import ensemble_models
 
