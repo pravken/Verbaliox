@@ -163,11 +163,53 @@ class OnnxLoadProvidersTest(unittest.TestCase):
         self.assertEqual(fake.load_model.call_args_list[1].kwargs["providers"], ["CPUExecutionProvider"])
         self.assertEqual(fake.load_vad.call_args_list[0].kwargs["providers"], ["CPUExecutionProvider"])
         self.assertNotIn("batch_size", model.with_vad.call_args_list[0].kwargs)  # onnx-asr 0.13: in recognize()
-        self.assertEqual(gpu_copy.batch, asr_onnx.GPU_BATCH)  # bigger batches on the GPU
+        self.assertEqual(gpu_copy.batch, asr_onnx.GPU_BATCH)
         self.assertEqual(cpu_copy.batch, asr_onnx.CPU_BATCH)
         cpu_copy.recognize("audio", sample_rate=16000)
         model.with_vad.return_value.with_timestamps.return_value.recognize.assert_called_with(
             "audio", sample_rate=16000, batch_size=asr_onnx.CPU_BATCH)
+
+
+class GpuBatchTest(unittest.TestCase):
+    """8 phrases per batch on the GPU, not 32: measured on a PC (RTX 3090, 10 min of Russian / English), the speed
+    is the same (GigaAM v4 x56-58, Parakeet x76-80 at 32, 16 and 8) and the peak of the video memory is not
+    (GigaAM v4 6.1 GB -> 3.6 GB, Parakeet 7.8 GB -> 5.5 GB; GigaAM v3 took 3.4 GB at 32)."""
+
+    def setUp(self):
+        from app.database import init_db, update_settings
+
+        init_db()
+        self.addCleanup(update_settings, {"onnx_gpu_batch": str(asr_onnx.GPU_BATCH)})
+
+    def _forget_the_switch(self):
+        from app.database import get_connection
+
+        with get_connection() as conn:
+            conn.execute("DELETE FROM settings WHERE key = 'onnx_gpu_batch_v2'")
+
+    def test_the_default_is_8(self):
+        self.assertEqual(asr_onnx.GPU_BATCH, 8)
+        with mock.patch("app.database.get_all_settings", return_value={}):
+            self.assertEqual(asr_onnx.gpu_tuning()[0], 8)
+
+    def test_the_former_default_stored_becomes_8_once(self):
+        from app.database import get_all_settings, init_db, update_settings
+
+        update_settings({"onnx_gpu_batch": "32"})
+        self._forget_the_switch()
+        init_db()
+        self.assertEqual(get_all_settings()["onnx_gpu_batch"], "8")
+        update_settings({"onnx_gpu_batch": "32"})  # chosen afterwards: kept
+        init_db()
+        self.assertEqual(get_all_settings()["onnx_gpu_batch"], "32")
+
+    def test_another_choice_is_kept(self):
+        from app.database import get_all_settings, init_db, update_settings
+
+        update_settings({"onnx_gpu_batch": "16"})
+        self._forget_the_switch()
+        init_db()
+        self.assertEqual(get_all_settings()["onnx_gpu_batch"], "16")
 
 
 class OnnxTextTest(unittest.TestCase):

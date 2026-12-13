@@ -208,7 +208,7 @@ def init_db() -> None:
             "onnx_gigaam_device": "auto",  # «auto»: the video card when its memory is enough, «cpu»: the processor always
             "onnx_parakeet_device": "auto",
             "onnx_gpu": "true",  # GigaAM / Parakeet jobs on the NVIDIA GPU, its ONNX Runtime fetched once (app/onnx_gpu.py)
-            "onnx_gpu_batch": "32",  # phrases per batch on the GPU (app/asr_onnx.gpu_tuning)
+            "onnx_gpu_batch": "8",  # phrases per batch on the GPU (app/asr_onnx.GPU_BATCH)
             "onnx_gpu_vad": "false",  # the VAD on the GPU too
             "voice_profiles": "true",  # name known voices automatically (app/voice_profiles.py)
             "update_check": "true",  # look for a new release on GitHub at start (app/updater.py)
@@ -336,6 +336,12 @@ def init_db() -> None:
             cur.execute("UPDATE settings SET value = '' WHERE key = 'obsidian_filename' AND value = '{date} {title}' "
                         "AND (SELECT value FROM settings WHERE key = 'file_name_template') = '{date} {title}'")
             cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('obsidian_filename_v2', '1')")
+
+        # One-time: 32 phrases per batch on the GPU, the former default stored by every installation, becomes 8 (the
+        # same speed, gigabytes of video memory less: app/asr_onnx.GPU_BATCH); another number was the user's choice
+        if not cur.execute("SELECT 1 FROM settings WHERE key = 'onnx_gpu_batch_v2'").fetchone():
+            cur.execute("UPDATE settings SET value = '8' WHERE key = 'onnx_gpu_batch' AND value = '32'")
+            cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('onnx_gpu_batch_v2', '1')")
 
         _one_notes_folder(cur)
         drop_cloud_leftovers(cur)

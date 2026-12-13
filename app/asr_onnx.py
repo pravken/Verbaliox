@@ -210,7 +210,10 @@ def _install_commands(args=None):
 
 
 CPU_BATCH = 8   # phrases recognized at once (onnx-asr's default)
-GPU_BATCH = 32  # a GPU is faster with more at once; settings "onnx_gpu_batch" / "onnx_gpu_vad" to tune
+# Phrases per batch on the GPU; settings "onnx_gpu_batch" / "onnx_gpu_vad" to tune. 32 bought no speed and cost video
+# memory: on a PC (RTX 3090, 10 min of speech) GigaAM v4 ran x56-58 and Parakeet x76-80 at 32, 16 and 8 alike, while the
+# peak went from 3.6 to 6.1 GB (v4) and from 5.5 to 7.8 GB (Parakeet). The owner's target cards have under 10 GB
+GPU_BATCH = 8
 
 
 def gpu_tuning() -> Tuple[int, bool]:
