@@ -6,6 +6,60 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 Описание каждой версии берётся отсюда в страницу релиза (раздел с её номером): сначала английский, затем
 русский. Бета-версии (`vX.Y.Z-beta.N`) показывают раздел своей будущей версии.
 
+## 0.9.16 — English
+
+### Speech recognition
+
+- **Russian is recognized by GigaAM v4 in place of v3**: a quarter fewer word errors (3.6 % against 5.0 % on the
+  same FLEURS phrases), faster on the processor and on the video card, English words within Russian speech written
+  in English and numbers in digits. Live captions in Russian make fewer errors too. GigaAM v3 is deleted at the first
+  start and v4 (about 1.4 GB) is downloaded in the background; settings and the «All models» choice move to v4 by
+  themselves, and recordings v3 transcribed keep its name.
+- **Less video memory**: GigaAM and Parakeet recognize 8 phrases at a time on the video card instead of 32 — the same
+  speed, 2–2.5 GB less memory; a job goes to the card only when its whole peak fits there.
+- **Without the internet a model download says so** («no connection to huggingface.co») instead of a library's
+  message, with «Retry» under it.
+
+### Recordings
+
+- **Questions about a recording** are a conversation in the recording's overview, as in the Assistant: Enter sends,
+  Shift+Enter starts a new line, «In Assistant» opens the same conversation. A time the model writes in its answer
+  («[00:34]») opens the recording at that place.
+- **«Copy title and date»**: an icon at the title, a button in the row of «Recordings» and an item of the menu put
+  «Meeting “…” — date, N min, recording #N» on the clipboard, to tell an agent where to look.
+
+### Translation of captions
+
+- **Stopped or busy Ollama no longer hides the translation models**: the studio lists the ones it showed last, and
+  «Fast» no longer asks for Hy-MT3 that is downloaded.
+
+## 0.9.16
+
+### Распознавание речи
+
+- **Русская речь распознаётся GigaAM v4 вместо v3**: на четверть меньше ошибок в словах (3,6 % против 5,0 % на одних
+  и тех же фразах FLEURS), быстрее на процессоре и на видеокарте, английские слова внутри русской речи пишутся
+  по-английски, числа — цифрами. Русские субтитры тоже ошибаются реже. При первом запуске GigaAM v3 удаляется, а v4
+  (около 1,4 ГБ) скачивается в фоне; настройки и выбор «Все модели» переходят на v4 сами, записи, расшифрованные v3,
+  сохраняют её имя.
+- **Меньше видеопамяти**: GigaAM и Parakeet распознают на видеокарте по 8 фраз за раз вместо 32 — с той же скоростью
+  и на 2–2,5 ГБ меньше памяти; задание идёт на видеокарту, только когда там помещается весь его пик.
+- **Без интернета скачивание модели так и пишет** («нет связи с huggingface.co») вместо сообщения библиотеки, с кнопкой
+  «Повторить».
+
+### Записи
+
+- **Вопросы о записи** — разговор в обзоре записи, как в Ассистенте: Enter отправляет, Shift+Enter — новая строка,
+  «В Ассистенте» открывает тот же разговор. Время, которое модель пишет в ответе («[00:34]»), открывает запись на
+  этом месте.
+- **«Скопировать название и дату»**: значок у названия, кнопка в строке «Записей» и пункт меню кладут в буфер
+  «Встреча «…» — дата, N мин, запись № N», чтобы подсказать агенту, где искать.
+
+### Перевод субтитров
+
+- **Остановленная или занятая Ollama больше не прячет модели перевода**: студия показывает те, что она показывала
+  в последний раз, и «Быстро» больше не просит скачанную Hy-MT3.
+
 ## 0.9.15 — English
 
 ### Analysis
