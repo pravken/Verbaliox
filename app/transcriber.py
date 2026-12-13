@@ -36,6 +36,7 @@ from app.database import (
     stash_transcript_for,
     update_meeting_progress,
 )
+from app.net_errors import download_failure
 from app.ollama_client import generate_meeting_summary
 from app.text_utils import (
     clean_filler_words_in_segments,
@@ -2966,7 +2967,7 @@ def _process_meeting_job(meeting_id: int) -> None:
                         asr_onnx.ensure_downloaded(model_name, lambda pct: update_meeting_progress(
                             meeting_id, stage_text=f"Скачивание модели {onnx_name}: {pct}%"))
                     except Exception as e:
-                        raise RuntimeError(f"Не удалось скачать модель {onnx_name}: {e}")
+                        raise RuntimeError(f"Не удалось скачать модель {onnx_name}: {download_failure(e)}")
                     _check_cancel(meeting_id)
                 # (a recording whose job failed on the video card goes on the processor)
                 use_gpu = meeting_id not in _gpu_failed and onnx_gpu.gpu_for_job(model_name)
@@ -3045,7 +3046,7 @@ def _process_meeting_job(meeting_id: int) -> None:
                     except JobCancelled:
                         raise
                     except Exception as e:
-                        raise RuntimeError(f"Не удалось скачать модель {pretty_whisper}: {e}")
+                        raise RuntimeError(f"Не удалось скачать модель {pretty_whisper}: {download_failure(e)}")
                 if device == "cuda" and _whisper_cache["key"] != (model_name, device, compute_type):
                     _wait_for_vram_after_live(meeting_id, model_name)
                 whisper_model, reused = _get_whisper_model(model_name, device, compute_type)

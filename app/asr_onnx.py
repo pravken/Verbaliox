@@ -17,6 +17,7 @@ import traceback
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
+from app.net_errors import download_failure
 from app.paths import MODELS_DIR
 
 ONNX_MODELS: Dict[str, Dict[str, Any]] = {
@@ -894,7 +895,7 @@ def start_download(model_id: str, load: bool = True) -> Dict[str, Any]:
             _downloads[model_id] = {"active": False, "error": ""}
         except Exception as e:
             traceback.print_exc()
-            _downloads[model_id] = {"active": False, "error": str(e)[:300]}
+            _downloads[model_id] = {"active": False, "error": download_failure(e)[:300]}
 
     threading.Thread(target=work, daemon=True, name=f"onnx_dl_{model_id}").start()
     return _downloads[model_id]
@@ -919,7 +920,7 @@ def ensure_downloaded(model_id: str, on_progress: Callable[[int], None]) -> None
             fetch(model_id)
         _downloads[model_id] = {"active": False, "error": ""}
     except Exception as e:
-        _downloads[model_id] = {"active": False, "error": str(e)[:300]}
+        _downloads[model_id] = {"active": False, "error": download_failure(e)[:300]}
         raise
     finally:
         stop.set()

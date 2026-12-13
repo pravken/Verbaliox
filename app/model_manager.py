@@ -9,6 +9,7 @@ import httpx
 import huggingface_hub
 
 from app.database import MODELS_DIR, get_all_settings, update_settings
+from app.net_errors import download_failure
 
 WHISPER_CATALOG: List[Dict[str, Any]] = [
     {
@@ -430,12 +431,12 @@ def start_models_setup(
             _log(CANCELLED_TEXT)
             _setup_state.update({"active": False, "status": CANCELLED_TEXT, "error": "", "cancelled": True, "progress": 0})
         except Exception as e:
-            _log(f"ОШИБКА: {e}")
+            _log(f"ОШИБКА: {e}")  # the log keeps the library's own words
             _setup_state.update(
                 {
                     "active": False,
-                    "status": f"Ошибка загрузки: {e}",
-                    "error": str(e),
+                    "status": f"Ошибка загрузки: {download_failure(e)}",
+                    "error": download_failure(e),
                 }
             )
 
