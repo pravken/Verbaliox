@@ -180,7 +180,7 @@ await step('import window', async () => {
       return [...document.querySelectorAll('#imp-sound .imp-sw')].filter(e => e.classList.contains('is-na'))
         .map(e => [e.dataset.key, e.querySelector('input').disabled, !!e.querySelector('.imp-sw-why')?.textContent]);
     }, model);
-    const w = await na('large-v3'), g = await na('gigaam-v3-e2e-rnnt');
+    const w = await na('large-v3'), g = await na('gigaam-v4-e2e-rnnt');
     expect(JSON.stringify(w) === '[["leveling",true,true]]', `Whisper: ${JSON.stringify(w)}`);
     expect(JSON.stringify(g) === '[["vad",true,true]]', `GigaAM: ${JSON.stringify(g)}`);
     // the start sends what the stages say (a path, answered here)
@@ -199,7 +199,7 @@ await step('import window', async () => {
     await page.unroute('**/api/import/folder-files');
     const pr = sent[0] && sent[0].processing;
     expect(pr && pr.transcribe === true && pr.diarization === false && pr.summary === false && pr.leveling === true && pr.vad === false
-      && sent[0].model_name === 'gigaam-v3-e2e-rnnt', `what was sent: ${JSON.stringify(sent)}`);
+      && sent[0].model_name === 'gigaam-v4-e2e-rnnt', `what was sent: ${JSON.stringify(sent)}`);
   } finally {
     await page.evaluate((l) => {
       if (typeof impIsOpen === 'function' && impIsOpen()) closeModal('import');
@@ -259,7 +259,7 @@ await step('read a recording', async () => {
 await step('recognition by several models: the versions to come are shown', async () => {
   // the recording's own model leads, Whisper Pro runs, a third model waits (GigaAM, or Turbo if GigaAM is its own)
   const [id, own] = await page.evaluate(() => [state.activeMeeting.id, state.activeMeeting.transcript_model]);
-  const third = own === 'gigaam-v3' ? 'large-v3-turbo' : 'gigaam-v3';
+  const third = own === 'gigaam-v4' ? 'large-v3-turbo' : 'gigaam-v4';
   await page.route(`**/api/meetings/${id}/precise-models`, r => r.fulfill({ json: { models: [own, 'large-v3', third] } }));
   await page.route(`**/api/meetings/${id}/transcript-versions/large-v3`, r => r.request().method() === 'GET'
     ? r.fulfill({ json: { model: 'large-v3', at: '2026-12-08 10:00:00', language: 'ru', speakers: { SPEAKER_00: { name: 'Анна' } },
@@ -707,7 +707,7 @@ await step('recording menu submenus', async () => {
   await open(300, 120); await sleep(300);
   const rows = await page.evaluate(() => [...document.querySelectorAll('#recording-context-menu > button')]
     .filter(b => !b.classList.contains('hidden')).map(b => b.dataset.click || b.dataset.submenu));
-  expect(JSON.stringify(rows) === JSON.stringify(['ctxOpenInfo', 'ctxRenameRecording', 'ctxMoveToFolder', 'openSeriesMenu',
+  expect(JSON.stringify(rows) === JSON.stringify(['ctxOpenInfo', 'ctxRenameRecording', 'ctxCopyMeetingRef', 'ctxMoveToFolder', 'openSeriesMenu',
     'ctxOpenReconfigureModal', 'ctx-sub-export', 'ctx-sub-cut', 'ctx-sub-more', 'ctxDeleteRecording']), `the rows: ${rows}`);
   // the «›» of the submenu rows and the shortcuts at the same right edge
   const edges = await page.evaluate(() => [...document.querySelectorAll('#recording-context-menu .tm-key, #recording-context-menu .vx-sub-chev')]
@@ -1485,7 +1485,7 @@ await step('first run wizard', async () => {
   expect(first.asr_ensemble === 'true', `precise mode not saved: ${JSON.stringify(first)}`);
   expect((first.asr_ensemble_models || '').split(',').length === 4, `not every model in the precise mode: ${JSON.stringify(first)}`);
   expect(!(await page.$('#first-run-wizard')), 'the wizard stayed open');
-  expect(first.speech_model_ru === 'gigaam-v3', `Russian model not set: ${JSON.stringify(first)}`);
+  expect(first.speech_model_ru === 'gigaam-v4', `Russian model not set: ${JSON.stringify(first)}`);
   expect(['parakeet-v3', 'large-v3-turbo'].includes(first.whisper_model), `main model not set: ${JSON.stringify(first)}`);
   expect(first.language === 'auto', `language not left to detection: ${JSON.stringify(first)}`);
   expect(first.record_default_preset === 'note', `the sound source not saved as the default preset: ${JSON.stringify(first)}`);
@@ -1655,7 +1655,7 @@ await step('first run wizard, no analysis', async () => {
   }
   expect(status === 200, `the settings were refused (HTTP ${status})`);
   const v = await page.evaluate(() => fetch('/api/system').then(r => r.json()).then(d => d.settings));
-  expect(v.speech_model_ru === 'gigaam-v3', `Russian model not saved: ${v.speech_model_ru}`);
+  expect(v.speech_model_ru === 'gigaam-v4', `Russian model not saved: ${v.speech_model_ru}`);
   expect(!('llm_provider' in v), 'a cloud setting is stored');
   expect(v.ui_level === 'full', `the interface chosen already is not «Всё»: ${v.ui_level}`);
   await page.evaluate(() => closeModal('settings'));
@@ -5414,11 +5414,11 @@ await step('recognition in one place', async () => {
   await page.evaluate(async () => { switchAppView('library'); await openMeeting(1); switchWorkspaceTab('transcript'); });
   await until(() => state.activeMeeting?.id === 1 && document.querySelectorAll('#transcript-container .segment-row').length > 0, 'the recording did not open', 8000);
   const fake = shown => page.evaluate(([shown]) => {
-    for (const id of ['gigaam-v3', 'large-v3', 'parakeet-v3']) { const c = (state.whisperCatalog || []).find(i => i.id === id); if (c) c.installed = true; }
+    for (const id of ['gigaam-v4', 'large-v3', 'parakeet-v3']) { const c = (state.whisperCatalog || []).find(i => i.id === id); if (c) c.installed = true; }
     const m = state.activeMeeting;
-    const at = { 'gigaam-v3': '2026-11-30 10:00:00', 'large-v3': '2026-11-30 10:01:00', merged: '2026-11-30 10:05:00' };
-    Object.assign(m, { status: 'completed', transcript_model: shown, transcript_at: at[shown], merged_models: shown === 'merged' ? ['gigaam-v3', 'large-v3'] : [],
-      transcript_versions: Object.keys(at).filter(x => x !== shown).map(x => ({ model: x, at: at[x], lines: 10, ...(x === 'merged' ? { models: ['gigaam-v3', 'large-v3'] } : {}) })) });
+    const at = { 'gigaam-v4': '2026-11-30 10:00:00', 'large-v3': '2026-11-30 10:01:00', merged: '2026-11-30 10:05:00' };
+    Object.assign(m, { status: 'completed', transcript_model: shown, transcript_at: at[shown], merged_models: shown === 'merged' ? ['gigaam-v4', 'large-v3'] : [],
+      transcript_versions: Object.keys(at).filter(x => x !== shown).map(x => ({ model: x, at: at[x], lines: 10, ...(x === 'merged' ? { models: ['gigaam-v4', 'large-v3'] } : {}) })) });
     toggleTxModelBar(true);
   }, [shown]);
   const acts = () => page.evaluate(() => ['tx-recog-btn', 'tx-resplit-btn', 'tx-delete-version-btn'].map(id => {
@@ -5432,7 +5432,7 @@ await step('recognition in one place', async () => {
   const onMerged = await acts();
   expect(onMerged.every(a => !a.off), `an action is off on «Сведённая»: ${JSON.stringify(onMerged)}`);
   await gone('#tx-merge-btn', '«Свести версии» with an up-to-date merged version');
-  await fake('gigaam-v3');
+  await fake('gigaam-v4');
   const onModel = await acts();
   expect(JSON.stringify(onModel) === JSON.stringify(onMerged), `the actions moved: ${JSON.stringify(onMerged)} → ${JSON.stringify(onModel)}`);
   // a model's version newer than the merged one: «Свести версии» comes, the others stay where they were
@@ -5452,9 +5452,9 @@ await step('recognition in one place', async () => {
   await until(() => !!document.querySelector('#recog-dlg .rg-models input'), 'the dialog did not open');
   const d1 = await page.evaluate(() => ({ several: document.querySelector('#recog-dlg input[value="several"]').checked,
     models: [...document.querySelectorAll('#recog-dlg .rg-models input:checked')].map(x => x.value).sort().join() }));
-  expect(d1.several && d1.models === 'gigaam-v3,large-v3', `the dialog on «Сведённая»: ${JSON.stringify(d1)}`);
+  expect(d1.several && d1.models === 'gigaam-v4,large-v3', `the dialog on «Сведённая»: ${JSON.stringify(d1)}`);
   await page.check('#recog-dlg input[value="one"]');
-  await page.selectOption('#recog-dlg select[data-rg="one"]', 'gigaam-v3');
+  await page.selectOption('#recog-dlg select[data-rg="one"]', 'gigaam-v4');
   const dim = () => page.evaluate(() => Object.fromEntries(['leveling', 'vad', 'denoise'].map(k => [k, document.querySelector(`#recog-dlg [data-row="${k}"]`).classList.contains('is-off')])));
   const d2 = await dim();
   expect(!(await page.isChecked('#recog-dlg input[value="several"]')) && d2.vad && !d2.leveling && !d2.denoise, `one model, GigaAM: ${JSON.stringify(d2)}`);
@@ -6990,6 +6990,112 @@ await step('the interface «Основное»: the models in the status bar', a
     await page.evaluate(() => applyUiLevel('full'));
   }
   expect(await page.isVisible('#sb-cpu'), 'the processor is not back in «Всё»');
+});
+
+// The copy of a recording's title, date, length and number (asked by the user: to tell an agent which meeting to
+// search): the icon in the header of the recording, the icon of a row in «Записи» (with the pointer on it; a click
+// copies and opens nothing), the item of the recording's menu
+await step('copy the reference of a recording', async () => {
+  await page.evaluate(() => { window.__copied = null; navigator.clipboard.writeText = async s => { window.__copied = s; }; });
+  const copied = async () => { for (let i = 0; i < 20; i++) { const c = await page.evaluate(() => window.__copied); if (c) return c; await sleep(50); } return ''; };
+  const ref = /^Встреча «.+» — .+, \d+ мин, запись № \d+$|^Meeting “.+” — .+, \d+ min, recording #\d+$/;
+  await page.evaluate(() => openMeeting(1));
+  await page.waitForSelector('#meeting-copy-ref', { state: 'visible' });
+  await page.click('#meeting-copy-ref');
+  let c = await copied();
+  expect(ref.test(c) && (c.includes("№ 1") || c.includes("#1")), `the header's copy: «${c}»`);
+
+  await page.evaluate(() => { window.__copied = null; switchAppView('libtable'); });
+  const row = page.locator('#lt-body [data-mid]').first();
+  await row.waitFor();
+  const id = Number(await row.getAttribute('data-mid'));
+  expect(await row.locator('.lt-copy').evaluate(e => getComputedStyle(e).visibility) === 'hidden', 'the row\'s copy is seen without the pointer');
+  await row.hover();
+  const left = () => page.evaluate(() => [...document.querySelectorAll('#lt-body [data-mid] .lt-name .lt-ell')].map(e => Math.round(e.getBoundingClientRect().left)));
+  const l = await left();
+  expect(l.every(x => x === l[0]), `the titles are not in one column: ${l}`);
+  await row.locator('.lt-copy').click();
+  c = await copied();
+  expect(ref.test(c) && (c.includes(`№ ${id}`) || c.includes(`#${id}`)), `the row's copy: «${c}»`);
+  expect(await page.evaluate(() => state.appView) === 'libtable' && await page.evaluate(() => state.multi.size) === 0, 'the copy opened or selected the recording');
+
+  await page.evaluate(() => { window.__copied = null; });
+  await row.click({ button: 'right' });
+  await page.click('#recording-context-menu [data-click="ctxCopyMeetingRef"]');
+  c = await copied();
+  expect(ref.test(c) && (c.includes(`№ ${id}`) || c.includes(`#${id}`)), `the menu's copy: «${c}»`);
+  await page.evaluate(() => switchAppView('library'));
+});
+
+// «Спросить о записи» (asked by the user: the small button opened a small field): a card of «Итоги» with ready
+// questions and a field; the answer, its sources and the follow-ups come in the card as in the assistant, the
+// question is asked about this recording only, the conversation is kept (tied to the recording) and survives a
+// redraw of «Итоги», the field keeps its text and focus, «В Ассистенте» goes on there
+await step('questions about the recording', async () => {
+  let asked = null;
+  await page.route('**/api/library/ask', async r => {
+    asked = JSON.parse(r.request().postData() || '{}');
+    await sleep(400);
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ found: true, model: 'demo',
+      answer: 'Перенесли срок на пятницу [1], подробнее — [00:34].', sources: [{ n: 1, meeting_id: asked.meeting_ids?.[0] || 1, title: 'Демо', date: '2026-12-10', start: 12, speaker: 'Анна', text: 'Переносим на пятницу' }],
+      steps: [{ stage: 'search', ms: 100, records: 1 }, { stage: 'write', ms: 300, cited: 1 }] }) });
+  });
+  await page.evaluate(() => {
+    window.__ai = window.aiAvailable; window.aiAvailable = () => true;
+    window.__off = window.assistantModelOff; window.assistantModelOff = () => false;
+    switchAppView('library'); openMeeting(1);
+  });
+  try {
+    await page.waitForFunction(() => state.activeMeeting && state.activeMeeting.id === 1);
+    await page.evaluate(() => openRecordTab('summary'));
+    await page.waitForSelector('#rec-ask-input', { state: 'visible' });
+    const id = await page.evaluate(() => state.activeMeeting.id);
+    expect(await page.locator('#rec-ask .rec-ask-sugg .as-chip-q').count() === 3 || await page.locator('#rec-ask-thread .as-q').count() > 0, 'no ready questions in the empty card');
+    expect(await page.isDisabled('#rec-ask-send'), '«Отправить» with an empty field');
+    await page.fill('#rec-ask-input', 'Что решили по сроку?');
+    await page.keyboard.press('Shift+Enter');  // a new line, not a send
+    expect(asked === null && (await page.inputValue('#rec-ask-input')).includes('\n'), 'Shift+Enter sent the question');
+    await page.fill('#rec-ask-input', 'Что решили по сроку?');
+    await page.focus('#rec-ask-input');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#rec-ask-thread .as-steps');
+    expect(await page.evaluate(() => document.getElementById('rec-ask-send').classList.contains('as-send-stop')), 'no «Стоп» while the answer is made');
+    await page.waitForSelector('#rec-ask-thread [data-as-answer] .as-ref');
+    expect(asked && asked.question === 'Что решили по сроку?' && JSON.stringify(asked.meeting_ids) === JSON.stringify([id]), `not asked about this recording: ${JSON.stringify(asked)}`);
+    expect(await page.inputValue('#rec-ask-input') === '', 'the field kept the question sent');
+    // a time the model wrote itself («[00:34]», the moment inside the fragment found) seeks there too: the source's
+    // own link goes to the fragment's start (found on a PC: «▶ 00:00» for words at 00:34)
+    const seek = await page.evaluate(async () => {
+      const b = document.querySelector('#rec-ask-thread [data-as-answer] .ts-link');
+      if (!b) return null;
+      const was = window.selectMeetingAndSeek; let got = null;
+      window.selectMeetingAndSeek = (mid, sec) => { got = [mid, sec]; };
+      try { b.click(); } finally { window.selectMeetingAndSeek = was; }
+      return [b.textContent, got];
+    });
+    expect(seek && seek[0] === '00:34' && seek[1] && seek[1][0] === id && seek[1][1] === 34, `the time in the answer is not a link to it: ${JSON.stringify(seek)}`);
+    const card = await page.evaluate(() => [document.getElementById('rec-ask').getBoundingClientRect().width, document.querySelector('#rec-ask-thread .as-actions').scrollWidth <= document.querySelector('#rec-ask-thread .as-actions').clientWidth + 1]);
+    expect(card[0] >= 270 && card[1], `the card is narrow or its buttons stick out: ${card}`);
+    // a redraw of «Итоги» keeps the conversation, the text being typed and the focus
+    await page.fill('#rec-ask-input', 'А кто отвечает?');
+    await page.evaluate(() => renderSummaryPanel());
+    expect(await page.locator('#rec-ask-thread .as-q').count() === 1, 'the conversation went with a redraw');
+    expect(await page.inputValue('#rec-ask-input') === 'А кто отвечает?' && await page.evaluate(() => document.activeElement.id === 'rec-ask-input'), 'the field lost its text or focus');
+    const chat = await page.evaluate(i => { const c = ASSIST.chats.find(x => x.meeting === i); return c && [c.items.length, c.items[0].scope]; }, id);
+    expect(chat && chat[0] === 1 && chat[1].type === 'meeting' && chat[1].id === id, `the conversation is not tied to the recording: ${JSON.stringify(chat)}`);
+    if (shots) await page.locator('#rec-ask').screenshot({ path: `${shots}/rec-ask.png` });
+    await page.click('#rec-ask .rec-ask-open');
+    await page.waitForFunction(() => state.appView === 'ask');
+    expect(await page.locator('#ask-thread .as-q').count() === 1 && /А кто отвечает/.test(await page.inputValue('#library-question')), '«В Ассистенте» did not go on in the conversation');
+  } finally {
+    await page.unroute('**/api/library/ask');
+    await page.evaluate(() => {
+      window.aiAvailable = window.__ai; window.assistantModelOff = window.__off;
+      document.getElementById('library-question').value = ''; REC_ASK.draft = '';
+      const c = ASSIST.chats.find(x => x.meeting != null); if (c) assistantDeleteChat(c.id);
+      switchAppView('library');
+    });
+  }
 });
 
 await browser.close();

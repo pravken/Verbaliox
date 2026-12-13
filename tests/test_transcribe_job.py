@@ -49,7 +49,7 @@ class ProcessMeetingJobTest(unittest.TestCase):
         self.mid = m["id"]
         from app.database import update_meeting_fields
 
-        update_meeting_fields(self.mid, model_name="gigaam-v3", language="ru")
+        update_meeting_fields(self.mid, model_name="gigaam-v4", language="ru")
         save_meeting_results(self.mid, segments=OLD, speakers={"SPEAKER_00": {"name": "Анна", "color": "#0A84FF"}})
 
         from app import asr_onnx, onnx_gpu, semantic
@@ -143,7 +143,7 @@ class ProcessMeetingJobTest(unittest.TestCase):
 
         m = self._run(transcribe)
         self.assertEqual(calls, [True, False])
-        self.release.assert_any_call("gigaam-v3", gpu=True)
+        self.release.assert_any_call("gigaam-v4", gpu=True)
         self.assertEqual(m["status"], "completed")
         self.assertEqual([s["text"] for s in m["segments"]], ["новый текст"])
 
@@ -153,7 +153,7 @@ class ProcessMeetingJobTest(unittest.TestCase):
         recognition."""
         from app.database import update_meeting_fields
 
-        update_meeting_fields(self.mid, model_name="gigaam-v3")
+        update_meeting_fields(self.mid, model_name="gigaam-v4")
         first = {"start": 0.0, "end": 1.0, "text": "первая часть", "words": []}
         calls = []
 
@@ -330,7 +330,7 @@ class ProcessMeetingJobTest(unittest.TestCase):
                 mock.patch.object(transcriber, "update_meeting_progress", side_effect=update):
             m = self._run(lambda *a, **k: NEW)
         dl.assert_called_once()
-        self.assertIn("Скачивание модели GigaAM v3: 40%", stages)
+        self.assertIn("Скачивание модели GigaAM v4: 40%", stages)
         self.assertEqual(m["status"], "completed")
 
     def test_a_failed_model_download_says_so(self):
@@ -338,7 +338,7 @@ class ProcessMeetingJobTest(unittest.TestCase):
                 mock.patch.object(self.asr, "ensure_downloaded", side_effect=OSError("no network")):
             m = self._run(lambda *a, **k: self.fail("recognition must not start"))
         self.assertEqual(m["status"], "failed")
-        self.assertIn("Не удалось скачать модель GigaAM v3: no network", m["error_message"])
+        self.assertIn("Не удалось скачать модель GigaAM v4: no network", m["error_message"])
 
     def test_the_recordings_own_processing_is_used(self):
         from app.database import effective_processing, set_meeting_processing
@@ -383,7 +383,7 @@ class AutoModelJobTest(unittest.TestCase):
         ProcessMeetingJobTest.setUp(self)
         from app.database import update_meeting_fields
 
-        update_settings({"whisper_model": "parakeet-v3", "speech_model_ru": "gigaam-v3"})
+        update_settings({"whisper_model": "parakeet-v3", "speech_model_ru": "gigaam-v4"})
         update_meeting_fields(self.mid, model_name="auto", language="auto")
 
     def _models_used(self, heard):
@@ -400,7 +400,7 @@ class AutoModelJobTest(unittest.TestCase):
 
     def test_russian_speech_goes_to_the_russian_model(self):
         used, m = self._models_used("ru")
-        self.assertEqual(used, ["gigaam-v3"])
+        self.assertEqual(used, ["gigaam-v4"])
         self.assertEqual(m["status"], "completed")
 
     def test_other_speech_goes_to_the_main_model(self):
@@ -454,7 +454,7 @@ class DetectSpeechLanguageTest(unittest.TestCase):
 
         with mock.patch.object(asr_onnx, "is_installed", return_value=False), \
                 mock.patch.object(asr_onnx, "transcribe") as tr:
-            self.assertIsNone(transcriber._detect_speech_language(self.wav, "gigaam-v3", "cpu", "int8"))
+            self.assertIsNone(transcriber._detect_speech_language(self.wav, "gigaam-v4", "cpu", "int8"))
         tr.assert_not_called()
 
 
@@ -570,7 +570,7 @@ class EnsembleJobTest(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def _transcribe(self, model, wav, dur, progress, cancel, out=None, gpu=False, leveling=True, offset=0.0):
-        text = "попроси клода сделать обзор" if model == "gigaam-v3" else "попроси Claude сделать обзор"
+        text = "попроси клода сделать обзор" if model == "gigaam-v4" else "попроси Claude сделать обзор"
         return [{"start": 0.0, "end": 2.0, "text": text, "words": _words(text)}]
 
     def test_versions_are_kept_and_merged(self):
@@ -583,14 +583,14 @@ class EnsembleJobTest(unittest.TestCase):
         disputed = [w for w in m["segments"][0]["words"] if w.get("alts")]
         self.assertEqual([w.get("by") for w in disputed], ["llm"])  # the hint says who picked it
         self.assertEqual(m["segments"][0]["speaker"], "SPEAKER_00")  # the speakers of the main model's version
-        self.assertTrue({"gigaam-v3", "parakeet-v3", "merged"} <= set(all_transcripts(self.mid)))
-        self.assertEqual(sorted(m["merged_models"]), ["gigaam-v3", "parakeet-v3"])  # the chips light these
+        self.assertTrue({"gigaam-v4", "parakeet-v3", "merged"} <= set(all_transcripts(self.mid)))
+        self.assertEqual(sorted(m["merged_models"]), ["gigaam-v4", "parakeet-v3"])  # the chips light these
         from app.database import switch_transcript_version
 
-        switch_transcript_version(self.mid, "gigaam-v3")
+        switch_transcript_version(self.mid, "gigaam-v4")
         self.assertEqual(get_meeting(self.mid)["merged_models"], [])
         switch_transcript_version(self.mid, "merged")  # back: the list came with the version
-        self.assertEqual(sorted(get_meeting(self.mid)["merged_models"]), ["gigaam-v3", "parakeet-v3"])
+        self.assertEqual(sorted(get_meeting(self.mid)["merged_models"]), ["gigaam-v4", "parakeet-v3"])
         self.assertEqual(len(self.asked), 1)
         self.release.assert_any_call()  # the models went out of memory before the next one (all of them)
         self.assertIn("клода", self.asked[0])
@@ -622,7 +622,7 @@ class EnsembleJobTest(unittest.TestCase):
         text = "попроси Claude сделать обзор"
         save_meeting_results(self.mid, segments=[{"id": 0, "start": 0.0, "end": 2.0, "speaker": "SPEAKER_00",
                                                   "text": text, "words": _words(text)}],
-                             speakers={"SPEAKER_00": {"name": "Анна", "color": "#0A84FF"}}, transcript_model="gigaam-v3")
+                             speakers={"SPEAKER_00": {"name": "Анна", "color": "#0A84FF"}}, transcript_model="gigaam-v4")
         ran = []
 
         def transcribe(model, *a, **k):
@@ -632,7 +632,7 @@ class EnsembleJobTest(unittest.TestCase):
         m = self._run(transcribe)
         self.assertEqual(ran, ["parakeet-v3"])
         self.assertEqual(m["transcript_model"], "merged")
-        self.assertEqual(all_transcripts(self.mid)["gigaam-v3"]["segments"][0]["text"], text)  # the corrected text kept
+        self.assertEqual(all_transcripts(self.mid)["gigaam-v4"]["segments"][0]["text"], text)  # the corrected text kept
 
     def test_the_main_text_is_made_again_when_its_settings_changed(self):
         """GigaAM's text exists, but the number of people was changed since: it is recognized again."""
@@ -641,7 +641,7 @@ class EnsembleJobTest(unittest.TestCase):
         text = "попроси Claude сделать обзор"
         save_meeting_results(self.mid, segments=[{"id": 0, "start": 0.0, "end": 2.0, "speaker": "SPEAKER_00",
                                                   "text": text, "words": _words(text)}],
-                             speakers={"SPEAKER_00": {"name": "Анна"}}, transcript_model="gigaam-v3")
+                             speakers={"SPEAKER_00": {"name": "Анна"}}, transcript_model="gigaam-v4")
         update_meeting_fields(self.mid, transcript_made_with='{"speakers": 5}', num_speakers_hint=2)
         ran = []
 
@@ -650,7 +650,7 @@ class EnsembleJobTest(unittest.TestCase):
             return self._transcribe(model, *a, **k)
 
         self._run(transcribe)
-        self.assertIn("gigaam-v3", ran)
+        self.assertIn("gigaam-v4", ran)
 
     def test_a_cancel_in_the_other_models_keeps_the_finished_transcript(self):
         def transcribe(model, *a, **k):
@@ -660,7 +660,7 @@ class EnsembleJobTest(unittest.TestCase):
 
         m = self._run(transcribe)
         self.assertEqual(m["status"], "completed")
-        self.assertEqual(m["transcript_model"], "gigaam-v3")
+        self.assertEqual(m["transcript_model"], "gigaam-v4")
         self.assertIn("точный режим отменён", m["stage_text"])
 
     def test_a_version_made_another_way_is_made_again(self):
@@ -695,16 +695,16 @@ class EnsembleJobTest(unittest.TestCase):
     def test_without_another_model_the_main_one_stays(self):
         from app import asr_onnx
 
-        with mock.patch.object(asr_onnx, "is_installed", side_effect=lambda m: m == "gigaam-v3"):
+        with mock.patch.object(asr_onnx, "is_installed", side_effect=lambda m: m == "gigaam-v4"):
             m = self._run(self._transcribe)
         self.assertEqual(m["status"], "completed")
-        self.assertEqual(m["transcript_model"], "gigaam-v3")
+        self.assertEqual(m["transcript_model"], "gigaam-v4")
         self.assertIn("нет других установленных моделей", m["stage_text"])
 
     def test_whisper_pro_is_always_among_the_models(self):
         from app import asr_onnx
 
-        installed = {"gigaam-v3", "parakeet-v3", "large-v3", "large-v3-turbo"}
+        installed = {"gigaam-v4", "parakeet-v3", "large-v3", "large-v3-turbo"}
         settings = {"asr_ensemble_models": ""}
         with mock.patch.object(asr_onnx, "is_installed", side_effect=lambda m: m in installed), \
                 mock.patch("app.model_manager.is_whisper_model_installed", side_effect=lambda m: m in installed):
@@ -712,7 +712,7 @@ class EnsembleJobTest(unittest.TestCase):
             self.assertEqual(got[0], "large-v3")
             self.assertEqual(len(got), transcriber.ENSEMBLE_MAX_MODELS - 1)
             # English: GigaAM does not know it, Whisper Pro still leads
-            self.assertEqual(transcriber.ensemble_models(settings, "gigaam-v3", "en", False)[0], "large-v3")
+            self.assertEqual(transcriber.ensemble_models(settings, "gigaam-v4", "en", False)[0], "large-v3")
             installed.discard("large-v3")
             self.assertNotIn("large-v3", transcriber.ensemble_models(settings, "parakeet-v3", "ru", False))
 
@@ -721,7 +721,7 @@ class EnsembleJobTest(unittest.TestCase):
         from app.database import set_meeting_processing
 
         update_settings({"asr_ensemble_models": "large-v3"})  # not downloaded here: alone it would leave nothing
-        set_meeting_processing(self.mid, {"ensemble": True, "ensemble_models": ["gigaam-v3", "parakeet-v3"]})
+        set_meeting_processing(self.mid, {"ensemble": True, "ensemble_models": ["gigaam-v4", "parakeet-v3"]})
         ran = []
 
         def transcribe(model, *a, **k):
@@ -729,16 +729,16 @@ class EnsembleJobTest(unittest.TestCase):
             return self._transcribe(model, *a, **k)
 
         m = self._run(transcribe)
-        self.assertEqual(ran, ["gigaam-v3", "parakeet-v3"])
+        self.assertEqual(ran, ["gigaam-v4", "parakeet-v3"])
         self.assertEqual(m["transcript_model"], "merged")
-        self.assertEqual(sorted(m["merged_models"]), ["gigaam-v3", "parakeet-v3"])
+        self.assertEqual(sorted(m["merged_models"]), ["gigaam-v4", "parakeet-v3"])
 
     def test_off_for_this_recording(self):
         from app.database import set_meeting_processing
 
         set_meeting_processing(self.mid, {"ensemble": False})
         m = self._run(self._transcribe)
-        self.assertEqual(m["transcript_model"], "gigaam-v3")
+        self.assertEqual(m["transcript_model"], "gigaam-v4")
         self.assertEqual(self.asked, [])
 
 

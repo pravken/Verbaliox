@@ -711,7 +711,8 @@ async function vramChipClick(index) {
 }
 
 const MODEL_DISPLAY_NAMES = {
-  'gigaam-v3': 'GigaAM v3',
+  'gigaam-v4': 'GigaAM v4',
+  'gigaam-v3': 'GigaAM v3',  // replaced by v4, named still for the recordings it transcribed
   'parakeet-v3': 'Parakeet TDT v3',
   'large-v3-turbo': 'Whisper Turbo',
   'large-v3': 'Whisper Pro',
@@ -962,8 +963,8 @@ function firstRunPicks(data, lang) {
   // Outside Russian: Whisper Turbo with a GPU (99 languages), Parakeet without one (fast on the CPU)
   const other = gpu ? 'large-v3-turbo' : 'parakeet-v3';
   const presets = [
-    { id: 'ru', models: ['gigaam-v3'], lang: 'ru' },
-    { id: 'ruen', models: ['gigaam-v3', other], lang: 'auto' },
+    { id: 'ru', models: ['gigaam-v4'], lang: 'ru' },
+    { id: 'ruen', models: ['gigaam-v4', other], lang: 'auto' },
     { id: 'multi', models: [other], lang: 'auto' },
     { id: 'custom', models: null, lang: 'auto' },
   ];
@@ -984,8 +985,8 @@ function wizardSizeText(mb) {
 // The Russian model and the main one of a chosen set: GigaAM takes Russian, the other model the rest.
 // pick: the main one the user chose when the set has several besides GigaAM (else the first of them)
 function wizardRoles(models, pick) {
-  const ru = models.includes('gigaam-v3') ? 'gigaam-v3' : '';
-  const others = models.filter(m => m !== 'gigaam-v3');
+  const ru = models.includes('gigaam-v4') ? 'gigaam-v4' : '';
+  const others = models.filter(m => m !== 'gigaam-v4');
   const main = (pick && others.includes(pick) ? pick : others[0]) || ru;
   return { main, ru: ru && main !== ru ? ru : '' };
 }
@@ -1079,7 +1080,7 @@ function openLlmPicker() {
 // Settings → Recognition to choose the models
 // the icon of each step of the first-run window, in its head
 const FRW_IC = { ai: 'spark', sound: 'mic', calls: 'people', cal: 'cal', ui: 'set', sum: 'dec' };
-const ENSEMBLE_ALL = ['gigaam-v3', 'large-v3-turbo', 'large-v3', 'parakeet-v3'];
+const ENSEMBLE_ALL = ['gigaam-v4', 'large-v3-turbo', 'large-v3', 'parakeet-v3'];
 function openFirstRunWizard(data) {
   document.getElementById('first-run-wizard')?.remove();
   const wrap = document.createElement('div');
@@ -1376,7 +1377,7 @@ async function runFirstRunSetup(data, chosen, ai, picks, mainPick, ensemble = fa
   const roles = wizardRoles(chosen, mainPick);
   const preset = picks.presets.find(p => p.models && p.models.join() === chosen.join());
   const settings = { whisper_model: roles.main, speech_model_ru: roles.ru,
-    language: preset ? preset.lang : (chosen.length === 1 && chosen[0] === 'gigaam-v3' ? 'ru' : 'auto') };
+    language: preset ? preset.lang : (chosen.length === 1 && chosen[0] === 'gigaam-v4' ? 'ru' : 'auto') };
   if (ensemble === true) {  // the precise mode for every new recording, with every speech model downloaded
     settings.asr_ensemble = 'true';
     settings.asr_ensemble_models = (Array.isArray(toDownload) ? toDownload : chosen).filter(id => ENSEMBLE_ALL.includes(id)).join(',');
@@ -2060,10 +2061,13 @@ function uiSizeText(text) {
 // a pass mark). A model left out of those measurements is placed by its size. Memory: ram on the
 // processor, vram on the card.
 const MODEL_METERS = {
-  'gigaam-v3': { wer: { ru: 3.53 }, acc: { ru: 5 }, speed: { cpu: [5, '30'], gpu: [4, '50'] }, load: [1], ram: 1.4, vram: 2.5 },
+  // GigaAM v4: not in gpu-report; v3's 3.53 % there times v4/v3 on the same 100 FLEURS phrases (3.64 / 5.03), its
+  // speed on the processor v3's times 1.3 (bench-report/models-2026-12.md); on the card not measured, as v3. vram: the
+  // peak of a job at 8 phrases per batch, as app/asr_onnx ONNX_MODELS vram_gb (Parakeet too)
+  'gigaam-v4': { wer: { ru: 2.6 }, acc: { ru: 5 }, speed: { cpu: [5, '40'], gpu: [4, '50'] }, load: [1], ram: 1.4, vram: 3.6 },
   'large-v3': { wer: { ru: 3.84, en: 5.65 }, acc: { ru: 4.5, en: 5 }, speed: { cpu: [1, ''], gpu: [2.5, '14–21'] }, load: [3], ram: 3.1, vram: 3.9 },
   'large-v3-turbo': { wer: { ru: 3.97, en: 5.82 }, acc: { ru: 4, en: 4.5 }, speed: { cpu: [1.5, ''], gpu: [4.5, '48–59'] }, load: [2], ram: 1.6, vram: 2.2 },
-  'parakeet-v3': { wer: { ru: 5.48, en: 7.78 }, acc: { ru: 2.5, en: 3 }, speed: { cpu: [4, '23'], gpu: [5, '56–72'] }, load: [2], ram: 3.4, vram: 3.3 },
+  'parakeet-v3': { wer: { ru: 5.48, en: 7.78 }, acc: { ru: 2.5, en: 3 }, speed: { cpu: [4, '23'], gpu: [5, '56–72'] }, load: [2], ram: 3.4, vram: 5.5 },
   'gemma4:e4b': { quality: 5, speed: { cpu: [2, ''], gpu: [3.5, ''] }, load: [3], ram: 6, vram: 5 },
   'gemma4:e2b': { quality: 3, speed: { cpu: [4, ''], gpu: [4.5, ''] }, load: [2], ram: 4, vram: 3 },
   // no longer offered (a gemma4 is better on every count), still rated for those who have them
@@ -2195,7 +2199,7 @@ function toggleModelInfo(id, el) {
 
 // What each speech model is for, said where a model is chosen
 function modelPurpose(id) {
-  return { 'gigaam-v3': t('mpGigaam'), 'parakeet-v3': t('mpParakeet'), 'large-v3-turbo': t('mpTurbo'),
+  return { 'gigaam-v4': t('mpGigaam'), 'parakeet-v3': t('mpParakeet'), 'large-v3-turbo': t('mpTurbo'),
     'large-v3': t('mpPro') }[id] || '';
 }
 

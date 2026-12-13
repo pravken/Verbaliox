@@ -279,13 +279,13 @@ class OnnxAsrTest(unittest.TestCase):
         fake = SimpleNamespace(recognize=lambda audio, sample_rate=16000: iter(res))
         seen = []
         with mock.patch.object(asr_onnx, "_load", return_value=fake):
-            segs = asr_onnx.transcribe("gigaam-v3", wav, 10.0, seen.append, lambda: None)
+            segs = asr_onnx.transcribe("gigaam-v4", wav, 10.0, seen.append, lambda: None)
         # a word ends a little after its last token (WORD_TAIL_SEC), the last one with the phrase
         self.assertEqual(segs, [{"start": 1.0, "end": 3.0, "text": "Добрый день",
                                  "words": [{"word": " Добрый", "start": 1.0, "end": 1.25, "prob": 1.0},
                                            {"word": " день", "start": 1.8, "end": 3.0, "prob": 1.0}]}])
         self.assertEqual(seen, [0.3])
-        self.assertFalse(asr_onnx.supports_language("gigaam-v3", "en"))
+        self.assertFalse(asr_onnx.supports_language("gigaam-v4", "en"))
         self.assertTrue(asr_onnx.supports_language("parakeet-v3", "de"))
 
 
@@ -864,7 +864,7 @@ class IdleUnloadTest(unittest.TestCase):
         with mock.patch.object(transcriber, "whisper_cache_key", return_value="large-v3-turbo"), \
                 mock.patch.object(transcriber, "release_whisper_model") as rel_whisper, \
                 mock.patch.object(diarizer, "ecapa_loaded_on", return_value=None), \
-                mock.patch.object(asr_onnx, "loaded_models", return_value=["gigaam-v3"]), \
+                mock.patch.object(asr_onnx, "loaded_models", return_value=["gigaam-v4"]), \
                 mock.patch.object(asr_onnx, "release") as rel_onnx, \
                 mock.patch.object(vram, "ollama_loaded", return_value=[{"name": "qwen3.5:4b"}, {"name": "users-own:7b"}]), \
                 mock.patch.object(idle_unload, "_ollama_used", {"qwen3.5:4b"}), \

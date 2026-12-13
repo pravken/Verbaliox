@@ -36,6 +36,7 @@ from app.database import (
     stash_transcript_for,
     update_meeting_progress,
 )
+from app.net_errors import download_failure
 from app.ollama_client import generate_meeting_summary
 from app.text_utils import (
     clean_filler_words_in_segments,
@@ -2555,7 +2556,7 @@ def apply_speaker_marks(speakers: Dict[str, Dict[str, Any]], segments: List[Dict
 
 
 # --- The precise mode: other models recognize the recording too, and the versions are merged ---
-ENSEMBLE_CANDIDATES = ("gigaam-v3", "large-v3", "parakeet-v3", "large-v3-turbo")
+ENSEMBLE_CANDIDATES = ("gigaam-v4", "large-v3", "parakeet-v3", "large-v3-turbo")
 ENSEMBLE_MAX_MODELS = 4  # with the main one, every speech model (the user asked for all of them): each is one more pass
 ENSEMBLE_ALWAYS = "large-v3"  # Whisper Pro
 
@@ -2571,6 +2572,7 @@ def ensemble_models(settings: Dict[str, str], main_model: str, lang: Optional[st
 
     chosen = [str(m).strip() for m in (for_recording or []) if str(m).strip()] \
         or [m.strip() for m in (settings.get("asr_ensemble_models") or "").split(",") if m.strip()]
+    chosen = [asr_onnx.REPLACED.get(m, m) for m in chosen]  # a choice made before GigaAM v3 became v4
     whisper_ids = {m["id"] for m in WHISPER_CATALOG}
     out: List[str] = []
     for m in chosen or ENSEMBLE_CANDIDATES:
@@ -2965,7 +2967,7 @@ def _process_meeting_job(meeting_id: int) -> None:
                         asr_onnx.ensure_downloaded(model_name, lambda pct: update_meeting_progress(
                             meeting_id, stage_text=f"Скачивание модели {onnx_name}: {pct}%"))
                     except Exception as e:
-                        raise RuntimeError(f"Не удалось скачать модель {onnx_name}: {e}")
+                        raise RuntimeError(f"Не удалось скачать модель {onnx_name}: {download_failure(e)}")
                     _check_cancel(meeting_id)
                 # (a recording whose job failed on the video card goes on the processor)
                 use_gpu = meeting_id not in _gpu_failed and onnx_gpu.gpu_for_job(model_name)
@@ -3044,7 +3046,7 @@ def _process_meeting_job(meeting_id: int) -> None:
                     except JobCancelled:
                         raise
                     except Exception as e:
-                        raise RuntimeError(f"Не удалось скачать модель {pretty_whisper}: {e}")
+                        raise RuntimeError(f"Не удалось скачать модель {pretty_whisper}: {download_failure(e)}")
                 if device == "cuda" and _whisper_cache["key"] != (model_name, device, compute_type):
                     _wait_for_vram_after_live(meeting_id, model_name)
                 whisper_model, reused = _get_whisper_model(model_name, device, compute_type)

@@ -120,12 +120,21 @@ class OnnxGpuTest(unittest.TestCase):
         self.assertFalse(onnx_gpu.REMOVE_MARK.exists())
 
     def test_job_uses_gpu_only_with_room(self):
-        with mock.patch.object(onnx_gpu, "enabled", return_value=True), \
-             mock.patch("app.vram.gpu_memory", return_value={"free_gb": 2.0, "used_gb": 1, "total_gb": 3}):
-            self.assertTrue(onnx_gpu.gpu_for_job("gigaam-v3"))     # needs 1.5 GB
-            self.assertFalse(onnx_gpu.gpu_for_job("parakeet-v3"))  # needs 3 GB
+        """The room asked for is the peak of a job (8 phrases per batch, measured on a PC): GigaAM v4 3.6 GB, Parakeet
+        5.5 GB. With the weights alone (1.5 and 3 GB) a job started on a card that had 2 GB free and failed there."""
+        def free(gb):
+            return mock.patch("app.vram.gpu_memory", return_value={"free_gb": gb, "used_gb": 1, "total_gb": 8})
+
+        with mock.patch.object(onnx_gpu, "enabled", return_value=True):
+            with free(2.0):
+                self.assertFalse(onnx_gpu.gpu_for_job("gigaam-v4"))
+            with free(4.0):
+                self.assertTrue(onnx_gpu.gpu_for_job("gigaam-v4"))
+                self.assertFalse(onnx_gpu.gpu_for_job("parakeet-v3"))
+            with free(6.0):
+                self.assertTrue(onnx_gpu.gpu_for_job("parakeet-v3"))
         with mock.patch.object(onnx_gpu, "enabled", return_value=False):
-            self.assertFalse(onnx_gpu.gpu_for_job("gigaam-v3"))
+            self.assertFalse(onnx_gpu.gpu_for_job("gigaam-v4"))
 
     def test_a_model_set_to_the_processor_never_takes_the_card(self):
         """Asked by the user: GigaAM or Parakeet on the processor, the video card left free."""
@@ -135,36 +144,81 @@ class OnnxGpuTest(unittest.TestCase):
         roomy = {"free_gb": 20.0, "used_gb": 1, "total_gb": 24}
         with mock.patch.object(onnx_gpu, "enabled", return_value=True), mock.patch("app.vram.gpu_memory", return_value=roomy):
             update_settings({"onnx_gigaam_device": "cpu", "onnx_parakeet_device": "auto"})
-            self.assertFalse(onnx_gpu.gpu_for_job("gigaam-v3"))
+            self.assertFalse(onnx_gpu.gpu_for_job("gigaam-v4"))
             self.assertTrue(onnx_gpu.gpu_for_job("parakeet-v3"))
             update_settings({"onnx_gigaam_device": "auto"})
-            self.assertTrue(onnx_gpu.gpu_for_job("gigaam-v3"))
+            self.assertTrue(onnx_gpu.gpu_for_job("gigaam-v4"))
 
 
 class OnnxLoadProvidersTest(unittest.TestCase):
     def test_gpu_and_cpu_copies(self):
         fake = types.ModuleType("onnx_asr")
         model = mock.Mock()
-        model.with_vad.return_value.with_timestamps.return_value = "asr"
         fake.load_model = mock.Mock(return_value=model)
         fake.load_vad = mock.Mock(return_value="vad")
         with mock.patch.dict(sys.modules, {"onnx_asr": fake}), mock.patch.object(asr_onnx, "ensure_package"), \
              mock.patch.object(asr_onnx, "fetch"), mock.patch.object(onnx_gpu, "prepare_cuda") as prep, \
              mock.patch.dict(asr_onnx._loaded, {}, clear=True):
-            asr_onnx._load("gigaam-v3", gpu=True)
-            asr_onnx._load("gigaam-v3")
-            self.assertEqual(asr_onnx.loaded_models(), ["gigaam-v3"])
-            self.assertTrue(asr_onnx.on_gpu("gigaam-v3"))
+            gpu_copy = asr_onnx._load("gigaam-v4", gpu=True)
+            cpu_copy = asr_onnx._load("gigaam-v4")
+            self.assertEqual(asr_onnx.loaded_models(), ["gigaam-v4"])
+            self.assertTrue(asr_onnx.on_gpu("gigaam-v4"))
             asr_onnx.release_gpu()
-            self.assertFalse(asr_onnx.on_gpu("gigaam-v3"))
-            self.assertEqual(asr_onnx.loaded_models(), ["gigaam-v3"])
+            self.assertFalse(asr_onnx.on_gpu("gigaam-v4"))
+            self.assertEqual(asr_onnx.loaded_models(), ["gigaam-v4"])
         prep.assert_called_once()
         gpu_providers = fake.load_model.call_args_list[0].kwargs["providers"]
         self.assertEqual(gpu_providers[0][0], "CUDAExecutionProvider")
         self.assertEqual(fake.load_model.call_args_list[1].kwargs["providers"], ["CPUExecutionProvider"])
         self.assertEqual(fake.load_vad.call_args_list[0].kwargs["providers"], ["CPUExecutionProvider"])
-        self.assertEqual(model.with_vad.call_args_list[0].kwargs["batch_size"], asr_onnx.GPU_BATCH)  # bigger batches on the GPU
-        self.assertEqual(model.with_vad.call_args_list[1].kwargs["batch_size"], asr_onnx.CPU_BATCH)
+        self.assertNotIn("batch_size", model.with_vad.call_args_list[0].kwargs)  # onnx-asr 0.13: in recognize()
+        self.assertEqual(gpu_copy.batch, asr_onnx.GPU_BATCH)
+        self.assertEqual(cpu_copy.batch, asr_onnx.CPU_BATCH)
+        cpu_copy.recognize("audio", sample_rate=16000)
+        model.with_vad.return_value.with_timestamps.return_value.recognize.assert_called_with(
+            "audio", sample_rate=16000, batch_size=asr_onnx.CPU_BATCH)
+
+
+class GpuBatchTest(unittest.TestCase):
+    """8 phrases per batch on the GPU, not 32: measured on a PC (RTX 3090, 10 min of Russian / English), the speed
+    is the same (GigaAM v4 x56-58, Parakeet x76-80 at 32, 16 and 8) and the peak of the video memory is not
+    (GigaAM v4 6.1 GB -> 3.6 GB, Parakeet 7.8 GB -> 5.5 GB; GigaAM v3 took 3.4 GB at 32)."""
+
+    def setUp(self):
+        from app.database import init_db, update_settings
+
+        init_db()
+        self.addCleanup(update_settings, {"onnx_gpu_batch": str(asr_onnx.GPU_BATCH)})
+
+    def _forget_the_switch(self):
+        from app.database import get_connection
+
+        with get_connection() as conn:
+            conn.execute("DELETE FROM settings WHERE key = 'onnx_gpu_batch_v2'")
+
+    def test_the_default_is_8(self):
+        self.assertEqual(asr_onnx.GPU_BATCH, 8)
+        with mock.patch("app.database.get_all_settings", return_value={}):
+            self.assertEqual(asr_onnx.gpu_tuning()[0], 8)
+
+    def test_the_former_default_stored_becomes_8_once(self):
+        from app.database import get_all_settings, init_db, update_settings
+
+        update_settings({"onnx_gpu_batch": "32"})
+        self._forget_the_switch()
+        init_db()
+        self.assertEqual(get_all_settings()["onnx_gpu_batch"], "8")
+        update_settings({"onnx_gpu_batch": "32"})  # chosen afterwards: kept
+        init_db()
+        self.assertEqual(get_all_settings()["onnx_gpu_batch"], "32")
+
+    def test_another_choice_is_kept(self):
+        from app.database import get_all_settings, init_db, update_settings
+
+        update_settings({"onnx_gpu_batch": "16"})
+        self._forget_the_switch()
+        init_db()
+        self.assertEqual(get_all_settings()["onnx_gpu_batch"], "16")
 
 
 class OnnxTextTest(unittest.TestCase):

@@ -35,7 +35,7 @@ class PauseAwayTest(unittest.TestCase):
             if meeting_id != mid:
                 return
             transcriber._pause_away.add(mid)
-            transcriber._resume[mid] = {"model": "gigaam-v3", "segments": done, "until": 61.5}
+            transcriber._resume[mid] = {"model": "gigaam-v4", "segments": done, "until": 61.5}
             transcriber._check_cancel(mid)  # the queue is paused: away
 
         transcriber.pause_queue(True)

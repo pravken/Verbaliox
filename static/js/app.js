@@ -760,13 +760,16 @@ function renderAnalysisOverview(box) {
     const lines = String(m.mfu).split('\n').map(s => s.trim()).filter(Boolean).slice(0, 6);
     cards.push(card('mfu', t('mfuTitle'), lines.map(s => `<div class="an-row-text">${escapeHtml(s)}</div>`).join(''), { icon: 'note', open: 'mfu' }));
   }
-  const ask = `<button class="sum-ask" data-click="runCustomQuestion" ${ai ? '' : `aria-disabled="true" title="${escapeHtml(t('anNeedModel'))}"`}>${recCardIcon('ask')}<span>${escapeHtml(t('recAskPh'))}</span></button>`;
+  const ask = recAskCardHtml(ai);  // the questions about the recording, as in the assistant (static/js/assistant.js)
   // the analysis failed and nothing was made: why, and «Повторить» (found by the user: an empty analysis said nothing)
   const failed = sums.error && !anHasContent('tldr') && !anHasContent('protocol') && !anIsBusy('protocol')
     ? `<div class="an-failed" role="alert"><span class="an-failed-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/></svg></span>`
       + `<span class="an-failed-text"><b>${escapeHtml(t('anFailedTitle'))}</b><span>${escapeHtml(serverText(String(sums.error)))}</span></span>`
       + `<button class="an-btn an-btn-primary" data-click="generateSummaryForActiveTab" ${ai ? '' : `aria-disabled="true" title="${escapeHtml(t('anNeedModel'))}"`}>${escapeHtml(t('anFailedRetry'))}</button></div>`
     : '';
+  // the field of the questions keeps its focus and caret while «Итоги» are drawn again
+  const askEl = document.activeElement && document.activeElement.id === 'rec-ask-input' ? document.activeElement : null;
+  const caret = askEl ? [askEl.selectionStart, askEl.selectionEnd] : null;
   box.innerHTML = `${recAnalysisBar()}${failed}<div class="sum-grid">
       <div class="sum-main">${lead}${decisions}${tasks}${mine}${cards.join('')}</div>
       <div class="sum-side">${topics}${ask}</div>
@@ -781,6 +784,9 @@ function renderAnalysisOverview(box) {
   if (restEl) renderMarkdownWithTimestamps(restEl, rest, m.duration);
   markUnverified(box.querySelector('.sum-main'));
   recFillTasks(box, next.items);
+  recAskRender();
+  const askNew = caret && document.getElementById('rec-ask-input');
+  if (askNew) { askNew.focus({ preventScroll: true }); askNew.setSelectionRange(caret[0], caret[1]); }
 }
 
 // The menus of the section's head: the model, «Настроить» (the overview's cards), «Экспорт», ⋯
@@ -821,7 +827,7 @@ function openAnalysisMenu(kind, el) {
     // the export, the doubtful words; the buttons still say when each applies (renderAnalysisHead)
     const applies = id => { const b = document.getElementById(id); return !!b && !b.classList.contains('hidden'); };
     if (tab === 'protocol') items.push({ label: `${t('anCfgTitle')}…`, run: () => openOverviewConfig(el) });
-    items.push({ label: `${t('anAskMenu')}…`, disabled: !aiAvailable(), run: () => runCustomQuestion() });
+    items.push({ label: `${t('anAskMenu')}…`, disabled: !aiAvailable(), run: () => recAskFocus() });
     if (applies('an-exp-btn')) {
       items.push({ sep: true });
       if (anSectionText(tab).trim()) items.push({ label: `${t('anExport')}: ${t('anExportMd')}`, key: '.md', run: () => saveSectionMarkdown(tab) });
@@ -1471,39 +1477,6 @@ function renderSeriesUi() {
 async function generateSummaryForActiveTab() {
   const key = state.activeSummaryTab === 'protocol' && anHasContent('protocol') ? 'protocol' : state.activeSummaryTab;
   await createAnalysisSection(key);
-}
-
-// A question about this recording: the answer is a section of its own («Ответ на вопрос»)
-// (asked by the user: the field under every section took room; it is in the «⋯» menu)
-async function runCustomQuestion() {
-  const m = state.activeMeeting;
-  if (!m) return;
-  if (!aiAvailable()) { flashNoAiBanner(); return; }
-  const prompt = ((await askText(t('anAskPh'), '')) || '').trim();
-  if (!prompt) return;
-  const { chosenModel } = summaryModelChoice();
-  state.anQuestion = { id: m.id, text: prompt };
-  state.anBusy = state.anBusy || new Set();
-  state.anBusy.add(`${m.id}:custom`);
-  syncAnalysisMark();
-  state.activeSummaryTab = 'custom';  // the section shows while it is made
-  renderSummaryPanel();
-  try {
-    const res = await fetch(`/api/meetings/${m.id}/summary`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ template: 'custom', custom_prompt: prompt, model: chosenModel, lang: anLangAsked(m) }),
-    });
-    const data = await readJson(res);
-    if (!res.ok) throw new Error(data.detail || t('errorGeneric'));
-    m.summaries = data.summaries;
-    anLangTake(m, data);
-  } catch (e) {
-    showError(serverText(e.message));
-  } finally {
-    state.anBusy.delete(`${m.id}:custom`);
-    syncAnalysisMark();
-    if (state.activeMeeting === m) { renderChaptersBar(); renderSummaryPanel(); }
-  }
 }
 
 // The text of the open section (the overview: its summary and short summary)

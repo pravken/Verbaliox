@@ -31,7 +31,7 @@ pywebview>=5.0.0
 # System audio for recordings without the screen-share prompt (WASAPI loopback, app/system_audio.py)
 soundcard>=0.4.6
 # GigaAM and Parakeet speech recognition on ONNX Runtime (already here for faster-whisper); onnx-asr is MIT
-onnx-asr>=0.12.0
+onnx-asr>=0.13.0
 # The PyTorch index mirrors old releases of these (certifi 2022, urllib3 1.26): without a floor a
 # compile may pick them, with years-old TLS roots and known flaws (certifi holds the roots of every
 # HTTPS request: updates, cloud models, calendar links, Hugging Face)

@@ -84,7 +84,7 @@ class OnnxEnsurePackageTest(unittest.TestCase):
         from app import asr_onnx
 
         with tempfile.TemporaryDirectory() as tmp:
-            d = Path(tmp) / "gigaam-v3"
+            d = Path(tmp) / "gigaam-v4"
             d.mkdir()  # an earlier failed attempt left an empty folder
             calls = []
 
@@ -93,15 +93,15 @@ class OnnxEnsurePackageTest(unittest.TestCase):
                 Path(local_dir).mkdir(parents=True, exist_ok=True)
                 for f in allow_patterns:
                     if not f.startswith("**/") and not f.endswith("?data"):
-                        Path(local_dir, f.replace("?", ".")).write_text("x")  # "v3_e2e_ctc?int8.onnx" too
+                        Path(local_dir, f.replace("?", ".")).write_text("x")  # "v4_ctc?int8.onnx" too
                 return local_dir
 
             with mock.patch.object(asr_onnx, "model_dir", return_value=d), \
                  mock.patch.object(asr_onnx, "_vad_dir", return_value=Path(tmp) / "vad"), \
                  mock.patch("huggingface_hub.snapshot_download", fake_snapshot):
-                asr_onnx.fetch("gigaam-v3")
+                asr_onnx.fetch("gigaam-v4")
             # Downloaded (not only looked up) and from the fixed commits, not main
-            for repo in ("istupakov/gigaam-v3-onnx", "istupakov/silero-vad-onnx"):
+            for repo in ("istupakov/gigaam-v4-onnx", "istupakov/silero-vad-onnx"):
                 self.assertIn((repo, asr_onnx.REVISIONS[repo], False), calls)
             self.assertTrue(list(d.glob("*.onnx")))
 
@@ -115,20 +115,20 @@ class LiveOnnxChoiceTest(unittest.TestCase):
             return live.caption_onnx_model({"live_whisper_model": setting}, lang)
 
     def test_auto(self):
-        both = {"gigaam-v3", "parakeet-v3"}
-        self.assertEqual(self._pick("auto", "ru", both), "gigaam-v3")
-        self.assertEqual(self._pick("auto", "ru", both | {"gigaam-v3"}), "gigaam-v3")
+        both = {"gigaam-v4", "parakeet-v3"}
+        self.assertEqual(self._pick("auto", "ru", both), "gigaam-v4")
+        self.assertEqual(self._pick("auto", "ru", both | {"gigaam-v4"}), "gigaam-v4")
         self.assertEqual(self._pick("auto", "en", both), "parakeet-v3")
         self.assertEqual(self._pick("auto", None, both), "parakeet-v3")
-        self.assertIsNone(self._pick("auto", None, {"gigaam-v3"}))
+        self.assertIsNone(self._pick("auto", None, {"gigaam-v4"}))
         self.assertIsNone(self._pick("auto", "ja", both))
         self.assertIsNone(self._pick("auto", "ru", set()))
 
     def test_explicit(self):
-        self.assertEqual(self._pick("gigaam-v3", "ru", {"gigaam-v3"}), "gigaam-v3")
-        self.assertIsNone(self._pick("gigaam-v3", "en", {"gigaam-v3"}))
-        self.assertEqual(self._pick("gigaam-v3", None, {"gigaam-v3"}), "gigaam-v3")
-        self.assertIsNone(self._pick("small", "ru", {"gigaam-v3"}))
+        self.assertEqual(self._pick("gigaam-v4", "ru", {"gigaam-v4"}), "gigaam-v4")
+        self.assertIsNone(self._pick("gigaam-v4", "en", {"gigaam-v4"}))
+        self.assertEqual(self._pick("gigaam-v4", None, {"gigaam-v4"}), "gigaam-v4")
+        self.assertIsNone(self._pick("small", "ru", {"gigaam-v4"}))
 
 
 class LiveOnnxWindowTest(unittest.TestCase):
@@ -137,7 +137,7 @@ class LiveOnnxWindowTest(unittest.TestCase):
         import numpy as np
         from app import asr_onnx, live
 
-        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v3"):
+        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v4"):
             s = live.LiveSession("ru", None)
         s.audio = np.zeros(live.SR * 6, dtype=np.float32)
         with mock.patch.object(asr_onnx, "is_loaded", return_value=True), mock.patch.object(asr_onnx, "recognize_array", return_value=[(0.2, 1.5, "Привет всем"), (4.8, 5.9, "дальше")]):
@@ -152,14 +152,14 @@ class LiveOnnxLoadingTest(unittest.TestCase):
         import numpy as np
         from app import asr_onnx, live
 
-        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v3"):
+        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v4"):
             s = live.LiveSession("ru", None)
         s.audio = np.zeros(live.SR * 6, dtype=np.float32)
         with mock.patch.object(asr_onnx, "is_loaded", return_value=False), \
                 mock.patch.object(asr_onnx, "preload_async", return_value="") as pre, \
                 mock.patch.object(asr_onnx, "recognize_array") as rec:
             s._transcribe_window()
-        pre.assert_called_once_with("gigaam-v3")
+        pre.assert_called_once_with("gigaam-v4")
         rec.assert_not_called()
         self.assertEqual(s.audio.size, live.SR * 6)  # kept for when the model is ready
 
@@ -190,7 +190,7 @@ class LiveDraftTranslationTest(unittest.TestCase):
         from app import asr_onnx, live
 
         for on, expected in ((True, "дальше"), (False, "")):
-            with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v3"):
+            with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v4"):
                 s = live.LiveSession("ru", None)
             s.draft = on
             s.translator = mock.Mock()
@@ -210,7 +210,7 @@ class RemovedModelTest(unittest.TestCase):
         from app.model_manager import WHISPER_CATALOG, remove_retired_models
         remove_retired_models()
         s = get_all_settings()
-        self.assertEqual((s["whisper_model"], s["live_whisper_model"]), ("gigaam-v3", "large-v3-turbo"))
+        self.assertEqual((s["whisper_model"], s["live_whisper_model"]), ("gigaam-v4", "large-v3-turbo"))
         self.assertEqual([m["id"] for m in WHISPER_CATALOG], ["large-v3-turbo", "large-v3"])
         update_settings({"whisper_model": "large-v3-turbo", "live_whisper_model": "auto"})
         self.assertNotIn("gigaam-v2", asr_onnx.ONNX_MODELS)
@@ -237,7 +237,7 @@ class LiveSentenceLinesTest(unittest.TestCase):
         import numpy as np
         from app import asr_onnx, live
 
-        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v3"):
+        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v4"):
             s = live.LiveSession("ru", None)
         s.audio = np.zeros(live.SR * 8, dtype=np.float32)
         with mock.patch.object(asr_onnx, "is_loaded", return_value=True), mock.patch.object(asr_onnx, "recognize_array", return_value=[(0.2, 4.0, "Первое. Второе предложение? Третье")]):
@@ -249,7 +249,7 @@ class LiveSentenceLinesTest(unittest.TestCase):
         import numpy as np
         from app import asr_onnx, live
 
-        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v3"):
+        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v4"):
             s = live.LiveSession("ru", None)
         s.audio = np.zeros(live.SR * 5, dtype=np.float32)
         # Both end within the last 1.6 s, but the first is followed by another sentence
@@ -269,7 +269,7 @@ class LiveSentenceLinesTest(unittest.TestCase):
         fake = mock.Mock()
         fake.recognize.return_value = [res]
         with mock.patch.object(asr_onnx, "_load", return_value=fake):
-            out = asr_onnx.recognize_array("gigaam-v3", None)
+            out = asr_onnx.recognize_array("gigaam-v4", None)
         self.assertEqual([o[2] for o in out], ["Да.", "Хорошо"])
         self.assertEqual(out[1][0], 2.2)
 
@@ -277,10 +277,10 @@ class LiveSentenceLinesTest(unittest.TestCase):
         from unittest import mock
         from app import live
 
-        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v3"):
+        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v4"):
             s = live.LiveSession("ru", None)
         st = s.state()
-        self.assertEqual(st["caption_model"], "GigaAM v3")
+        self.assertEqual(st["caption_model"], "GigaAM v4")
         self.assertEqual(st["translate_model"], "")
 
     def test_pick_models_by_hand(self):
@@ -611,9 +611,9 @@ class DictationTest(unittest.TestCase):
         from app.database import init_db
 
         init_db()
-        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v3"), \
+        with mock.patch.object(live, "caption_onnx_model", return_value="gigaam-v4"), \
              mock.patch.object(asr_onnx, "recognize_array", return_value=[(0, 1, "Привет."), (1, 2, "Как дела?")]):
-            self.assertEqual(dictation.recognize(np.zeros(16000, dtype=np.float32)), ("Привет. Как дела?", "gigaam-v3"))
+            self.assertEqual(dictation.recognize(np.zeros(16000, dtype=np.float32)), ("Привет. Как дела?", "gigaam-v4"))
         from app.hotkey import parse_hotkey
         self.assertIsNotNone(parse_hotkey("Ctrl+Alt+D"))
 

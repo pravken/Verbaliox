@@ -29,6 +29,17 @@ class AssistantChatsTest(unittest.TestCase):
         self.assertEqual([c["id"] for c in chats], ["b", "a"])
         self.assertEqual(chats[0]["items"][0]["question"], "Что решили?")
 
+    def test_a_conversation_keeps_its_recording(self):
+        """The questions of the card «Спросить о записи» are a conversation tied to its recording: it comes back
+        with the recording's number, and a number that is not one leaves the conversation without a recording."""
+        done = [{"id": 1, "question": "Что решили?", "status": "done"}]
+        ac.save_chats([{"id": "a", "meeting": 12, "items": done}, {"id": "b", "meeting": "x", "items": done},
+                       {"id": "c", "meeting": "7", "items": done}])
+        chats = {c["id"]: c for c in ac.load_chats()}
+        self.assertEqual(chats["a"]["meeting"], 12)
+        self.assertNotIn("meeting", chats["b"])
+        self.assertEqual(chats["c"]["meeting"], 7)
+
     def test_merged_as_the_window_closes(self):
         """Found in the audit: what changed in the last half-second was lost with the window. As it closes the page
         sends only the changed conversations and the removed ids (a keepalive request: 64 KB at most); the others

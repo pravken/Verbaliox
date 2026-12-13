@@ -52,9 +52,10 @@ class _Client:
 @unittest.skipIf(ollama_client is None, "app dependencies not installed")
 class DeleteOllamaModelTest(unittest.TestCase):
     def setUp(self):
-        from app.database import init_db
+        from app.database import init_db, update_settings
 
         init_db()
+        update_settings({ollama_client.SEEN_MODELS_KEY: "[]"})  # no list of another test's Ollama
 
     def _delete(self, name, client, running=True, on_disk=()):
         with mock.patch.object(ollama_client, "ensure_ollama_running", return_value=running) as start, \

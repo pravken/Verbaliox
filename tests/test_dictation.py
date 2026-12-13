@@ -120,7 +120,7 @@ class DictationTranslateTest(unittest.TestCase):
     def test_hotkey_with_translation_types_the_translation(self):
         typed, notes, saved = [], [], []
         with mock.patch.object(dictation, "_record"), \
-                mock.patch.object(dictation, "recognize", return_value=("Привет, завтра пришлю отчёт.", "gigaam-v3")), \
+                mock.patch.object(dictation, "recognize", return_value=("Привет, завтра пришлю отчёт.", "gigaam-v4")), \
                 mock.patch.object(dictation, "save_to_library", side_effect=lambda *a: saved.append(a[1:])), \
                 mock.patch.object(dictation, "type_text", side_effect=typed.append), \
                 mock.patch.object(llm, "target", return_value=_Target(answer="Hi, I will send the report tomorrow.")):
@@ -131,12 +131,12 @@ class DictationTranslateTest(unittest.TestCase):
         self.assertEqual(notes, [("Диктовка с переводом", False)])
         dictation.threading.Event().wait(0.2)  # the library copy is made in a thread of its own
         # the library keeps what was said, with the typed translation as its translation
-        self.assertEqual(saved, [("Привет, завтра пришлю отчёт.", "gigaam-v3", "en", "Hi, I will send the report tomorrow.")])
+        self.assertEqual(saved, [("Привет, завтра пришлю отчёт.", "gigaam-v4", "en", "Hi, I will send the report tomorrow.")])
 
         # the plain hotkey still types what was said
         typed.clear()
         with mock.patch.object(dictation, "_record"), \
-                mock.patch.object(dictation, "recognize", return_value=("Привет", "gigaam-v3")), \
+                mock.patch.object(dictation, "recognize", return_value=("Привет", "gigaam-v4")), \
                 mock.patch.object(dictation, "save_to_library"), \
                 mock.patch.object(dictation, "type_text", side_effect=typed.append), \
                 mock.patch.object(llm, "target") as pick:
@@ -169,7 +169,7 @@ class DictationTranslateTest(unittest.TestCase):
         fake = types.SimpleNamespace(default_microphone=lambda: mic)
         typed = []
         with mock.patch.dict(sys.modules, {"soundcard": fake}), mock.patch.object(dictation, "MAX_SEC", 0.6), \
-                mock.patch.object(dictation, "recognize", return_value=("Длинная диктовка", "gigaam-v3")), \
+                mock.patch.object(dictation, "recognize", return_value=("Длинная диктовка", "gigaam-v4")), \
                 mock.patch.object(dictation, "save_to_library"), \
                 mock.patch.object(dictation, "type_text", side_effect=typed.append):
             self.assertEqual(dictation.toggle(type_out=False), "started")
@@ -188,13 +188,13 @@ class DictationTranslateTest(unittest.TestCase):
 
         update_settings({"dictation_save": "true", "dictation_language": "ru"})
         audio = np.zeros(dictation.SR * 2, dtype=np.float32)
-        mid = dictation.save_to_library(audio, "Привет, завтра пришлю отчёт.", "gigaam-v3", "en", "Hi, I will send it tomorrow.")
+        mid = dictation.save_to_library(audio, "Привет, завтра пришлю отчёт.", "gigaam-v4", "en", "Hi, I will send it tomorrow.")
         self.addCleanup(database.delete_meeting, mid)
         m = database.get_meeting(mid)
         folder = next(f for f in database.list_folders() if f["id"] == m["folder_id"])
         self.assertEqual(folder["system_key"], "dictations")
         self.assertIn(mid, database.dictation_ids())  # not given to an agent (app/mcp_server.py)
-        self.assertEqual((m["status"], m["duration"], m["transcript_model"]), ("completed", 2.0, "gigaam-v3"))
+        self.assertEqual((m["status"], m["duration"], m["transcript_model"]), ("completed", 2.0, "gigaam-v4"))
         self.assertEqual([s["text"] for s in m["segments"]], ["Привет, завтра пришлю отчёт."])
         self.assertEqual(m["translations"]["en"]["segments"]["0"]["text"], "Hi, I will send it tomorrow.")
         self.assertTrue(Path(m["media_path"]).exists())
@@ -202,7 +202,7 @@ class DictationTranslateTest(unittest.TestCase):
 
         update_settings({"dictation_save": "false"})
         self.addCleanup(update_settings, {"dictation_save": "true"})
-        self.assertIsNone(dictation.save_to_library(audio, "текст", "gigaam-v3"))
+        self.assertIsNone(dictation.save_to_library(audio, "текст", "gigaam-v4"))
 
     def test_target_language_is_checked_when_saved(self):
         from app.settings_schema import clean
@@ -260,8 +260,10 @@ class OllamaModelsOnDiskTest(unittest.TestCase):
         from pathlib import Path
 
         from app import ollama_client
+        from app.database import update_settings
 
         init_db()
+        update_settings({ollama_client.SEEN_MODELS_KEY: "[]"})  # no list of another test's Ollama
         with tempfile.TemporaryDirectory() as d:
             man = Path(d) / "manifests"
             for rel in ("registry.ollama.ai/library/gemma4/e4b", "registry.ollama.ai/library/bge-m3/latest",

@@ -250,16 +250,16 @@ class EventBusTest(unittest.TestCase):
         database.init_db()
         m = database.create_meeting(title="t", filename="t.wav", media_path="t.wav")
         database.save_meeting_results(m["id"], segments=[{"id": 0, "start": 0, "end": 1, "text": "a", "speaker": "S"}],
-                                      speakers={}, transcript_model="gigaam-v3")
+                                      speakers={}, transcript_model="gigaam-v4")
         database.update_meeting_fields(m["id"], transcript_verified=1)
-        database.stash_transcript_for(m["id"], "gigaam-v3")  # transcribed again with the same model
+        database.stash_transcript_for(m["id"], "gigaam-v4")  # transcribed again with the same model
         self.assertFalse(database.get_meeting(m["id"])["transcript_verified"])
 
     def test_a_damaged_version_is_skipped_not_an_error(self):
         database.init_db()
         m = database.create_meeting(title="t", filename="t.wav", media_path="t.wav")
         database.save_meeting_results(m["id"], segments=[{"id": 0, "start": 0, "end": 1, "text": "a", "speaker": "S"}],
-                                      speakers={}, transcript_model="gigaam-v3")
+                                      speakers={}, transcript_model="gigaam-v4")
         database.save_transcript_version(m["id"], "large-v3", {"segments": [{"id": 0, "start": 0, "end": 1, "text": "b"}],
                                                             "speakers": {}})
         with database._db_lock:
@@ -269,9 +269,9 @@ class EventBusTest(unittest.TestCase):
             conn.commit()
             conn.close()
         self.assertFalse(database.switch_transcript_version(m["id"], "merged"))
-        self.assertEqual(database.get_meeting(m["id"])["transcript_model"], "gigaam-v3")  # left as it was
+        self.assertEqual(database.get_meeting(m["id"])["transcript_model"], "gigaam-v4")  # left as it was
         # deleting the one shown: the damaged «merged» is passed over for the next good one
-        self.assertTrue(database.delete_transcript_version(m["id"], "gigaam-v3"))
+        self.assertTrue(database.delete_transcript_version(m["id"], "gigaam-v4"))
         got = database.get_meeting(m["id"])
         self.assertEqual(got["transcript_model"], "large-v3")
         self.assertEqual([s["text"] for s in got["segments"]], ["b"])
@@ -294,9 +294,9 @@ class EventBusTest(unittest.TestCase):
 
         database.init_db()
         m = database.create_meeting(title="t", filename="t.wav", media_path="t.wav", model_name="auto")
-        app_status.set_asr_model(m["id"], "gigaam-v3")
+        app_status.set_asr_model(m["id"], "gigaam-v4")
         try:
-            self.assertEqual(database.get_meeting(m["id"])["asr_now"], "gigaam-v3")
+            self.assertEqual(database.get_meeting(m["id"])["asr_now"], "gigaam-v4")
         finally:
             app_status.set_asr_model(m["id"])
         self.assertEqual(database.get_meeting(m["id"])["asr_now"], "")
@@ -738,9 +738,9 @@ class TranscriptVersionsTest(unittest.TestCase):
             conn.execute("UPDATE meetings SET translations_json = '{\"en\": {}}', transcript_verified = 1 WHERE id = ?", (self.mid,))
             conn.commit()
             conn.close()
-        self._transcribe("gigaam-v3", "текст gigaam")
+        self._transcribe("gigaam-v4", "текст gigaam")
         m = database.get_meeting(self.mid)
-        self.assertEqual(m["transcript_model"], "gigaam-v3")
+        self.assertEqual(m["transcript_model"], "gigaam-v4")
         self.assertEqual(self._texts(), ["текст gigaam"])
         self.assertFalse(m["transcript_verified"])  # the check was of the other text
         self.assertEqual([v["model"] for v in m["transcript_versions"]], ["large-v3"])
@@ -751,7 +751,7 @@ class TranscriptVersionsTest(unittest.TestCase):
         self.assertEqual(m["speakers"]["SPEAKER_00"]["name"], "large-v3")
         self.assertTrue(m["transcript_verified"])
         self.assertEqual(m["model_name"], "large-v3")  # the next Transcribe uses it too
-        self.assertEqual([v["model"] for v in m["transcript_versions"]], ["gigaam-v3"])
+        self.assertEqual([v["model"] for v in m["transcript_versions"]], ["gigaam-v4"])
         # the search finds the text shown, not the one put aside
         hits = database.search_all_meetings("правка")
         self.assertTrue(any(h["meeting_id"] == self.mid for h in hits))
@@ -766,16 +766,16 @@ class TranscriptVersionsTest(unittest.TestCase):
 
     def test_a_model_done_again_replaces_its_stored_version(self):
         self._transcribe("large-v3", "whisper 1")
-        self._transcribe("gigaam-v3", "gigaam")
+        self._transcribe("gigaam-v4", "gigaam")
         database.switch_transcript_version(self.mid, "large-v3")
-        self._transcribe("gigaam-v3", "gigaam 2")
+        self._transcribe("gigaam-v4", "gigaam 2")
         m = database.get_meeting(self.mid)
         self.assertEqual(self._texts(), ["gigaam 2"])
         self.assertEqual([v["model"] for v in m["transcript_versions"]], ["large-v3"])
 
     def test_unknown_version_and_clearing(self):
         self._transcribe("large-v3", "whisper")
-        self._transcribe("gigaam-v3", "gigaam")
+        self._transcribe("gigaam-v4", "gigaam")
         self.assertFalse(database.switch_transcript_version(self.mid, "parakeet-v3"))
         database.clear_results(self.mid)
         m = database.get_meeting(self.mid)
@@ -784,8 +784,8 @@ class TranscriptVersionsTest(unittest.TestCase):
     def test_deleting_the_shown_transcript_shows_the_best_other(self):
         self._transcribe("large-v3-turbo", "turbo")
         self._transcribe("large-v3", "pro")
-        self._transcribe("gigaam-v3", "gigaam")
-        self.assertTrue(database.delete_transcript_version(self.mid, "gigaam-v3"))
+        self._transcribe("gigaam-v4", "gigaam")
+        self.assertTrue(database.delete_transcript_version(self.mid, "gigaam-v4"))
         m = database.get_meeting(self.mid)
         self.assertEqual((m["transcript_model"], self._texts()), ("large-v3", ["pro"]))  # more accurate than Turbo
         self.assertEqual([v["model"] for v in m["transcript_versions"]], ["large-v3-turbo"])

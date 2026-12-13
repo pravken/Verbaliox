@@ -33,7 +33,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--card", type=float, help="emulate a card with this many GB")
     ap.add_argument("--hold", type=float, help="hold exactly this many GB")
-    ap.add_argument("--asr", action="store_true", help="also load GigaAM v3 on CUDA, as during a recording")
+    ap.add_argument("--asr", action="store_true", help="also load GigaAM v4 on CUDA, as during a recording")
     args = ap.parse_args()
     if (args.card is None) == (args.hold is None):
         ap.error("give --card or --hold")
@@ -49,7 +49,7 @@ def main() -> int:
         from app import asr_onnx
 
         before = nvml_free_gb()
-        asr_onnx._load("gigaam-v3", True)
+        asr_onnx._load("gigaam-v4", True)
         time.sleep(1.0)
         asr_gb = max(0.0, before - nvml_free_gb())  # it is on the emulated card, not on top of it
     torch.zeros(1, device="cuda")  # the CUDA context first: it takes memory of its own

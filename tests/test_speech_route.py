@@ -7,10 +7,10 @@ from app import speech_route as sr
 class SpeechRouteTest(unittest.TestCase):
     """The Russian model for Russian speech, the main one for the rest (app/speech_route.py)."""
 
-    ROUTED = {"whisper_model": "large-v3-turbo", "speech_model_ru": "gigaam-v3"}
+    ROUTED = {"whisper_model": "large-v3-turbo", "speech_model_ru": "gigaam-v4"}
 
     def test_off_without_a_model_of_its_own(self):
-        for s in ({"whisper_model": "parakeet-v3"}, {"whisper_model": "gigaam-v3", "speech_model_ru": "gigaam-v3"}):
+        for s in ({"whisper_model": "parakeet-v3"}, {"whisper_model": "gigaam-v4", "speech_model_ru": "gigaam-v4"}):
             self.assertFalse(sr.routing_on(s))
             self.assertEqual(sr.default_choice(s), s["whisper_model"])
             self.assertEqual(sr.resolve(s, "auto", lambda: "ru"), (s["whisper_model"], None))
@@ -18,12 +18,12 @@ class SpeechRouteTest(unittest.TestCase):
     def test_language_of_the_recording_decides(self):
         never = lambda: self.fail("no detection when the language is known")  # noqa: E731
         self.assertEqual(sr.default_choice(self.ROUTED), "auto")
-        self.assertEqual(sr.resolve(self.ROUTED, "ru", never), ("gigaam-v3", "ru"))
+        self.assertEqual(sr.resolve(self.ROUTED, "ru", never), ("gigaam-v4", "ru"))
         self.assertEqual(sr.resolve(self.ROUTED, "en", never), ("large-v3-turbo", None))
         self.assertEqual(sr.resolve(self.ROUTED, "mixed", never), ("large-v3-turbo", None))
 
     def test_auto_listens_first(self):
-        self.assertEqual(sr.resolve(self.ROUTED, "auto", lambda: "ru"), ("gigaam-v3", "ru"))
+        self.assertEqual(sr.resolve(self.ROUTED, "auto", lambda: "ru"), ("gigaam-v4", "ru"))
         self.assertEqual(sr.resolve(self.ROUTED, "auto", lambda: "other"), ("large-v3-turbo", None))
         self.assertEqual(sr.resolve(self.ROUTED, None, lambda: None), ("large-v3-turbo", None))
 

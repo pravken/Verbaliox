@@ -25,7 +25,8 @@ _merge_lock = threading.Lock()  # one read-change-write of the list at a time
 
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _ITEM_KEYS = {"id", "question", "scope", "scopeLabel", "status", "data", "error", "at", "doneAt"}  # doneAt: when answered
-_CHAT_KEYS = {"id", "title", "created", "updated", "model", "items"}
+# meeting: the recording a conversation is about (the card «Спросить о записи» of «Итоги»)
+_CHAT_KEYS = {"id", "title", "created", "updated", "model", "items", "meeting"}
 
 
 def _clean_item(item: Any) -> Dict[str, Any]:
@@ -58,6 +59,11 @@ def _clean_chat(chat: Any) -> Dict[str, Any]:
     out = {k: v for k, v in chat.items() if k in _CHAT_KEYS}
     out["id"] = str(out["id"])[:64]
     out["title"] = str(out.get("title") or "")[:200]
+    if "meeting" in out:  # a number, or the conversation is about no recording
+        try:
+            out["meeting"] = int(out["meeting"])
+        except (TypeError, ValueError):
+            out.pop("meeting")
     items = out.get("items") or []
     if not isinstance(items, list):
         raise ValueError("Неверный формат разговора")

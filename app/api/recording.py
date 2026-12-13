@@ -1123,7 +1123,7 @@ def api_live_config(session_id: str, payload: LiveConfigPayload) -> Dict[str, An
 def api_live_models() -> Dict[str, Any]:
     from app.live_translate import model_choices
 
-    return model_choices()
+    return model_choices(known=True)  # Ollama stopped or busy: the models it has, not none
 
 @router.post("/api/live/{session_id}/stop")
 def api_live_stop(session_id: str) -> Dict[str, Any]:

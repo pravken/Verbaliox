@@ -46,7 +46,7 @@ class GpuSharingTest(unittest.TestCase):
             s = {"whisper_model": "large-v3", "device": "cuda"}
             self.assertEqual(caption_model(s, hw), "large-v3-turbo")
             self.assertEqual(caption_model({**s, "live_whisper_model": "large-v3"}, hw), "large-v3")
-            self.assertEqual(caption_model({**s, "live_whisper_model": "gigaam-v3"}, hw), "large-v3-turbo")
+            self.assertEqual(caption_model({**s, "live_whisper_model": "gigaam-v4"}, hw), "large-v3-turbo")
             installed.discard("large-v3-turbo")
             self.assertEqual(caption_model(s, hw), "large-v3")
 
@@ -473,7 +473,7 @@ class SpeechModelSettingTest(unittest.TestCase):
         from app.settings_schema import clean as validate_setting
 
         self.assertEqual(validate_setting("whisper_model", "large-v3-turbo"), "large-v3-turbo")
-        self.assertEqual(validate_setting("speech_model_ru", "gigaam-v3"), "gigaam-v3")
+        self.assertEqual(validate_setting("speech_model_ru", "gigaam-v4"), "gigaam-v4")
         self.assertEqual(validate_setting("speech_model_ru", ""), "")
         self.assertEqual(validate_setting("live_whisper_model", "auto"), "auto")
         for key in ("whisper_model", "speech_model_ru", "live_whisper_model"):
@@ -508,8 +508,8 @@ class OnnxDeleteTest(unittest.TestCase):
     def test_only_the_deleted_model_is_released(self):
         from app import asr_onnx
 
-        with mock.patch.dict(asr_onnx._loaded, {"gigaam-v3": object(), "parakeet-v3": object()}, clear=True):
-            asr_onnx.delete_model("gigaam-v3")
+        with mock.patch.dict(asr_onnx._loaded, {"gigaam-v4": object(), "parakeet-v3": object()}, clear=True):
+            asr_onnx.delete_model("gigaam-v4")
             self.assertEqual(list(asr_onnx._loaded), ["parakeet-v3"])
 
     def test_its_files_are_no_longer_taken_for_present(self):
@@ -522,10 +522,10 @@ class OnnxDeleteTest(unittest.TestCase):
         variant = {"files": ["model.onnx"]}
         with mock.patch.object(asr_onnx, "model_dir", return_value=d), \
                 mock.patch.object(asr_onnx, "_present", {("parakeet-v3", "model.onnx")}) as present:
-            self.assertTrue(asr_onnx._has_files("gigaam-v3", variant))
-            asr_onnx.delete_model("gigaam-v3")
+            self.assertTrue(asr_onnx._has_files("gigaam-v4", variant))
+            asr_onnx.delete_model("gigaam-v4")
             self.assertFalse(d.exists())
-            self.assertFalse(asr_onnx._has_files("gigaam-v3", variant))
+            self.assertFalse(asr_onnx._has_files("gigaam-v4", variant))
             self.assertEqual(present, {("parakeet-v3", "model.onnx")})  # the other model's stay
 
     def test_refused_while_live_captions_use_it(self):

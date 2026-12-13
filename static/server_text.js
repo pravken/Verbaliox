@@ -3,6 +3,7 @@
 // message missing here is shown as it is. tests/test_static_ui.py checks that every message of
 // app/ is here.
 const SERVER_TEXT_EN = {
+  "нет связи с huggingface.co: интернет недоступен или сайт заблокирован": "no connection to huggingface.co: the internet is unavailable or the site is blocked",
   "Анализ...": "Analysis...",
   "Анализ: подготовка раздела...": "Analysis: preparing the section...",
   "Анализ: с прошлой встречи...": "Analysis: since the last meeting...",

@@ -38,7 +38,7 @@ The screenshots show demo data with fictional people and meetings.
 
 ### Features
 
-- **Speech recognition** with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and Silero VAD. Models: `large-v3-turbo`, `large-v3`; GigaAM v3 and Parakeet TDT v3 on ONNX Runtime; recordings that mix languages are recognized phrase by phrase. Compute precision (`float16`, `int8_float16`, `int8`) is chosen from available VRAM, with fallback to CPU.
+- **Speech recognition** with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and Silero VAD. Models: `large-v3-turbo`, `large-v3`; GigaAM v4 and Parakeet TDT v3 on ONNX Runtime; recordings that mix languages are recognized phrase by phrase. Compute precision (`float16`, `int8_float16`, `int8`) is chosen from available VRAM, with fallback to CPU.
 - **A model per language:** Russian speech can have a model of its own (GigaAM), other languages the main one; with the language left to detection, the first minute decides.
 - **Several models, one text.** Each model's transcript of a recording is kept; the dropdown above the text switches between them. "Merge versions" makes one text from them: where the models agree, their word; the places they heard differently are chosen by the analysis model (only among the variants) and stay underlined, a click shows every model's variant.
 - **Speaker separation** by clustering SpeechBrain ECAPA-TDNN voice embeddings. Works without tokens. Optionally (Settings → Recognition), **NVIDIA Nemotron 3 Diarization** marks who speaks when across the whole recording, up to 8 speakers; it is downloaded on request and mixed people up about three times less often on test meetings. Accuracy drops with overlapping speech, very short replies, or similar voices, so check the result and fix speakers where needed.
@@ -168,7 +168,7 @@ Verbaliox has no telemetry. It connects to the internet only for these actions:
 | :--- | :--- |
 | First-time setup (the setup window, `setup.bat`) | PyPI and download.pytorch.org (Python packages); if `uv` is missing, winget (package `astral-sh.uv`) or else github.com (the pinned `uv` release archive of `astral-sh/uv`, checked by SHA-256); Python 3.11: uv downloads it from github.com (`astral-sh/python-build-standalone` releases), or winget installs it from python.org (package `Python.Python.3.11`) when uv cannot be used or Smart App Control is on; winget for Ollama when it is ticked |
 | You download a speech model (Whisper, GigaAM, Parakeet with the Silero VAD) or a speaker model | Hugging Face (`huggingface.co`); for GigaAM and Parakeet the first time also PyPI (`onnx-asr`, checked by its hash) |
-| Russian live captions or a transcription on the processor with GigaAM downloaded before version 0.9.4, once | Hugging Face: the int8 files of GigaAM v3 from the same repository and commit (e2e-CTC for the captions, e2e-RNN-T for the processor; about 450 MB); until they are there, both work as before |
+| The first start of version 0.9.16 or later with GigaAM v3 downloaded, once | Hugging Face: GigaAM v4 in its place (about 1.4 GB, `istupakov/gigaam-v4-onnx` at a fixed commit), in the background; GigaAM v3 is deleted. PyPI: `onnx-asr` 0.13 (checked by its hash) if the update did not bring it |
 | App start with an NVIDIA video card, once (Settings → Recognition, "GigaAM and Parakeet on the video card"; on by default) | PyPI: the GPU build of ONNX Runtime (`onnxruntime-gpu`, about 300 MB, checked by its hash) |
 | You import by link | The site of the link, and PyPI the first time (yt-dlp) |
 | You set a calendar link (Settings → Recording → Calendar) | That link, at most every 15 minutes, to read the calendar; within an hour before a meeting at most every 5 minutes, so a moved or cancelled meeting is seen in time |
@@ -206,7 +206,7 @@ Verbaliox's own code is released under the [MIT License](LICENSE). Models and li
 | :--- | :--- |
 | Whisper models (OpenAI) / faster-whisper | MIT |
 | Silero VAD | MIT |
-| [GigaAM v3](https://github.com/salute-developers/GigaAM) (Sber, ONNX export by istupakov) / onnx-asr | MIT |
+| [GigaAM v4](https://huggingface.co/ai-sage/GigaAM-v4) (Sber, ONNX export by istupakov) / onnx-asr | MIT |
 | [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (ONNX export by istupakov) | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/): credit "Parakeet TDT 0.6B v3 by NVIDIA" |
 | BGE-M3 embeddings (BAAI) | MIT |
 | SpeechBrain ECAPA-TDNN (`spkrec-ecapa-voxceleb`) | Apache 2.0 |
@@ -290,7 +290,7 @@ To update Python dependencies, edit `requirements.in` and regenerate the lock (c
 
 ### Возможности
 
-- **Распознавание речи**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) и Silero VAD. Модели `large-v3-turbo`, `large-v3`, а также GigaAM v3 и Parakeet TDT v3 на ONNX Runtime; записи на нескольких языках распознаются пофразово. Точность вычислений (`float16`, `int8_float16`, `int8`) подбирается под объём видеопамяти, при необходимости работа переходит на CPU.
+- **Распознавание речи**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) и Silero VAD. Модели `large-v3-turbo`, `large-v3`, а также GigaAM v4 и Parakeet TDT v3 на ONNX Runtime; записи на нескольких языках распознаются пофразово. Точность вычислений (`float16`, `int8_float16`, `int8`) подбирается под объём видеопамяти, при необходимости работа переходит на CPU.
 - **Модель под язык:** для русской речи можно выбрать отдельную модель (GigaAM), для остальных языков работает основная; если язык не указан, его определяет первая минута записи.
 - **Несколько моделей — один текст.** Расшифровка каждой модели хранится отдельно, список над текстом переключает между ними. «Свести версии» собирает из них один текст: где модели согласны — их слово, места, которые они услышали по-разному, выбирает модель анализа (только из вариантов). Такие места остаются подчёркнутыми, щелчок показывает вариант каждой модели.
 - **Разделение по спикерам**: кластеризация голосовых эмбеддингов SpeechBrain ECAPA-TDNN, без токенов. По желанию («Настройки → Распознавание») — **NVIDIA Nemotron 3 Diarization**: размечает, кто когда говорит, по всей записи сразу, до 8 участников; скачивается по запросу, на тестовых совещаниях путала людей примерно втрое реже. Точность снижается при перебиваниях, очень коротких репликах и похожих голосах, поэтому результат стоит проверять и при необходимости поправлять спикеров вручную.
@@ -419,7 +419,7 @@ start.bat
 | :--- | :--- |
 | Первичная установка (окно установки, `setup.bat`) | PyPI и download.pytorch.org (пакеты Python); если нет `uv` — winget (пакет `astral-sh.uv`), а если он не помог — github.com (закреплённый архив релиза `uv` из `astral-sh/uv`, проверка SHA-256); Python 3.11: uv скачивает его с github.com (релизы `astral-sh/python-build-standalone`), а если uv не подходит или включено Smart App Control — winget ставит его с python.org (пакет `Python.Python.3.11`); winget для Ollama, если она отмечена |
 | Вы скачиваете модель распознавания (Whisper, GigaAM, Parakeet вместе с Silero VAD) или модель спикеров | Hugging Face (`huggingface.co`); для GigaAM и Parakeet в первый раз ещё PyPI (`onnx-asr`, проверяется по хешу) |
-| Русские субтитры или расшифровка на процессоре с GigaAM, скачанной до версии 0.9.4, один раз | Hugging Face: файлы int8 GigaAM v3 из того же репозитория и коммита (e2e-CTC для субтитров, e2e-RNN-T для процессора; около 450 МБ); пока их нет, всё работает как раньше |
+| Первый запуск версии 0.9.16 или новее со скачанной GigaAM v3, один раз | Hugging Face: GigaAM v4 вместо неё (около 1,4 ГБ, `istupakov/gigaam-v4-onnx` на закреплённом коммите), в фоне; GigaAM v3 удаляется. PyPI: `onnx-asr` 0.13 (проверяется по хешу), если обновление его не принесло |
 | Запуск приложения с видеокартой NVIDIA, один раз («Настройки → Распознавание», «GigaAM и Parakeet на видеокарте»; включено по умолчанию) | PyPI: сборка ONNX Runtime для видеокарты (`onnxruntime-gpu`, около 300 МБ, проверяется по хешу) |
 | Вы импортируете запись по ссылке | Сайт ссылки, а в первый раз — PyPI (yt-dlp) |
 | Вы указали ссылку на календарь («Настройки → Запись → Календарь») | Эта ссылка, не чаще раза в 15 минут, чтобы прочитать календарь; за час до встречи — не чаще раза в 5 минут, чтобы вовремя увидеть перенос или отмену |

@@ -17,20 +17,20 @@ def _stages(m):
 
 class ProcessingHistoryTest(unittest.TestCase):
     def test_a_finished_recording_passed_every_stage(self):
-        m = {"status": "completed", "segments": [_seg(1), _seg(2, "SPEAKER_01")], "transcript_model": "gigaam-v3",
+        m = {"status": "completed", "segments": [_seg(1), _seg(2, "SPEAKER_01")], "transcript_model": "gigaam-v4",
              "transcript_at": "2026-12-03 11:35:00", "completed_at": "2026-12-03 11:41:00", "source": "recording",
              "transcript_made_with": json.dumps({"language": "ru", "denoise": True, "loudnorm": False, "vad": True,
                                                  "diarization": True, "speakers": 0}),
              "speakers": {"SPEAKER_00": {"name": "Мария"}, "SPEAKER_01": {"name": "Участник 2"}},
              "summaries": {"protocol": "## Итоги\n- да", "tldr": "Кратко", "error": ""},
-             "transcript_versions": [{"model": "gigaam-v3"}, {"model": "large-v3-turbo"}], "summary_lang": "ru"}
+             "transcript_versions": [{"model": "gigaam-v4"}, {"model": "large-v3-turbo"}], "summary_lang": "ru"}
         st = _stages(m)
         self.assertEqual([s["key"] for s in processing_history(m)["stages"]], ["sound", "text", "voices", "summary"])
         self.assertTrue(all(s["state"] == "done" for s in st.values()), st)
         self.assertFalse(st["sound"]["facts"]["loudnorm"])  # what the text was made with, not today's settings
         self.assertTrue(st["sound"]["facts"]["denoise"])
-        self.assertEqual(st["text"]["facts"]["model"], "gigaam-v3")
-        self.assertEqual(st["text"]["facts"]["versions"], ["gigaam-v3", "large-v3-turbo"])
+        self.assertEqual(st["text"]["facts"]["model"], "gigaam-v4")
+        self.assertEqual(st["text"]["facts"]["versions"], ["gigaam-v4", "large-v3-turbo"])
         self.assertEqual(st["text"]["facts"]["words"], 6)
         self.assertEqual(st["text"]["facts"]["language"], "ru")
         self.assertEqual(st["voices"]["facts"]["speakers"], 2)
@@ -85,10 +85,10 @@ class InfoHistoryApiTest(unittest.TestCase):
             m = create_meeting(title="Планёрка", filename="p.wav", media_path="p.wav")
             save_meeting_results(m["id"], speakers={"SPEAKER_00": {"id": "SPEAKER_00", "name": "Анна", "color": "#64D2FF"}},
                                  segments=[_seg(1)], summaries={"protocol": "## Итоги\n- да"}, language="ru",
-                                 transcript_model="gigaam-v3")
+                                 transcript_model="gigaam-v4")
             info = c.get(f"/api/meetings/{m['id']}/info").json()
         st = {s["key"]: s for s in info["history"]["stages"]}
-        self.assertEqual(st["text"]["facts"]["model"], "gigaam-v3")
+        self.assertEqual(st["text"]["facts"]["model"], "gigaam-v4")
         self.assertEqual(st["voices"]["facts"]["named"], ["Анна"])
         self.assertEqual(st["summary"]["state"], "done")
 

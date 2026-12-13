@@ -27,8 +27,8 @@ MERGED = "merged"
 
 # Most accurate first (WER on FLEURS, bench-report/report.md); the base and the tie-break
 _RANK = {
-    "ru": ["gigaam-v3", "large-v3", "parakeet-v3", "large-v3-turbo"],
-    "": ["parakeet-v3", "large-v3", "large-v3-turbo", "gigaam-v3"],
+    "ru": ["gigaam-v4", "large-v3", "parakeet-v3", "large-v3-turbo"],
+    "": ["parakeet-v3", "large-v3", "large-v3-turbo", "gigaam-v4"],
 }
 _LLM_BATCH = 20
 _CONTEXT_WORDS = 8

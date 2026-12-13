@@ -26,7 +26,7 @@ def _meeting(model: str, language: str = "en") -> int:
 class CaptionsHoldTest(unittest.TestCase):
     def setUp(self):
         init_db()
-        update_settings({"whisper_model": "parakeet-v3", "speech_model_ru": "gigaam-v3", "language": "auto"})
+        update_settings({"whisper_model": "parakeet-v3", "speech_model_ru": "gigaam-v4", "language": "auto"})
         self.captions = {"parakeet-v3"}
         self.gpu = False
         for target, value in (("app.live.has_sessions", lambda: bool(self.captions)),
@@ -43,7 +43,7 @@ class CaptionsHoldTest(unittest.TestCase):
     def test_parakeet_shares_its_copy_gigaam_does_not(self):
         self.assertTrue(asr_onnx.shares_live_copy("parakeet-v3"))  # both copies fp32 of the same files
         with mock.patch("app.asr_onnx._has_files", return_value=True):
-            self.assertFalse(asr_onnx.shares_live_copy("gigaam-v3"))  # CTC int8 by phrases, RNN-T int8 in the queue
+            self.assertFalse(asr_onnx.shares_live_copy("gigaam-v4"))  # CTC int8 by phrases, RNN-T int8 in the queue
         self.assertFalse(asr_onnx.shares_live_copy("large-v3-turbo"))
 
     def test_waits_while_captions_use_its_model_on_the_processor(self):
@@ -52,14 +52,14 @@ class CaptionsHoldTest(unittest.TestCase):
         self.gpu = True  # the video card takes it: no wait
         self.assertFalse(transcriber.waits_for_captions(mid))
         self.gpu = False
-        self.captions = {"gigaam-v3"}  # Russian captions by phrases: another model
+        self.captions = {"gigaam-v4"}  # Russian captions by phrases: another model
         self.assertFalse(transcriber.waits_for_captions(mid))
         self.captions = set()  # the captions ended
         self.assertFalse(transcriber.waits_for_captions(mid))
 
     def test_the_model_of_the_job_as_known_before_it_starts(self):
-        self.assertEqual(transcriber._job_model(_meeting("gigaam-v3", "ru")), "gigaam-v3")
-        self.assertEqual(transcriber._job_model(_meeting("auto", "ru")), "gigaam-v3")
+        self.assertEqual(transcriber._job_model(_meeting("gigaam-v4", "ru")), "gigaam-v4")
+        self.assertEqual(transcriber._job_model(_meeting("auto", "ru")), "gigaam-v4")
         self.assertEqual(transcriber._job_model(_meeting("auto", "en")), "parakeet-v3")
         # «auto» speech: the main model hears the language first, so it is the one loaded
         self.assertEqual(transcriber._job_model(_meeting("auto", "auto")), "parakeet-v3")
@@ -168,7 +168,7 @@ class CaptionsIdleOutTest(unittest.TestCase):
         from app import live
 
         init_db()
-        update_settings({"whisper_model": "parakeet-v3", "speech_model_ru": "gigaam-v3", "language": "auto"})
+        update_settings({"whisper_model": "parakeet-v3", "speech_model_ru": "gigaam-v4", "language": "auto"})
         self.live = live
         self.session = SimpleNamespace(id="idle-page", onnx_model="parakeet-v3", translator=mock.Mock(),
                                        touched=time.time())

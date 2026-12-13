@@ -1,5 +1,5 @@
 """
-Speech recognition with GigaAM v3 (Sber, MIT licence) and NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0),
+Speech recognition with GigaAM v4 (Sber, MIT licence) and NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0),
 both free for commercial use, run on ONNX Runtime through onnx-asr (MIT).
 
 GigaAM is the most accurate model for Russian; Parakeet is several times faster than Whisper and
@@ -17,38 +17,41 @@ import traceback
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
+from app.net_errors import download_failure
 from app.paths import MODELS_DIR
 
 ONNX_MODELS: Dict[str, Dict[str, Any]] = {
-    "gigaam-v3": {
-        "onnx_name": "gigaam-v3-e2e-rnnt",
+    "gigaam-v4": {
+        "onnx_name": "gigaam-v4-e2e-rnnt",
         # Other files of the same repository for some copies (_key), each with the files it needs; until they
         # are downloaded (_complete_async: an installation made before they were added) the copy is the main one.
-        # live: live captions by VAD phrases (app/live_phrases.py): the e2e-CTC int8 recognizes a phrase in
-        # 0.1 s with the WER of the RNN-T (bench-report/asr-2026-11.md, item 3)
-        # cpu: a job on the processor takes the e2e-RNN-T int8: the same WER, 1.6 times faster, 0.46 GB of memory
-        # instead of 1.1 (item 5); the video card keeps the main fp32 model
+        # live: live captions by VAD phrases (app/live_phrases.py): the e2e-CTC int8, WER 5.7 % against 6.1 % of
+        # GigaAM v3 in the same scheme (bench-report/models-2026-12.md)
+        # cpu: a job on the processor takes the e2e-RNN-T int8: the WER of fp32 (3.64 % against 3.69 % on FLEURS),
+        # faster and a quarter of its memory; the video card keeps the main fp32 model
         "variants": {
-            "live": {"onnx_name": "gigaam-v3-e2e-ctc", "quantization": "int8", "phrases": True,
-                     "files": ["v3_e2e_ctc.int8.onnx", "v3_e2e_ctc_vocab.txt"]},
-            "cpu": {"onnx_name": "gigaam-v3-e2e-rnnt", "quantization": "int8",
-                    "files": ["v3_e2e_rnnt_encoder.int8.onnx", "v3_e2e_rnnt_decoder.int8.onnx",
-                              "v3_e2e_rnnt_joint.int8.onnx", "v3_e2e_rnnt_vocab.txt"]},
+            "live": {"onnx_name": "gigaam-v4-e2e-ctc", "quantization": "int8", "phrases": True,
+                     "files": ["v4_ctc.int8.onnx", "v4_ctc_e2e_vocab.txt"]},
+            "cpu": {"onnx_name": "gigaam-v4-e2e-rnnt", "quantization": "int8",
+                    "files": ["v4_rnnt_encoder.int8.onnx", "v4_rnnt_e2e_decoder.int8.onnx",
+                              "v4_rnnt_e2e_joint.int8.onnx", "v4_rnnt_e2e_vocab.txt"]},
         },
-        "name": "GigaAM v3",
-        "size_mb": 1285,  # MiB as _dir_mb counts them: 1281 for the model folder downloaded on 2026-11-25
+        "name": "GigaAM v4",
+        "size_mb": 1380,  # MiB: 904 for the main fp32 model, 474 for the int8 copies (2026-12-13)
         "license": "MIT",
-        "vram_gb": 1.5,  # on the GPU (app/onnx_gpu.py)
+        # free video memory a job asks for (app/onnx_gpu.gpu_for_job): its peak at 8 phrases per batch, measured on a PC
+        # (10 min of speech): 1.3 GB of weights and the rest for the batch. v3 took 2.5 GB
+        "vram_gb": 3.6,
         "languages": ["ru"],
-        "desc_ru": "Модель Сбера (Conformer, ONNX), обученная на русской речи. Сразу расставляет пунктуацию и регистр, числа пишет цифрами. WER на FLEURS: 3,5 % — лучший результат для русского среди моделей программы (у Whisper Pro 3,8 %). Быстрая и на процессоре (≈30× реального времени), на видеокарте ≈50×. Только русский язык.",
-        "desc_en": "Sber's model (Conformer, ONNX) trained on Russian speech. Writes punctuation and capital letters itself, numbers as digits. WER on FLEURS: 3.5%, the best for Russian among the app's models (Whisper Pro: 3.8%). Fast on the CPU too (≈30× real time), ≈50× on a GPU. Russian only.",
+        "desc_ru": "Модель Сбера (ONNX), обученная на русской речи. Сразу расставляет пунктуацию и регистр, числа пишет цифрами. Самая точная для русского среди моделей программы: на FLEURS ошибок на 28 % меньше, чем у GigaAM v3 (WER 3,6 % против 5,0 % на одном наборе фраз). Быстрая и на процессоре (≈40× реального времени). Только русский язык.",
+        "desc_en": "Sber's model (ONNX) trained on Russian speech. Writes punctuation and capital letters itself, numbers as digits. The most accurate for Russian among the app's models: 28% fewer errors on FLEURS than GigaAM v3 (WER 3.6% against 5.0% on the same phrases). Fast on the CPU too (≈40× real time). Russian only.",
     },
     "parakeet-v3": {
         "onnx_name": "nemo-parakeet-tdt-0.6b-v3",
         "name": "Parakeet TDT v3",
         "size_mb": 2600,
         "license": "CC-BY-4.0 (NVIDIA)",
-        "vram_gb": 3.0,
+        "vram_gb": 5.5,  # the peak of a job, as GigaAM v4's (2.8 GB of weights)
         "languages": ["en", "ru", "de", "fr", "es", "it", "pt", "nl", "pl", "uk", "cs", "sk", "bg", "hr", "da",
                       "fi", "el", "hu", "lv", "lt", "mt", "ro", "sl", "sv", "et"],
         "desc_ru": "NVIDIA Parakeet TDT 0.6B v3 (FastConformer, ONNX): 25 европейских языков, включая русский и английский, с пунктуацией и регистром. WER на FLEURS: 5,5 % — русский, 7,8 % — английский. Быстрая на процессоре (≈23× реального времени), на видеокарте 56–72×.",
@@ -57,6 +60,10 @@ ONNX_MODELS: Dict[str, Dict[str, Any]] = {
 }
 VAD_NAME = "silero"
 MAX_PHRASE_SEC = 20.0
+# How the VAD cuts phrases: a pause of 300 ms ends one, 120 ms of padding on each side. onnx-asr up to 0.12 added
+# both paddings to the pause and took them off the shortest speech; 0.13 takes the numbers as they are, and the
+# same 300 ms cut phrases at short pauses («Группа Ээросмит» became «Group Airsmith.»). These are 0.12's values.
+VAD_OPTIONS = {"min_silence_duration_ms": 300 + 2 * 120, "min_speech_duration_ms": 250 - 2 * 120, "speech_pad_ms": 120}
 
 # _lock guards the dictionaries of the copies and is held only for a moment: a copy is loaded (tens of seconds for
 # Parakeet fp32) under its own lock (_copy_lock), so the captions' step never waits for a job loading another copy
@@ -67,7 +74,10 @@ _downloads: Dict[str, Dict[str, Any]] = {}
 
 
 # Removed models: what a setting or a recording that still names one now uses
-REPLACED = {"gigaam-v2": "gigaam-v3", "canary-v2": "parakeet-v3"}  # Canary: slower and less accurate in Russian (bench-report/)
+# GigaAM v3: v4 makes a quarter fewer errors in Russian and is faster (bench-report/models-2026-12.md)
+REPLACED = {"gigaam-v2": "gigaam-v4", "gigaam-v3": "gigaam-v4", "canary-v2": "parakeet-v3"}  # Canary: slower and less accurate in Russian (bench-report/)
+# The names of removed models, for the recordings they transcribed
+RETIRED_NAMES = {"gigaam-v2": "GigaAM v2", "gigaam-v3": "GigaAM v3", "canary-v2": "Canary 1B v2"}
 
 
 def is_onnx_model(model_id: str) -> bool:
@@ -113,12 +123,12 @@ def catalog() -> List[Dict[str, Any]]:
     return out
 
 
-ONNX_ASR_PIN = "onnx-asr==0.12.0"
+ONNX_ASR_PIN = "onnx-asr==0.13.0"
 # Packages the app installs by itself when they are missing: the exact files (PyPI wheels), so a
 # replaced package or index installs nothing (requirements.txt is checked the same way). Their
 # dependencies are in requirements.txt already, hence --no-deps.
 PINNED = {
-    "onnx-asr": ("0.12.0", "5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a"),
+    "onnx-asr": ("0.13.0", "086b6b8caf6986e23d80a992dec4066e4427df315345a0bb0f342002861141cd"),
     "yt-dlp": ("2026.8.19", "1d57897e94c6665a0a6f9bc54b34e584284e32c034ffab3a7df25d8f7b24eedf"),
 }
 
@@ -148,17 +158,34 @@ def install_pinned(package: str) -> None:
     raise RuntimeError(f"Не удалось установить {package}: " + (errors[-1] if errors else "нет uv и pip"))
 
 
-def ensure_package() -> None:
-    """Installs onnx-asr into the program's Python when it is missing (an update copied over an old
-    installation brings the code but not the new library)."""
-    import importlib
+ONNX_ASR_MIN = (0, 13)  # GigaAM v4 came in onnx-asr 0.13
+
+
+def _onnx_asr_version() -> Tuple[int, ...]:
+    """The installed onnx-asr as numbers ((0, 12, 0)); () when it is not installed."""
+    from importlib import metadata
 
     try:
-        importlib.import_module("onnx_asr")
-        return
-    except ImportError:
-        pass
+        return tuple(int(x) for x in re.findall(r"\d+", metadata.version("onnx-asr"))[:3])
+    except metadata.PackageNotFoundError:
+        return ()
+
+
+def ensure_package() -> None:
+    """Installs onnx-asr into the program's Python when it is missing or older than ONNX_ASR_MIN (an update
+    copied over an old installation brings the code but not the new library)."""
+    import importlib
+    import sys
+
+    if _onnx_asr_version() >= ONNX_ASR_MIN:
+        try:
+            importlib.import_module("onnx_asr")
+            return
+        except ImportError:
+            pass
     install_pinned("onnx-asr")
+    for name in [m for m in sys.modules if m == "onnx_asr" or m.startswith("onnx_asr.")]:
+        del sys.modules[name]  # an old version imported before is not used any more
 
 
 def _run(cmd):
@@ -186,7 +213,10 @@ def _install_commands(args=None):
 
 
 CPU_BATCH = 8   # phrases recognized at once (onnx-asr's default)
-GPU_BATCH = 32  # a GPU is faster with more at once; settings "onnx_gpu_batch" / "onnx_gpu_vad" to tune
+# Phrases per batch on the GPU; settings "onnx_gpu_batch" / "onnx_gpu_vad" to tune. 32 bought no speed and cost video
+# memory: on a PC (RTX 3090, 10 min of speech) GigaAM v4 ran x56-58 and Parakeet x76-80 at 32, 16 and 8 alike, while the
+# peak went from 3.6 to 6.1 GB (v4) and from 5.5 to 7.8 GB (Parakeet). The owner's target cards have under 10 GB
+GPU_BATCH = 8
 
 
 def gpu_tuning() -> Tuple[int, bool]:
@@ -456,6 +486,18 @@ def _settings_now() -> Dict[str, str]:
     return cached
 
 
+class _Batched:
+    """A model with its VAD that recognizes `batch` phrases at once: onnx-asr 0.13 takes the batch in each
+    recognize() call, not when the VAD is attached."""
+
+    def __init__(self, asr: Any, batch: int):
+        self.asr, self.batch = asr, batch
+
+    def recognize(self, *args: Any, **kwargs: Any) -> Any:
+        kwargs.setdefault("batch_size", self.batch)
+        return self.asr.recognize(*args, **kwargs)
+
+
 def _load(model_id: str, gpu: bool = False, live: bool = False):
     """The model and the VAD, loaded once (installing the library and downloading what is missing).
     gpu: on the video card (app/onnx_gpu.py); live: the copy for live captions and dictation (live_threads);
@@ -496,8 +538,8 @@ def _load(model_id: str, gpu: bool = False, live: bool = False):
                                   providers=onnx_gpu.providers(gpu), sess_options=opts)
         vad = onnx_asr.load_vad(VAD_NAME, _vad_dir(), providers=onnx_gpu.providers(vad_gpu),
                                 sess_options=_gpu_options() if vad_gpu else _cpu_options(cpu_n))
-        with_vad = asr.with_vad(vad, max_speech_duration_s=MAX_PHRASE_SEC, min_silence_duration_ms=300,
-                                speech_pad_ms=120, batch_size=batch).with_timestamps()
+        with_vad = _Batched(asr.with_vad(vad, max_speech_duration_s=MAX_PHRASE_SEC, **VAD_OPTIONS).with_timestamps(),
+                            batch)
         with _lock:
             if live:
                 _plain[key] = asr.with_timestamps()  # before _loaded: recognize_phrase finds it once the copy is there
@@ -509,33 +551,20 @@ def _load(model_id: str, gpu: bool = False, live: bool = False):
 # The commit each repository is downloaded from (onnx-asr itself always takes main): a rewritten or
 # replaced repository does not reach anyone until the commit here is changed and its license checked
 REVISIONS = {
-    "istupakov/gigaam-v3-onnx": "322c3b29492673eb7d0b434bfa9dfb8653e34d02",  # MIT
+    "istupakov/gigaam-v4-onnx": "a4c476374f33b39f014838dc0e7fb2232e4700d0",  # MIT
     "istupakov/parakeet-tdt-0.6b-v3-onnx": "8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce",  # CC-BY-4.0
     "istupakov/silero-vad-onnx": "b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6",  # MIT
 }
 
 
-def _pinned(resolver: Any) -> Any:
-    """onnx-asr's resolver, downloading from the commit in REVISIONS: its download steps are the
-    library's own (onnx-asr 0.12, resolver.py) with revision= added."""
-    from huggingface_hub import hf_hub_download, snapshot_download
+def _resolver(kind: str, name: str, folder: Path, offline: bool) -> Any:
+    """onnx-asr's resolver of the model (kind "asr") or the VAD ("vad"), downloading from the commit in
+    REVISIONS (onnx-asr 0.13 takes the revision itself)."""
+    from onnx_asr import model_specs
 
-    rev = REVISIONS[resolver.repo_id]
-
-    def download_config(*, local_files_only: bool) -> Path:
-        return Path(hf_hub_download(resolver.repo_id, "config.json", revision=rev, local_dir=resolver.local_dir,
-                                    local_files_only=local_files_only))
-
-    def download_model(quantization: Optional[str], *, local_files_only: bool) -> Path:
-        files = list(resolver.model_type._get_model_files(quantization).values())
-        files = [*files, *(f.removeprefix("**/") for f in files if f.startswith("**/"))]
-        files = ["config.json", "config.yaml", *files,
-                 *(str(Path(f).with_suffix(".onnx?data")) for f in files if Path(f).suffix == ".onnx")]
-        return Path(snapshot_download(resolver.repo_id, revision=rev, local_dir=resolver.local_dir,
-                                      local_files_only=local_files_only, allow_patterns=files))
-
-    resolver._download_config = download_config
-    resolver._download_model = download_model
+    create = model_specs.create_asr_resolver if kind == "asr" else model_specs.create_vad_resolver
+    resolver = create(name, local_dir=folder, offline=offline)
+    resolver.revision = REVISIONS[resolver.repo_id]
     return resolver
 
 
@@ -545,15 +574,13 @@ def fetch(model_id: str, variants: bool = True) -> bool:
     (offline=False: look in the folder, download from Hugging Face what is not there). variants: the files of
     its other copies (_variant) too; one that fails is left for later (the copy uses the main model meanwhile,
     _complete_async tries again) and False is returned. The main model or the VAD failing raises."""
-    from onnx_asr.loader import create_asr_resolver, create_vad_resolver
-
     m = ONNX_MODELS[model_id]
-    _pinned(create_asr_resolver(m["onnx_name"], model_dir(model_id), offline=False)).resolve_model()
-    _pinned(create_vad_resolver(VAD_NAME, _vad_dir(), offline=False)).resolve_model()
+    _resolver("asr", m["onnx_name"], model_dir(model_id), offline=False).resolve_model()
+    _resolver("vad", VAD_NAME, _vad_dir(), offline=False).resolve_model()
     ok = True
     for kind, v in (m.get("variants") or {}).items() if variants else ():
         try:
-            _pinned(create_asr_resolver(v["onnx_name"], model_dir(model_id), offline=False)).resolve_model(
+            _resolver("asr", v["onnx_name"], model_dir(model_id), offline=False).resolve_model(
                 quantization=v.get("quantization"))
         except Exception as e:
             print(f"[asr_onnx] {model_id}: the files of its «{kind}» copy were not downloaded: {e}", flush=True)
@@ -565,13 +592,11 @@ def _main_on_disk(model_id: str) -> bool:
     """Every file of the main model and of the VAD is in the models folder: looked up there only (offline), so
     loading needs neither the network nor _fetch_lock, which a download of the variants in the background holds."""
     try:
-        from onnx_asr.loader import create_asr_resolver, create_vad_resolver
-
         m = ONNX_MODELS[model_id]
         if not model_dir(model_id).is_dir() or not _vad_dir().is_dir():
             return False
-        create_asr_resolver(m["onnx_name"], model_dir(model_id), offline=True).resolve_model()
-        create_vad_resolver(VAD_NAME, _vad_dir(), offline=True).resolve_model()
+        _resolver("asr", m["onnx_name"], model_dir(model_id), offline=True).resolve_model()
+        _resolver("vad", VAD_NAME, _vad_dir(), offline=True).resolve_model()
         return True
     except Exception:
         return False
@@ -606,7 +631,7 @@ def release_live(model_id: str) -> bool:
 
 
 def copies() -> List[str]:
-    """The copies in memory, as keys of _key ("gigaam-v3", "gigaam-v3@gpu", "gigaam-v3@live")."""
+    """The copies in memory, as keys of _key ("gigaam-v4", "gigaam-v4@gpu", "gigaam-v4@live")."""
     with _lock:
         return sorted(_loaded)
 
@@ -851,8 +876,9 @@ def recognize_phrase(model_id: str, audio: Any) -> List[Tuple[float, float, str]
     return split_sentences_text(0.0, end, text)
 
 
-def start_download(model_id: str) -> Dict[str, Any]:
-    """Downloads the model in the background (loading it once fetches every file it needs)."""
+def start_download(model_id: str, load: bool = True) -> Dict[str, Any]:
+    """Downloads the model in the background and loads it once (load False: only its files, as in place of a
+    removed model at the start of the program)."""
     if model_id not in ONNX_MODELS:
         raise ValueError("Неизвестная модель")
     if (_downloads.get(model_id) or {}).get("active"):
@@ -861,13 +887,15 @@ def start_download(model_id: str) -> Dict[str, Any]:
 
     def work() -> None:
         try:
+            ensure_package()
             with _fetch_lock:  # every file, the variants too (_load fetches only the main model)
                 fetch(model_id)
-            _load(model_id)
+            if load:
+                _load(model_id)
             _downloads[model_id] = {"active": False, "error": ""}
         except Exception as e:
             traceback.print_exc()
-            _downloads[model_id] = {"active": False, "error": str(e)[:300]}
+            _downloads[model_id] = {"active": False, "error": download_failure(e)[:300]}
 
     threading.Thread(target=work, daemon=True, name=f"onnx_dl_{model_id}").start()
     return _downloads[model_id]
@@ -892,7 +920,7 @@ def ensure_downloaded(model_id: str, on_progress: Callable[[int], None]) -> None
             fetch(model_id)
         _downloads[model_id] = {"active": False, "error": ""}
     except Exception as e:
-        _downloads[model_id] = {"active": False, "error": str(e)[:300]}
+        _downloads[model_id] = {"active": False, "error": download_failure(e)[:300]}
         raise
     finally:
         stop.set()
@@ -953,7 +981,7 @@ def words_from_tokens(tokens: List[str], timestamps: List[float], offset: float,
     A word lasts until the next word starts (the last one until the end of the phrase)."""
     words: List[Dict[str, Any]] = []
     last: List[float] = []
-    space = True  # a space before the next piece (GigaAM v3 gives it as a separate "▁" token)
+    space = True  # a space before the next piece (GigaAM gives it as a separate "▁" token)
     for tok, ts in zip(tokens, timestamps):
         piece = tok.replace("▁", " ")
         if not piece:

@@ -302,11 +302,16 @@ function ltFocusBack(mark) {
   el?.focus({ preventScroll: true });
 }
 
+const ICON_COPY_REF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>';
+
 // The name, with the places the search found in the text under it
 function ltNameCell(m) {
   const title = libTitle(m) || m.filename || '';
   const q = LT.q.trim();
-  return `<span class="lt-name"><span class="lt-ell" title="${escapeHtml(title)}">${q ? highlightSearch(escapeHtml(title), q) : escapeHtml(title)}</span>${ltSnips(m)}</span>`;
+  const tip = escapeHtml(t('tipCopyMeetingRef'));
+  // the copy of the title, date and number (meetingRefText): at the end of the title, seen with the pointer on the row
+  const copy = `<button type="button" class="lt-copy" data-copy-ref="${m.id}" tabindex="-1" title="${tip}" aria-label="${tip}">${ICON_COPY_REF}</button>`;
+  return `<span class="lt-name"><span class="lt-name-line"><span class="lt-ell" title="${escapeHtml(title)}">${q ? highlightSearch(escapeHtml(title), q) : escapeHtml(title)}</span>${copy}</span>${ltSnips(m)}</span>`;
 }
 
 function ltSnips(m) {
@@ -1130,6 +1135,13 @@ function ltOpen(id) {
     }
     // the feature cell and the status's action; with Shift, Ctrl or ⌘ they are a click on their row (the selection).
     // The menus left open close first (the click goes no further: the document's click would close the feature menu)
+    const cp = e.target.closest('[data-copy-ref]');
+    if (cp) {
+      e.stopPropagation();
+      const m = state.meetings.find(x => x.id === Number(cp.dataset.copyRef));
+      if (m) copyText(meetingRefText(m));
+      return;
+    }
     const fp = e.target.closest('[data-ft-pick]');
     const act = e.target.closest('[data-st-act]');
     if ((fp || act) && !(e.ctrlKey || e.metaKey || e.shiftKey)) {

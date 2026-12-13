@@ -9,6 +9,7 @@ import httpx
 import huggingface_hub
 
 from app.database import MODELS_DIR, get_all_settings, update_settings
+from app.net_errors import download_failure
 
 WHISPER_CATALOG: List[Dict[str, Any]] = [
     {
@@ -43,19 +44,31 @@ WHISPER_REPLACED = {"medium": "large-v3-turbo", "small": "large-v3-turbo"}
 
 
 def remove_retired_models() -> None:
-    """Moves settings off removed models (Whisper and ONNX) and deletes their files."""
+    """Moves settings off removed models (Whisper and ONNX) and deletes their files. An ONNX model that was
+    installed has its replacement downloaded in the background right away (GigaAM v3 -> v4), so the first
+    recording after the update does not wait for it."""
     from app import asr_onnx
 
     replaced = {**WHISPER_REPLACED, **asr_onnx.REPLACED}
     settings = get_all_settings()
     changes = {k: replaced[v] for k in ("whisper_model", "live_whisper_model", "speech_model_ru") if (v := settings.get(k)) in replaced}
+    # «Все модели»: Settings tick the boxes by these ids, so a v3 left here showed v4 unticked, and the next save
+    # dropped it from the precise mode (found on a PC)
+    picked = [m.strip() for m in (settings.get("asr_ensemble_models") or "").split(",") if m.strip()]
+    if any(m in replaced for m in picked):
+        changes["asr_ensemble_models"] = ",".join(dict.fromkeys(replaced.get(m, m) for m in picked))
     if changes:
         update_settings(changes)
     for old in WHISPER_REPLACED:
         delete_whisper_model(old)
-    for old in asr_onnx.REPLACED:
+    for old, new in asr_onnx.REPLACED.items():
         if asr_onnx.model_dir(old).is_dir():
             shutil.rmtree(asr_onnx.model_dir(old), ignore_errors=True)
+            if not asr_onnx.is_installed(new):
+                try:
+                    asr_onnx.start_download(new, load=False)
+                except Exception as e:
+                    print(f"[models] {new} was not downloaded in place of {old}: {e}", flush=True)
 
 
 _WHISPER_DISPLAY_NAMES: Dict[str, str] = {
@@ -70,10 +83,12 @@ def format_whisper_model_name(model_id: str) -> str:
     raw = (model_id or "").strip()
     if not raw:
         return "Whisper"
-    from app.asr_onnx import ONNX_MODELS
+    from app.asr_onnx import ONNX_MODELS, RETIRED_NAMES
 
     if raw in ONNX_MODELS:
         return ONNX_MODELS[raw]["name"]
+    if raw in RETIRED_NAMES:  # a recording transcribed by a model replaced since keeps its name
+        return RETIRED_NAMES[raw]
     return _WHISPER_DISPLAY_NAMES.get(raw.lower(), f"Whisper {raw.replace('-', ' ').title()}")
 
 
@@ -416,12 +431,12 @@ def start_models_setup(
             _log(CANCELLED_TEXT)
             _setup_state.update({"active": False, "status": CANCELLED_TEXT, "error": "", "cancelled": True, "progress": 0})
         except Exception as e:
-            _log(f"ОШИБКА: {e}")
+            _log(f"ОШИБКА: {e}")  # the log keeps the library's own words
             _setup_state.update(
                 {
                     "active": False,
-                    "status": f"Ошибка загрузки: {e}",
-                    "error": str(e),
+                    "status": f"Ошибка загрузки: {download_failure(e)}",
+                    "error": download_failure(e),
                 }
             )
 
