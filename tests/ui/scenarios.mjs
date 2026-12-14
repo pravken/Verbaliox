@@ -901,7 +901,7 @@ await step('task calendar', async () => {
   await page.evaluate(() => { TK.scope = 'all'; switchAppView('tasks'); setTasksView('cal'); setTasksCalMode('month'); });
   await sleep(500);
   const r = await page.evaluate(() => ({
-    off: document.getElementById('tk-groups-box').classList.contains('tk-tbg-off'),
+    off: tkFilterPopHtml().includes(t('tkGroupInList')),
     today: document.querySelectorAll('#tk-cal .tk-day.tk-today').length,
     chips: [...document.querySelectorAll('#tk-cal .tk-grid .tk-cchip .tk-ctext')].map(e => e.scrollWidth <= e.clientWidth + 1),
     weekdays: document.querySelectorAll('#tk-cal .tk-week span').length,
@@ -916,7 +916,7 @@ await step('task calendar', async () => {
   expect(await page.evaluate(() => document.querySelectorAll('#tk-cal .tk-day.tk-tall').length) === 7, 'the week has not seven days');
   await page.evaluate(() => { setTasksCalMode('month'); setTasksView('list'); });
   await sleep(300);
-  expect(await page.evaluate(() => !document.getElementById('tk-groups-box').classList.contains('tk-tbg-off')
+  expect(await page.evaluate(() => !tkFilterPopHtml().includes(t('tkGroupInList'))
     && !!document.querySelector('#tk-list .tk-group.pcard .pcd-ic, #tk-list .tk-group.pcard .tk-ava')), 'the list has no group cards');
   // the names of the columns: one bar above all the cards, each name over its column (the summary folded:
   // room for the grid); «Колонки» adds a column to the bar and the rows alike; the cards have no bar
@@ -1400,6 +1400,15 @@ await step('studio options rail', async () => {
 const callsStatus = supported => page.route('**/api/calls/status', r => r.fulfill({ status: 200, contentType: 'application/json',
   body: JSON.stringify({ supported, running: supported, mic_now: [] }) }));
 // what a wizard step routed and left open is undone even when it failed (it stood over the later steps)
+// «Задачи»: a choice in the panel of «Фильтры» (it stays open after a choice: Esc closes it, so the list is not covered)
+const tkPick = async (k, v) => {
+  if (!(await page.$('#tk-flt-pop'))) { await page.click('#tk-filter-btn'); await sleep(200); }
+  await page.click(`#tk-flt-pop [data-fk="${k}"][data-fv="${v}"]`);
+  await sleep(150);
+  await page.keyboard.press('Escape');
+  await sleep(150);
+};
+
 const wizardDone = async () => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.evaluate(() => document.getElementById('first-run-wizard')?.remove()).catch(() => {});
@@ -1978,6 +1987,31 @@ await step('records: one «Фильтры» panel for the kind, the feature, the
   await page.click('#lt-bar .lt-fchip'); await sleep(250);
   expect(JSON.stringify((await bar()).chips) === '["lt-filter-btn"]', '✕ of the grouping did not take it away');
   await page.evaluate(() => { ltSave({ group: 'day' }); renderLibTable(); });
+});
+
+await step('tasks: the same «Фильтры» as in «Записи», at the same place', async () => {
+  await page.evaluate(() => { switchAppView('libtable'); LT.chip = 'all'; ltSave({ feature: '', folderFilter: '', group: 'none' }); renderLibTable(); });
+  await sleep(400);
+  const rec = await page.evaluate(() => { const r = document.getElementById('lt-filter-btn').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.height)]; });
+  await page.evaluate(() => { TK.scope = null; TK.filter = 'open'; TK.people = []; TK.by = 'due'; switchAppView('tasks'); setTasksView('list'); });
+  await sleep(600);
+  const r = await page.evaluate(() => ({ btn: (r => [Math.round(r.left), Math.round(r.top), Math.round(r.height)])(document.getElementById('tk-filter-btn').getBoundingClientRect()),
+    chips: [...document.querySelectorAll('#tk-fl .lt-chip')].map(b => b.id || b.textContent.replace('✕', '').trim()) }));
+  expect(JSON.stringify(r.btn) === JSON.stringify(rec), `«Фильтры» of «Задачи» ${JSON.stringify(r.btn)} is not where «Записи» has it ${JSON.stringify(rec)}`);
+  expect(JSON.stringify(r.chips) === '["tk-filter-btn"]', `the bar of «Задачи» with nothing chosen: ${JSON.stringify(r.chips)}`);
+  await page.click('#tk-filter-btn'); await sleep(300);
+  const titles = await page.$$eval('#tk-flt-pop .lt-fcol-t', els => els.map(e => e.textContent.trim()));
+  expect(JSON.stringify(titles) === '["Чьи задачи","Состояние","Люди","Группировка"]', `the columns: ${titles}`);
+  await page.click('#tk-flt-pop [data-fk="scope"][data-fv="all"]'); await sleep(200);
+  await page.click('#tk-flt-pop [data-fk="group"][data-fv="person"]'); await sleep(200);
+  const after = await page.evaluate(() => ({ open: !!document.getElementById('tk-flt-pop'), scope: TK.scope, by: TK.by,
+    chips: [...document.querySelectorAll('#tk-fl .lt-chip')].map(b => b.id || b.textContent.replace('✕', '').trim()) }));
+  expect(after.open && after.scope === 'all' && after.by === 'person' && JSON.stringify(after.chips) === '["tk-filter-btn","Все задачи","Группировка: по людям"]',
+    `two choices in a row: ${JSON.stringify(after)}`);
+  await page.keyboard.press('Escape'); await sleep(200);
+  await page.click('#tk-fl .lt-fchip'); await sleep(200);
+  expect(await page.evaluate(() => TK.scope === null && !document.getElementById('tk-flt-pop')), '✕ of «Все задачи» or Esc');
+  await page.evaluate(() => { TK.by = 'due'; renderTasks(); });
 });
 
 await step('records process pending', async () => {
@@ -5546,7 +5580,7 @@ await step('tasks: no name, the summary by person', async () => {
     const rows = [...document.querySelectorAll('#tk-list .tk-prow')];
     const got = Object.fromEntries(rows.map(row => [row.dataset.person, { open: +row.children[3].textContent, over: +row.children[4].textContent }]));
     return { ask: (document.querySelector('#tk-list .tk-meask')?.textContent || '').includes('Чтобы видеть свои задачи, выберите своё имя'),
-      scope: document.querySelector('#tk-filters .tk-chip.tk-on')?.dataset.scope, want, got,
+      scope: tkScope(), want, got,
       keys: rows.map(row => row.dataset.person), taskRows: document.querySelectorAll('#tk-list .tk-row[data-tid]').length };
   });
   expect(r.ask, 'no prompt to choose one\'s name');
@@ -5577,7 +5611,7 @@ await step('tasks: no name, the summary by person', async () => {
   await page.click('#tk-list .tk-prow[data-person="анна"] .tk-pchev');
   await until(() => !document.querySelector('#tk-list .tk-ptasks'), 'the chevron did not fold the row', 3000);
   // «Мои» without a name: the prompt only
-  await page.click('#tk-filters .tk-chip[data-scope="mine"]');
+  await tkPick('scope', 'mine');
   await until(() => document.querySelector('#tk-list .tk-meask') && !document.querySelector('#tk-list .tk-row'), '«Мои» without a name shows tasks', 3000);
 });
 
@@ -5591,7 +5625,7 @@ await step('tasks: my own first', async () => {
     return { who: shown.map(x => x.who), n: shown.length, want: TK.data.tasks.filter(x => x.who === 'Мария' && x.status !== 'done').length,
       first: document.querySelector('#tk-list .tk-group')?.classList.contains('pcard-over'),
       fold: document.querySelector('#tk-list .tk-fold .pcd-n')?.textContent, foldRows: document.querySelectorAll('#tk-list .tk-fold .tk-row').length,
-      head: document.getElementById('tk-sub').textContent, chip: document.querySelector('#tk-filters .tk-chip[data-scope="mine"] .tk-chip-n')?.textContent };
+      head: document.getElementById('tk-sub').textContent, chip: (() => { const d = document.createElement('div'); d.innerHTML = tkFilterPopHtml(); return d.querySelector('[data-fk="scope"][data-fv="mine"] .lt-fo-n')?.textContent; })() };
   });
   expect(r.n === r.want && r.who.every(w => w === 'Мария'), `«Мои» holds others' tasks: ${JSON.stringify(r)}`);
   expect(r.first, 'the overdue ones are not first');
@@ -5600,16 +5634,16 @@ await step('tasks: my own first', async () => {
   await page.click('#tk-list .tk-fold .tk-fold-btn');
   await until(() => document.querySelectorAll('#tk-list .tk-fold .tk-row.tk-done').length === 1, '«Выполнено» did not unfold', 3000);
   // «Жду от других»: what Мария asked others for
-  await page.click('#tk-filters .tk-chip[data-scope="waiting"]');
+  await tkPick('scope', 'waiting');
   await sleep(200);
   const w = await page.evaluate(() => [...document.querySelectorAll('#tk-list .tk-row[data-tid]')].map(row => TK.data.tasks.find(x => x.id === +row.dataset.tid)?.what).sort());
   expect(JSON.stringify(w) === JSON.stringify(['Прислать смету', 'Проверить договор']), `«Жду от других»: ${w}`);
   // «Остальные»: no row of hers; «Все задачи» the full list
-  await page.click('#tk-filters .tk-chip[data-scope="others"]');
+  await tkPick('scope', 'others');
   await until(() => document.querySelector('#tk-list .tk-prow'), 'no summary in «Остальные»', 3000);
-  expect(await page.evaluate(() => !document.querySelector('#tk-list .tk-prow[data-person="мария"]') && document.getElementById('tk-status-box').classList.contains('tk-tbg-off')),
+  expect(await page.evaluate(() => !document.querySelector('#tk-list .tk-prow[data-person="мария"]') && tkFilterPopHtml().includes(t('tkStatusInSum'))),
     'the user has a row among the others, or the state is not greyed in the summary');
-  await page.click('#tk-filters .tk-chip[data-scope="all"]');
+  await tkPick('scope', 'all');
   await until(() => document.querySelectorAll('#tk-list .tk-row[data-tid]').length === TK.data.tasks.filter(x => x.status !== 'done').length, '«Все задачи» is not the full list', 3000);
   if (shots) await page.screenshot({ path: `${shots}/tasks-mine.png` });
   await page.evaluate(async () => {

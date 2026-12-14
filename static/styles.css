@@ -2907,10 +2907,12 @@ html[data-ui-level="basic"] .lt-hrow .lt-cbx, html[data-ui-level="basic"] .lt-ro
 .lt-fo.on { background: rgb(var(--accent-rgb) / 0.16); color: var(--accent-text); }
 .lt-fo-n { margin-left: auto; padding-left: 8px; font-variant-numeric: tabular-nums; color: var(--hc-dim, #8E8E93); }
 .lt-fo.on .lt-fo-n { color: inherit; }
+.lt-fcol-cap { margin: 8px 8px 2px; font-size: var(--fs-label, 11.5px); color: var(--hc-dim, #8E8E93); }
+.lt-fcol-cap:first-child { margin-top: 0; }
 .lt-fcol-off { padding: 4px 8px; font-size: var(--fs-caption); line-height: 1.4; color: var(--hc-dim, #8E8E93); }
 .lt-fltpop .lt-colpop-f { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .lt-flt-fl { display: flex; gap: 6px; }
-#lt-filter-btn svg:first-child { flex: none; }
+.vx-flt-btn svg:first-child { flex: none; }
 .lt-fchip { gap: 6px; padding-right: 8px; }
 .lt-fx { flex: none; font-size: 10px; opacity: 0.7; }
 .lt-fchip:hover .lt-fx { opacity: 1; }
@@ -4391,7 +4393,7 @@ html[data-ui-level="basic"] .td-body .td-cards { display: flex; align-items: str
 :is(#tasks-view, #people-view, #dashboard-view) .tk-head-lt .tk-sub { font-size: var(--fs-ui); }
 .tk-head-ic { flex: none; width: 36px; height: 36px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: rgb(var(--accent-rgb) / 0.14); color: var(--accent-text); }
 :is(#tasks-view, #people-view) .tk-head-lt .tk-search { border-radius: 8px; }
-#tasks-view .tk-bar { display: flex; align-items: center; gap: 6px; height: 36px; min-height: 0; flex: none; flex-wrap: nowrap; margin: 0 24px 8px; padding: 0; font-size: var(--fs-ui); background: none; border: 0; }
+#tasks-view .tk-bar { position: relative; display: flex; align-items: center; gap: 6px; height: 36px; min-height: 0; flex: none; flex-wrap: nowrap; margin: 0 24px 8px; padding: 0; font-size: var(--fs-ui); background: none; border: 0; }
 .tk-fl { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; }
 .tk-fr { flex: none; display: flex; align-items: center; gap: 6px; }
 .tk-fl .tk-filters { flex-wrap: nowrap; }

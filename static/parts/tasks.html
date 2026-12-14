@@ -26,20 +26,9 @@
       </header>
 
       <div class="tk-bar">
-        <div class="tk-fl">
-        <div id="tk-filters" class="tk-filters" role="group" data-i18n-aria="tkScopeLabel" aria-label="Чьи задачи"></div>
-        <span class="tk-vsep" aria-hidden="true"></span>
-        <div class="tk-ppl-wrap">
-          <button id="tk-ppl-btn" class="tk-chip" data-click="openTasksPeopleMenu" data-click-args='[{"$": "event"}]' aria-haspopup="true"></button>
-          <button id="tk-ppl-clear" class="tk-x hidden" data-click="clearTasksPeople" data-i18n-title="tkPeopleClear" title="Сбросить фильтр по людям">✕</button>
-        </div>
-        <!-- The state of the tasks (open, overdue, done, all): greyed in the summary by person, its place kept -->
-        <span id="tk-status-box" class="tk-tbg">
-          <button id="tk-status-btn" class="tk-chip" data-click="openTasksStatusMenu" data-click-args='[{"$": "event"}]' aria-haspopup="menu" data-i18n-aria="tkStatusLabel" aria-label="Состояние задач"></button></span>
-        <!-- The grouping of the list, as «По дням ▾» in «Записи»: greyed in the calendar, its place kept -->
-        <span id="tk-groups-box" class="tk-tbg">
-          <button id="tk-group-btn" class="tk-chip" data-click="openTasksGroupMenu" data-click-args='[{"$": "event"}]' aria-haspopup="menu" data-i18n-aria="tkGroupLabel" aria-label="Группировка"></button></span>
-        </div>
+        <!-- «Фильтры ▾» and the filters in force (renderTasksBar), as in «Записи»: whose tasks, their state, the people and
+             the grouping are the columns of one panel -->
+        <div id="tk-fl" class="tk-fl"></div>
         <div class="tk-fr">
         <!-- The view as in «Записи»: one switch without a caption; the grouping is a chip on the left -->
         <span id="tk-views" class="tk-seg" role="radiogroup" data-i18n-aria="tkViewLabel" aria-label="Вид"></span>
