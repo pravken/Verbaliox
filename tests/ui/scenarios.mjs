@@ -1648,7 +1648,8 @@ await step('first run wizard, no analysis', async () => {
     expect(!(await page.$('#first-run-wizard button[data-pick="ai:cloud"]')), 'the cloud choice is still offered');
     await page.click('#first-run-wizard button[data-pick="ai:none"]');
     for (let i = 0; i < 5; i++) await page.click('#first-run-wizard button[data-a="next"]');
-    await sleep(800);
+    // the answer, not a fixed pause: on a loaded CI runner it came after 0.8 s and read as «HTTP 0»
+    for (let i = 0; i < 100 && !status; i++) await sleep(100);
   } finally {
     page.off('response', watch);
     await wizardDone();
