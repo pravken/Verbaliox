@@ -1911,16 +1911,16 @@ await step('records: recording date and date added', async () => {
   // stays together under today)
   const groupOf = () => page.evaluate(() => {
     const m = state.meetings.find(x => x.recorded_from === 'meta');
-    return { chip: document.querySelector('#lt-group-btn').textContent.trim(), group: ltPrefs().group,
+    return { chip: ([...document.querySelectorAll('#lt-bar .lt-fchip')].find(b => b.textContent.startsWith('Группировка')) || { textContent: '' }).textContent.replace('✕', '').trim(), group: ltPrefs().group,
       title: (ltGroups(ltSorted(state.meetings.filter(x => ltMatches(x)))).find(g => g[2].some(x => x.id === m.id)) || [])[1],
       added: libDateLabel(m.created_at.slice(0, 10), 'day'), recorded: libDateLabel(m.recorded_at.slice(0, 10), 'day') };
   });
   const ga = await groupOf();
-  expect(ga.group === 'added' && ga.chip === 'По дням добавления' && ga.title === ga.added && ga.added !== ga.recorded, `grouped by the day added: ${JSON.stringify(ga)}`);
+  expect(ga.group === 'added' && ga.chip === 'Группировка: по дням добавления' && ga.title === ga.added && ga.added !== ga.recorded, `grouped by the day added: ${JSON.stringify(ga)}`);
   await page.click('#lt-body .lt-hc[data-col="date"]');
   await sleep(200);
   const gd = await groupOf();
-  expect(gd.group === 'day' && gd.chip === 'По дням записи' && gd.title === gd.recorded, `grouped by the day recorded: ${JSON.stringify(gd)}`);
+  expect(gd.group === 'day' && gd.chip === 'Группировка: по дням записи' && gd.title === gd.recorded, `grouped by the day recorded: ${JSON.stringify(gd)}`);
   await page.evaluate(() => { ltSave({ sort: 'date', dir: 'desc', group: 'day' }); renderLibTable(); });
   // «Сведения» of that recording
   const info = await page.evaluate(async () => {
@@ -1938,6 +1938,48 @@ await step('records: recording date and date added', async () => {
 // «Обработать всё» in the head of «Записи», the status's «Распознать» / «Анализ» and the feature cell's «Выбрать
 // фичу» on hover and focus, in the same place (no width changes). CI has no models: the routes are answered here,
 // and the recordings without a text or an analysis are made in the page only
+await step('records: one «Фильтры» panel for the kind, the feature, the folder and the grouping', async () => {
+  // asked by the user: «С итогами», «Не расшифрованы», «Видео», «Фича», «Папка» and «Без групп» were six buttons of the
+  // bar, and «Без групп» did not say what it was
+  await page.evaluate(() => { switchAppView('libtable'); LT.chip = 'all'; ltSave({ view: 'table', feature: '', folderFilter: '', group: 'none' }); renderLibTable(); });
+  await sleep(300);
+  const bar = () => page.evaluate(() => ({ chips: [...document.querySelectorAll('#lt-bar .lt-fl .lt-chip')].map(b => b.id || b.textContent.replace('✕', '').trim()),
+    tops: [...document.querySelectorAll('#lt-bar .lt-fl .lt-chip')].map(b => Math.round(b.getBoundingClientRect().top)), shown: LT.ids.length,
+    open: !!document.getElementById('lt-flt-pop') }));
+  const b0 = await bar();
+  expect(JSON.stringify(b0.chips) === '["lt-filter-btn"]', `the bar without a filter: ${JSON.stringify(b0)}`);
+  await page.click('#lt-filter-btn'); await sleep(300);
+  const pop = await page.evaluate(() => {
+    const el = document.getElementById('lt-flt-pop'), r = el.getBoundingClientRect(), b = document.getElementById('lt-filter-btn').getBoundingClientRect();
+    return { titles: [...el.querySelectorAll('.lt-fcol-t')].map(x => x.textContent.trim()), left: Math.round(r.left - b.left), below: Math.round(r.top - b.bottom),
+      inside: r.right <= innerWidth && r.bottom <= innerHeight };
+  });
+  expect(JSON.stringify(pop.titles) === '["Записи","Фича","Папка","Группировка"]' && pop.left === 0 && pop.below > 0 && pop.below < 12 && pop.inside,
+    `the panel: ${JSON.stringify(pop)}`);
+  await page.click('#lt-flt-pop [data-fk="chip"][data-fv="summary"]'); await sleep(250);
+  await page.click('#lt-flt-pop [data-fk="group"][data-fv="folder"]'); await sleep(250);
+  const b1 = await bar();
+  const want = await page.evaluate(() => state.meetings.filter(m => m.has_summary).length);
+  expect(b1.open && JSON.stringify(b1.chips) === '["lt-filter-btn","С итогами","Группировка: по папкам"]' && b1.shown === want && new Set(b1.tops).size === 1,
+    `two choices in a row, the panel open: ${JSON.stringify(b1)}, ${want} with a summary`);
+  expect((await page.textContent('#lt-filter-btn')).includes('1'), 'the button does not count the filter in force (the grouping is no filter)');
+  const gap = await page.evaluate(() => { const r = document.getElementById('lt-bar').getBoundingClientRect(); return [r.left + r.width * 0.6, r.top + r.height / 2]; });
+  await page.mouse.click(gap[0], gap[1]); await sleep(250);  // the empty middle of the bar
+  expect(!(await bar()).open, 'a click outside did not close the panel');
+  await page.click('#lt-bar .lt-fchip'); await sleep(250);
+  const b2 = await bar();
+  expect(JSON.stringify(b2.chips) === '["lt-filter-btn","Группировка: по папкам"]' && b2.shown === b0.shown, `✕ of «С итогами»: ${JSON.stringify(b2)}`);
+  await page.click('#lt-filter-btn'); await sleep(250);
+  await page.click('#lt-flt-pop [data-fk="chip"][data-fv="video"]'); await sleep(250);
+  await page.click('#lt-flt-pop [data-flt-reset]'); await sleep(250);
+  await page.keyboard.press('Escape'); await sleep(200);
+  const b3 = await bar();
+  expect(JSON.stringify(b3.chips) === '["lt-filter-btn","Группировка: по папкам"]' && !b3.open, `«Сбросить фильтры» (the grouping stays) and Esc: ${JSON.stringify(b3)}`);
+  await page.click('#lt-bar .lt-fchip'); await sleep(250);
+  expect(JSON.stringify((await bar()).chips) === '["lt-filter-btn"]', '✕ of the grouping did not take it away');
+  await page.evaluate(() => { ltSave({ group: 'day' }); renderLibTable(); });
+});
+
 await step('records process pending', async () => {
   await page.evaluate(() => switchAppView('libtable'));
   await until(() => !document.getElementById('libtable-view').classList.contains('hidden') && document.querySelector('#lt-body .lt-row'), 'records did not open');
@@ -4150,8 +4192,8 @@ await step('features drawer', async () => {
   await poll(() => document.getElementById('ft-drawer').classList.contains('hidden'), 'Esc did not close the drawer');
   // «Записи»: «Фича ▾»
   await page.evaluate(() => switchAppView('libtable')); await sleep(600);
-  await page.click('#lt-feature-btn'); await sleep(250);
-  await page.click('#text-menu button:has-text("Управлять фичами")');
+  await page.click('#lt-filter-btn'); await sleep(250);
+  await page.click('#lt-flt-pop [data-flt-features]');
   await poll(() => featureDrawerOpen(), '«Управлять фичами…» of «Записи» did not open the drawer');
   expect(await page.evaluate(() => document.querySelector('#ft-dr-list .ft-dr-on')?.textContent.includes('Окно фич 2')), 'the chosen feature was lost');
   // «Словарь»: the card stays, «В отдельном окне» opens and a second press closes (the drawer covers the button:

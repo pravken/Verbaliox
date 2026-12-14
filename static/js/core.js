@@ -1215,6 +1215,7 @@ const VX_LAYERS = [
     document.getElementById('hm-day-btn')?.setAttribute('aria-expanded', 'false');
   }, '#hm-day-pop'],
   ['lt-cols', vxTry(() => LT.colsOpen), vxCall('closeLibTableColumnsMenu'), '#lt-cols-pop'],
+  ['lt-flt', vxTry(() => LT.fltOpen), vxCall('closeLibTableFilter'), '#lt-flt-pop'],
   ['q-pop', vxTry(() => qd.open), vxCall('closeQueueDrawer'), '#q-pop'],
   ['md-pop', vxTry(() => md.open), vxCall('closeModelsDrawer'), '#md-pop'],
   ['nt-pop', vxTry(() => nt.open), vxCall('closeNoticeDrawer'), '#nt-pop'],
