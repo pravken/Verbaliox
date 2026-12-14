@@ -101,7 +101,10 @@ class DevicesTest(unittest.TestCase):
         cap, data, sr = _record(_fake({"dev": a}, others), [(0.6, lambda: others.append(b)), (0.9, None)])
         self.assertEqual(cap.switches, 1)
         self.assertAlmostEqual(float(data[int(0.2 * sr), 0]), 0.1, places=3)
-        self.assertAlmostEqual(float(data[-int(0.3 * sr), 0]), 0.6, places=2)  # the new device's sound joined
+        # the new device's sound joined: somewhere after it was plugged in, not at one sample of the very end, which
+        # the mix leaves silent when a device's block is late at the stop (WAIT_SEC; a loaded CI runner)
+        after = [float(x) for x in data[int(0.9 * sr):, 0]]
+        self.assertTrue(any(abs(x - 0.6) < 0.01 for x in after), f"no A + B after the plug-in: {sorted(set(round(x, 2) for x in after))}")
         self.assertAlmostEqual(len(data) / sr, 1.5, delta=0.35)
 
     def test_an_unplugged_device_leaves_silence_and_the_recording_goes_on(self):
