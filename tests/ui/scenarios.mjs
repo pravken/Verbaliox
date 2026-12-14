@@ -4366,6 +4366,8 @@ await step('analysis language chip', async () => {
   });
   await page.evaluate(() => { window.__aiAvailable = aiAvailable; window.aiAvailable = () => true; });  // no Ollama here
   try {
+    // as after an answer of another route put in place of the recording: no analysis_lang_next in it
+    await page.evaluate(() => { delete state.activeMeeting.analysis_lang_next; });
     await page.click('#an-lang-chip');
     await until(() => !!document.querySelector('#text-menu'), 'the list of languages did not open');
     const items = await page.$$eval('#text-menu button', els => els.map(e => e.textContent.trim()));
