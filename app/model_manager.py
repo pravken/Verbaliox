@@ -61,6 +61,12 @@ def remove_retired_models() -> None:
         update_settings(changes)
     for old in WHISPER_REPLACED:
         delete_whisper_model(old)
+    for mid, names in asr_onnx.OBSOLETE_FILES.items():
+        for name in names:
+            try:
+                (asr_onnx.model_dir(mid) / name).unlink(missing_ok=True)
+            except OSError as e:  # in use: next time
+                print(f"[models] {mid}/{name} was not deleted: {e}", flush=True)
     for old, new in asr_onnx.REPLACED.items():
         if asr_onnx.model_dir(old).is_dir():
             shutil.rmtree(asr_onnx.model_dir(old), ignore_errors=True)

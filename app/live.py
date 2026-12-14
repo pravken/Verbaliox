@@ -8,7 +8,7 @@ the end of the window are final: they are kept, their audio is dropped and, if a
 translated by Ollama in the background. The rest of the window is shown as a draft line.
 
 Russian speech with GigaAM goes by VAD phrases instead (app/live_phrases.py): only the phrase being spoken is
-recognized, by the GigaAM v4 e2e-CTC int8, and it is final once after a pause. English and the other languages
+recognized, by the GigaAM v4 e2e-RNN-T int8, and it is final once after a pause. English and the other languages
 keep the window for the final lines (Parakeet: the phrases without context lose 6–9 points of WER,
 bench-report/asr-2026-11.md); between the window's runs the VAD follows the speech too and only the phrase being
 spoken is recognized for the draft line, every 0.3 s or more (live_phrases.SpeechFollow, DraftPace). The window and

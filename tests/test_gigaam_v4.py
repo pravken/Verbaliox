@@ -128,5 +128,26 @@ class ReplacedV3Test(unittest.TestCase):
         self.assertEqual(got, ["gigaam-v4"])
 
 
+class CaptionsCopyTest(unittest.TestCase):
+    def test_the_captions_take_the_rnnt_not_the_letter_ctc(self):
+        # v4's e2e-CTC writes letter by letter and dropped letters in quick live speech («осталас», «целомко»)
+        live = asr_onnx.ONNX_MODELS["gigaam-v4"]["variants"]["live"]
+        self.assertEqual((live["onnx_name"], live["quantization"], live["phrases"]), ("gigaam-v4-e2e-rnnt", "int8", True))
+        self.assertEqual(live["files"], asr_onnx.ONNX_MODELS["gigaam-v4"]["variants"]["cpu"]["files"])  # nothing more to download
+
+    def test_the_ctc_of_0_9_16_is_deleted_at_the_start(self):
+        from app.database import init_db
+        from app.model_manager import remove_retired_models
+
+        init_db()
+        root = tests.temp_dir(self)
+        (root / "gigaam-v4").mkdir()
+        for name in ("v4_ctc.int8.onnx", "v4_ctc_e2e_vocab.txt", "v4_rnnt_encoder.int8.onnx"):
+            (root / "gigaam-v4" / name).write_bytes(b"x")
+        with mock.patch.object(asr_onnx, "model_dir", lambda mid: root / mid):
+            remove_retired_models()
+        self.assertEqual(sorted(p.name for p in (root / "gigaam-v4").iterdir()), ["v4_rnnt_encoder.int8.onnx"])
+
+
 if __name__ == "__main__":
     unittest.main()

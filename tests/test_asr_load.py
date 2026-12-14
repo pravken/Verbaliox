@@ -80,7 +80,6 @@ class OfflineLoadTest(unittest.TestCase):
             asr_onnx._load("gigaam-v4")
             asr_onnx._load("gigaam-v4", live=True)
         complete.assert_called_with("gigaam-v4")  # the int8 files: in the background
-        self.assertNotIn(("gigaam-v4-e2e-ctc", "int8"), [a[:2] for a in self.res.asked])
         self.assertNotIn(("gigaam-v4-e2e-rnnt", "int8"), [a[:2] for a in self.res.asked])
         got = [(c.args[0], c.kwargs.get("quantization")) for c in self.fake.load_model.call_args_list]
         self.assertEqual(got, [("gigaam-v4-e2e-rnnt", None), ("gigaam-v4-e2e-rnnt", None)])  # fp32 meanwhile
@@ -104,13 +103,13 @@ class OfflineLoadTest(unittest.TestCase):
             asr_onnx._load("gigaam-v4")
         online = [a[:2] for a in self.res.asked if not a[2]]
         self.assertIn(("gigaam-v4-e2e-rnnt", None), online)
-        self.assertNotIn(("gigaam-v4-e2e-ctc", "int8"), online)
+        self.assertNotIn(("gigaam-v4-e2e-rnnt", "int8"), online)
 
     def test_a_variant_that_fails_leaves_the_main_model(self):
         self.assertFalse(asr_onnx.fetch("gigaam-v4"))  # offline: the int8 files fail, nothing is raised
         self.res.online = True
         self.assertTrue(asr_onnx.fetch("gigaam-v4"))
-        self.assertIn(("gigaam-v4-e2e-ctc", "int8"), self.res.on_disk)
+        self.assertIn(("gigaam-v4-e2e-rnnt", "int8"), self.res.on_disk)
 
 
 class PreloadDeadlockTest(unittest.TestCase):
