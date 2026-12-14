@@ -6,6 +6,38 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 Описание каждой версии берётся отсюда в страницу релиза (раздел с её номером): сначала английский, затем
 русский. Бета-версии (`vX.Y.Z-beta.N`) показывают раздел своей будущей версии.
 
+## 0.9.17 — English
+
+### Speech recognition
+
+- **Russian live captions and dictation no longer drop letters in quick speech** («осталас» for «осталась»). In
+  0.9.16 they took GigaAM v4's variant that writes letter by letter and loses letters when speech is fast; they now
+  take the same model as a transcription on the processor: on fast speech it makes up to 40 % fewer errors, the captions
+  come as quickly as before, and nothing more is downloaded. The unused files of 0.9.16 (240 MB) are deleted at the
+  first start.
+- **A transcription on the processor no longer waits for the end of live captions** with GigaAM: the two copies take
+  about 1 GB together.
+
+### Analysis
+
+- **«Default» in the analysis language menu always shows its language**: after a speaker was renamed it could show
+  «Default» alone.
+
+## 0.9.17
+
+### Распознавание речи
+
+- **Русские субтитры и диктовка больше не теряют буквы в быстрой речи** («осталас» вместо «осталась»). В 0.9.16 они
+  работали на варианте GigaAM v4, который пишет текст по буквам и при быстрой речи их пропускает; теперь — на той же
+  модели, что и расшифровка на процессоре: на быстрой речи ошибок до 40 % меньше, субтитры приходят так же быстро,
+  а скачивать ничего не нужно. Ненужные файлы 0.9.16 (240 МБ) удаляются при первом запуске.
+- **Расшифровка на процессоре больше не ждёт конца субтитров** с GigaAM: две копии вместе занимают около 1 ГБ.
+
+### Анализ
+
+- **«По умолчанию» в меню языка анализа всегда показывает свой язык**: после переименования говорящего там могло
+  остаться просто «По умолчанию».
+
 ## 0.9.16 — English
 
 ### Speech recognition
