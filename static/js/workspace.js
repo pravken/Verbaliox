@@ -338,13 +338,6 @@ function renderTxModelBar() {
   document.getElementById('tx-rc-prog').classList.toggle('hidden', !progress);
   document.getElementById('tx-quick').classList.toggle('hidden', !shown);
   txSetAction(document.getElementById('tx-redo-basic'), txActionWhy('recog', m), t('tipCtxReconfigure'));
-  const pb = document.getElementById('tx-panel-btn');
-  if (pb) {
-    if (!pb.firstElementChild) pb.innerHTML = pultIcon('text');
-    const label = t(open ? 'txHideModels' : 'txShowModels');
-    pb.setAttribute('aria-pressed', String(!!open));
-    if (pb.title !== label) { pb.title = label; pb.setAttribute('aria-label', label); }
-  }
   chip.innerHTML = `<span class="tx-model-chip-more">${escapeHtml(t('txVersion'))}</span><span>${escapeHtml(formatModelName(shown))}</span><svg class="vx-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
   renderTxModelChips(m, versions, shown, busy, working, waiting);
   // the head: what the card is about now
@@ -447,29 +440,22 @@ function openTxVersionMenu(el) {
     items.push({ label: formatModelName(id), on: id === shown, key: at ? txShortDate(at) : '', disabled: busy && id !== shown,
       run: () => showTxVersion(id) });
   }
+  // the panel «Распознавание» and its actions: they were «≡» and «⋯» beside this chip (asked by the user: one menu)
+  const act = (kind, label, run) => { const why = txActionWhy(kind, m); return { label: t(label), disabled: !!why, title: why, run }; };
+  items.push({ sep: true }, { label: t('txPanelItem'), on: !!state.txBarOpen, run: () => toggleTxModelBar() },
+    act('recog', 'recRedo', () => openRecogDialog()), act('resplit', 'txResplit', () => openResplitDialog()));
+  if (txCanMerge(m, done)) items.push(act('merge', 'txMerge', () => mergeTranscripts()));
+  items.push({ sep: true }, { ...act('delete', 'txDeleteVersion', () => deleteShownVersion()), danger: true });
   const r = el.getBoundingClientRect();
   setTimeout(() => openTextMenuAt(items, r.left, r.bottom + 6, { maxWidth: 380 }), 0);
 }
 
-// «⋯»: the actions of the panel «Распознавание», in its order, and the panel itself
 // «Основное»: «Распознать заново…» of the toolbar of the text (in «Всё» it is in «⋯»); unavailable while the recording
 // is processed or without its sound (the tooltip says why)
 function txRedoBasic() {
   const why = txActionWhy('recog', state.activeMeeting);
   if (why) { showToast(why); return; }
   openRecogDialog();
-}
-
-function openTxMoreMenu(el) {
-  const m = state.activeMeeting;
-  if (!m) return;
-  const { done } = txModelChoices(m);
-  const act = (kind, label, run) => { const why = txActionWhy(kind, m); return { label: t(label), disabled: !!why, title: why, run }; };
-  const items = [act('recog', 'recRedo', () => openRecogDialog()), act('resplit', 'txResplit', () => openResplitDialog())];
-  if (txCanMerge(m, done)) items.push(act('merge', 'txMerge', () => mergeTranscripts()));
-  items.push({ sep: true }, { ...act('delete', 'txDeleteVersion', () => deleteShownVersion()), danger: true });
-  const r = el.getBoundingClientRect();
-  setTimeout(() => openTextMenuAt(items, r.left, r.bottom + 6), 0);
 }
 
 function txModelFits(i, m) {
@@ -1739,30 +1725,7 @@ async function requestVideoSubtitles(lang, variant, mode, askPath) {
   return true;
 }
 
-// The translation icon of the studio's chip («Перевод» of the captions): on the quick buttons of the transcript too,
-// so «EN» reads as a translation, not as the language of the program (found in the audit)
-const TX_TR_IC = '<svg class="quick-lang-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.5 21 5.25-11.25L21 21m-9-3h7.5M3 5.621a48.474 48.474 0 0 1 6-.371m0 0c1.12 0 2.233.038 3.334.114M9 5.25V3m3.334 2.364C11.176 10.658 7.69 15.08 3 17.502m9.334-12.138c.896.061 1.785.147 2.666.257m-4.589 8.495a18.023 18.023 0 0 1-3.827-5.802"/></svg>';
-
-// Transcript view: original / translation / both
-function renderTxQuickLangs() {
-  const m = state.activeMeeting;
-  const box = document.getElementById('tx-quick-langs');
-  if (!box) return;
-  if (!m || !(m.segments || []).length) { box.innerHTML = ''; return; }
-  const have = meetingTranslations(m);
-  const src = String(m.language || '').slice(0, 2);
-  const showing = state.txView && state.txView !== 'orig' ? state.txLang : null;
-  box.innerHTML = quickLangs().filter(c => c !== src).map(c => {
-    const ready = !!have[c];
-    const on = ready && showing === c;
-    return `<button ${on ? pageCall('click', 'setTranscriptView', ['orig']) : pageCall('click', 'quickTranslate', [c])}
-      title="${escapeHtml(on ? t('subsLangOriginal') : ready ? t('translateQuickShow').replace('{lang}', () => langName(c)) : t('translateQuickMake').replace('{lang}', () => langName(c)))}"
-      class="quick-lang quick-lang-tr ${on ? 'on' : ''}">${TX_TR_IC}${ready && !on ? '✓ ' : ''}${escapeHtml(langCode(c))}</button>`;
-  }).join('');
-}
-
 function renderTranslationControls() {
-  renderTxQuickLangs();
   const m = state.activeMeeting;
   const langs = Object.keys(meetingTranslations(m));
   // Always offered for finished recordings: the language list also starts a new translation
@@ -1774,31 +1737,32 @@ function renderTranslationControls() {
   const view = state.txView || 'orig';
   const src = ((m && m.language) || '').toUpperCase();
   const tr = (state.txLang || '').toUpperCase();
-  document.getElementById('tx-view-label').textContent =
-    view === 'tr' ? tr : view === 'both' ? `${src || t('txViewOrig')} + ${tr}` : t('txViewOrig');
+  document.getElementById('tx-view-label').textContent = `${t('txLangBtn')}: `
+    + (view === 'tr' ? tr : view === 'both' ? `${src || t('txViewOrig')} + ${tr}` : t('txViewOrig').toLocaleLowerCase());
   document.getElementById('tx-view-btn').className = `ui-btn ${view === 'orig' ? 'ui-btn-subtle' : 'ui-btn-active'}`;
 
-  const item = (args, mark, label) =>
-    `<button ${pageCall('click', args[0], args.slice(1))} class="macos-menu-item gap-2" style="justify-content:flex-start">`
-    + `<span class="w-3 shrink-0 text-center">${mark}</span><span class="truncate">${escapeHtml(label)}</span></button>`;
-  const sep = '<div class="h-px bg-white/10 my-1"></div>';
-  let html = item(['setTxViewChoice', 'orig'], view === 'orig' ? '✓' : '', src ? `${t('txViewOrig')} (${src})` : t('txViewOrig'));
+  // «Язык ▾»: one panel for what were «EN» (the quick translation) and «Оригинал ▾» (asked by the user): what is shown,
+  // what to translate (the quick languages not translated yet, another one; a translation deleted) and how the text
+  // is shown. «Следовать» stays a button of the bar
+  const opt = (args, on, label, n = '', cls = '') => `<button type="button" class="lt-fo${on ? ' on' : ''}${cls}" ${pageCall('click', args[0], args.slice(1))}>`
+    + `<span class="lt-ell">${escapeHtml(label)}</span>${n === '' ? '' : `<span class="lt-fo-n">${escapeHtml(String(n))}</span>`}</button>`;
+  const col = (title, body) => `<div class="lt-fcol"><div class="lt-fcol-t">${escapeHtml(title)}</div><div class="lt-fcol-l">${body}</div></div>`;
+  const quick = canTranslate ? quickLangs().filter(c => c !== src.toLowerCase() && !langs.includes(c)) : [];
+  let show = opt(['setTxViewChoice', 'orig'], view === 'orig', src ? `${t('txViewOrig')} (${src})` : t('txViewOrig'));
   for (const c of langs) {
     const on = c === state.txLang;
-    html += sep;
-    html += item(['setTxViewChoice', 'tr', c], view === 'tr' && on ? '✓' : '', `${t('txViewTr')}: ${langName(c)}`);
-    html += item(['setTxViewChoice', 'both', c], view === 'both' && on ? '✓' : '', `${t('txViewBothWith')} ${langName(c)}`);
+    show += opt(['setTxViewChoice', 'tr', c], view === 'tr' && on, `${t('txViewTr')}: ${langName(c)}`)
+      + opt(['setTxViewChoice', 'both', c], view === 'both' && on, `${t('txViewBothWith')} ${langName(c)}`);
   }
-  if (canTranslate) html += sep + item(['setTxViewChoice', '__new'], '＋', t('txTranslateNew').replace(/^＋\s*/, ''));
-  // Clearing: one translation, or everything the processing made
-  if (langs.length) html += sep + langs.map(c => item(['deleteTranslationFromMenu', c], '✕', `${t('txDeleteTr')}: ${langName(c)}`)).join('');
-  // How the text is shown (they were two buttons of the bar that did not show they were on or off)
+  const make = quick.map(c => opt(['txQuickTranslate', c], false, langName(c), langCode(c)))
+    + (canTranslate ? opt(['setTxViewChoice', '__new'], false, t('txTranslateOther')) : '')
+    + (langs.length ? `<div class="lt-fcol-cap">${escapeHtml(t('txDeleteTr'))}</div>`
+      + langs.map(c => opt(['deleteTranslationFromMenu', c], false, langName(c), '', ' lt-fo-danger')).join('') : '');
   const f = typeof rp !== 'undefined' && rp.fillers;
-  const fillers = state.noFillers && f && f.count ? `${t('rdPlyrNoFillers')} · ${t('rdPlyrHiddenN').replace('{n}', () => f.count)}` : t('rdPlyrNoFillers');
-  if (hasText) {
-    html += sep + item(['txViewToggle', 'fillers'], state.noFillers ? '✓' : '', fillers)
-      + item(['txViewToggle', 'scroll'], state.autoScroll !== false ? '✓' : '', t('txAutoScroll'));
-  }
+  const html = '<div class="lt-fcols">' + col(t('txShowCol'), show)
+    + (make ? col(t('txTranslateCol'), make) : '')
+    + (hasText ? col(t('txTextCol'), opt(['txViewToggle', 'fillers'], !!state.noFillers, t('rdPlyrNoFillers'), state.noFillers && f && f.count ? f.count : '')) : '')
+    + `</div><div class="lt-colpop-f"><span></span><button type="button" class="lt-btn lt-go" ${pageCall('click', 'hideTxViewMenu')}>${escapeHtml(t('ltDone'))}</button></div>`;
   document.getElementById('tx-view-menu').innerHTML = html;
   renderExportTranslatedMenu();
 }
@@ -1833,6 +1797,11 @@ function txViewToggle(which) {
   hideTxViewMenu();
   if (which === 'fillers') rpToggleNoFillers(); else toggleAutoScroll();
   renderTranslationControls();
+}
+
+function txQuickTranslate(lang) {
+  hideTxViewMenu();
+  quickTranslate(lang);
 }
 
 function hideTxViewMenu() {

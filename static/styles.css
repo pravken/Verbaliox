@@ -2912,6 +2912,9 @@ html[data-ui-level="basic"] .lt-hrow .lt-cbx, html[data-ui-level="basic"] .lt-ro
 .lt-fcol-off { padding: 4px 8px; font-size: var(--fs-caption); line-height: 1.4; color: var(--hc-dim, #8E8E93); }
 .lt-fltpop .lt-colpop-f { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .lt-flt-fl { display: flex; gap: 6px; }
+/* «Язык ▾» of the transcript: the same panel, under its button at the right */
+.tx-langpop { right: 0; top: calc(100% + 6px); width: 560px; max-width: calc(100vw - 48px); }
+.lt-fo.lt-fo-danger { color: #FF8A84; }
 .vx-flt-btn svg:first-child { flex: none; }
 .lt-fchip { gap: 6px; padding-right: 8px; }
 .lt-fx { flex: none; font-size: 10px; opacity: 0.7; }

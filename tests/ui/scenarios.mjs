@@ -214,40 +214,38 @@ await step('import window', async () => {
 
 // Reading: a recording opens with its text; the recognition is one button that says it opens («версии и
 // действия ▾», asked by the user: two rows always in sight for what is done once); it opens the row, with
-// the precise mode among its choices. «Без запинок» and «Следовать за речью» are in the view menu
+// the precise mode among its choices. «Без запинок» is in «Язык ▾», «Следовать» a switch of its own
 await step('read a recording', async () => {
   await page.evaluate(() => openMeeting(1));
   await until(() => document.querySelectorAll('#transcript-container .segment-row').length > 0, 'no transcript lines', 8000);
   await gone('#tx-model-bar', 'the recognition row is not folded');
-  // two controls: «Текст: … ▾» (the version shown) and «⋯» (the actions of «Распознавание»)
+  // one control: «Текст: … ▾» with the versions, the panel «Распознавание» and its actions (they were «≡» and «⋯»
+  // beside it, asked by the user: one menu)
   expect(/Текст:/.test(await page.textContent('#tx-model-chip')), 'no version button');
-  expect(await page.isVisible('#tx-more-btn'), 'the row lacks «⋯»');
+  expect(!(await page.$('#tx-more-btn')) && !(await page.$('#tx-panel-btn')), '«⋯» or «≡» is still in the bar');
   await page.click('#tx-model-chip');
   await sleep(200);
   const versions = await page.$$eval('#text-menu button', els => els.map(e => e.textContent));
   // the version shown is told by the accent (aria-current), not by a «✓»
   expect(await page.locator('#text-menu button.tm-on[aria-current="true"]').count() === 1, `the version shown is not marked: ${versions.join(' | ')}`);
   expect(!versions.some(x => x.includes('✓')), `a tick is left in the menu: ${versions.join(' | ')}`);
-  await page.keyboard.press('Escape');
-  await page.click('#tx-more-btn');
-  await sleep(200);
-  const more = await page.$$eval('#text-menu button', els => els.map(e => e.textContent));
-  expect(more.some(x => /Распознать заново…/.test(x)) && more.some(x => /Удалить версию/.test(x))
-    && !more.some(x => /панель распознавания/.test(x)), `the «⋯» menu: ${more.join(' | ')}`);
-  await page.keyboard.press('Escape');
-  // the panel has its own button beside «Текст: …» (asked by the user: it was hidden in «⋯»), pressed while open
-  const pb = await page.evaluate(() => { const b = document.getElementById('tx-panel-btn'), c = document.getElementById('tx-more-btn');
-    const r = b.getBoundingClientRect(), q = c.getBoundingClientRect(); return { h: r.height, w: r.width, ch: q.height, top: r.top - q.top, icon: !!b.querySelector('svg') }; });
-  expect(pb.icon && pb.h === pb.ch && Math.abs(pb.top) < 1 && pb.w === pb.h, `the panel button: ${JSON.stringify(pb)}`);
-  await page.click('#tx-panel-btn');
-  expect(await page.isVisible('#tx-model-bar') && await page.getAttribute('#tx-panel-btn', 'aria-pressed') === 'true', 'the panel button does not open the panel');
-  await page.click('#tx-panel-btn');
+  expect(versions.some(x => /Панель распознавания/.test(x)) && versions.some(x => /Распознать заново…/.test(x)) && versions.some(x => /Удалить версию/.test(x)),
+    `the menu lacks the panel or the actions: ${versions.join(' | ')}`);
+  await page.click('#text-menu button:has-text("Панель распознавания")');
+  expect(await page.isVisible('#tx-model-bar'), '«Панель распознавания» does not open the panel');
+  await page.click('#tx-model-chip'); await sleep(200);
+  expect(await page.locator('#text-menu button.tm-on:has-text("Панель распознавания")').count() === 1, 'the open panel is not marked in the menu');
+  await page.click('#text-menu button:has-text("Панель распознавания")');
   await gone('#tx-model-bar', 'the row does not fold back');
-  expect(await page.getAttribute('#tx-panel-btn', 'aria-pressed') === 'false', 'the panel button is still pressed');
   await gone('#chapters-bar', 'the chapters are shown twice');
+  // «Язык ▾»: what is shown, what to translate and «Без запинок» in one panel («EN» and «Оригинал ▾» were two buttons);
+  // «Следовать» is a button of the bar, not in it
+  expect(/^Язык: /.test((await page.textContent('#tx-view-btn')).trim()) && !(await page.$('#tx-quick-langs')), 'no «Язык ▾», or the quick «EN» is left');
   await page.click('#tx-view-btn');
   const items = await page.$$eval('#tx-view-menu button', els => els.map(e => e.textContent.trim()));
-  expect(items.some(x => /Без запинок/.test(x)) && items.some(x => /Следовать за речью/.test(x)), 'the display toggles are not in the view menu');
+  const heads = await page.$$eval('#tx-view-menu .lt-fcol-t', els => els.map(e => e.textContent.trim()));
+  expect(heads.includes('Показать') && heads.includes('Текст') && items.some(x => /Без запинок/.test(x)) && !items.some(x => /Следовать/.test(x)),
+    `the panel «Язык»: ${heads} / ${items.join(' | ')}`);
   const before = await page.evaluate(() => !!state.noFillers);
   await page.click('#tx-view-menu button:has-text("Без запинок")');
   expect(await page.evaluate(() => !!state.noFillers) !== before, '«Без запинок» did not switch');
@@ -543,16 +541,13 @@ await step('margins of the text: contents and back to the phrase', async () => {
     await until(() => document.getElementById('txn-1').classList.contains('txn-on'), 'the chapter clicked is not marked');
     expect((await rect('#transcript-inner')).l === inner.l, 'the text column moved');
 
-    // the switch and the menu item say the same
+    // the switch: on at first, off and on again by itself (the panel «Язык» no longer repeats it)
     expect(await page.isVisible('#autoscroll-btn'), 'no visible switch to follow the speech');
-    const menuSays = async () => { await page.click('#tx-view-btn'); const x = await page.$eval('#tx-view-menu', el => [...el.querySelectorAll('button')].find(b => /Следовать за речью/.test(b.textContent))?.textContent.includes('✓')); await page.keyboard.press('Escape'); await page.evaluate(() => hideTxViewMenu()); return x; };
-    expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'true' && await menuSays() === true, 'following is not on at first');
+    expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'true', 'following is not on at first');
     await page.click('#autoscroll-btn');
     expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'false', 'the switch did not turn off');
-    expect(await menuSays() === false, 'the menu still ticks following');
-    await page.click('#tx-view-btn');
-    await page.click('#tx-view-menu button:has-text("Следовать за речью")');
-    expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'true', 'the menu item did not turn the switch on');
+    await page.click('#autoscroll-btn');
+    expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'true', 'the switch did not turn on again');
 
     // following off, playing, the text scrolled to the top: the button points down to the phrase heard
     await page.evaluate(() => setAutoScroll(false));
@@ -4900,11 +4895,11 @@ await step('one transcribe-again button', async () => {
     return shown.map(b => b.dataset.click);
   });
   expect(r.length === 0, `the buttons: ${r}`);
-  await page.click('#tx-more-btn');
+  await page.click('#tx-model-chip');
   await sleep(300);
   const menu = (await page.$$eval('#text-menu button', els => els.map(e => e.textContent))).join(' | ');
   await page.keyboard.press('Escape');
-  expect(menu.includes('Распознать заново…'), `«Распознать заново…» is not in «⋯»: ${menu}`);
+  expect(menu.includes('Распознать заново…'), `«Распознать заново…» is not in «Текст ▾»: ${menu}`);
 });
 
 // The notices stand clear of the player's controls and the assistant's question (the notice of an update covered them)
@@ -5506,7 +5501,7 @@ await step('recognition in one place', async () => {
   }));
   await fake('merged');
   const quick = await page.evaluate(() => [...document.querySelectorAll('#tx-quick button')].filter(b => b.getClientRects().length).map(b => b.id));
-  expect(quick.join() === 'tx-model-chip,tx-panel-btn,tx-more-btn', `the top bar: ${quick}`);
+  expect(quick.join() === 'tx-model-chip', `the top bar: ${quick}`);
   expect(!/Свести/.test(await page.textContent('#tx-subbar')), 'a merge button in the top bar');
   const onMerged = await acts();
   expect(onMerged.every(a => !a.off), `an action is off on «Сведённая»: ${JSON.stringify(onMerged)}`);
@@ -5525,7 +5520,7 @@ await step('recognition in one place', async () => {
   expect(busy[0] === 'true' && /обрабатывается/.test(busy[1]), `while busy: ${busy}`);
   // the dialog from «Сведённая»: several models, the merged one's
   await fake('merged');
-  await page.click('#tx-more-btn');
+  await page.click('#tx-model-chip');
   await sleep(200);
   await page.click('#text-menu button:has-text("Распознать заново…")');
   await until(() => !!document.querySelector('#recog-dlg .rg-models input'), 'the dialog did not open');
@@ -6513,7 +6508,7 @@ await step('the interface «Основное»: the open recording', async () =>
   await page.evaluate(() => applyUiLevel('basic'));
   try {
     expect(JSON.stringify(await place()) === JSON.stringify(fullPlace), `the title or the tabs moved: ${JSON.stringify(fullPlace)} -> ${JSON.stringify(await place())}`);
-    for (const sel of ['#nav-speakers', '#translate-menu-btn', '#meeting-features', '#tx-model-chip', '#tx-more-btn', '#tx-layout-chat', '#speaker-pills-container', '#chapters-bar'])
+    for (const sel of ['#nav-speakers', '#translate-menu-btn', '#meeting-features', '#tx-model-chip', '#tx-layout-chat', '#speaker-pills-container', '#chapters-bar'])
       expect((await hid(sel)), `«Основное» shows ${sel} in the recording`);
     expect(await page.textContent('#nav-summary .tb-lbl:not(.ui-full-only)') === await page.evaluate(() => t('tabSummaryBasic')), '«Анализ» is not «Итоги»');
     expect(await page.isVisible('#transcript-search'), 'the search in the text is gone');
@@ -7029,7 +7024,7 @@ await step('the interface «Основное»: recognize again', async () => {
   await page.evaluate(() => applyUiLevel('basic'));
   try {
     expect(await page.isVisible('#tx-redo-basic'), 'no «Распознать заново…» in «Основное»');
-    expect((await hid('#tx-model-chip')) && (await hid('#tx-more-btn')), 'the version or «⋯» is shown in «Основное»');
+    expect(await hid('#tx-model-chip'), 'the version is shown in «Основное»');
     await page.click('#tx-redo-basic');
     await until(() => !!document.getElementById('recog-dlg-title'), '«Распознать заново…» did not open the dialog');
     await page.keyboard.press('Escape');
@@ -7037,7 +7032,7 @@ await step('the interface «Основное»: recognize again', async () => {
   } finally {
     await page.evaluate(() => applyUiLevel('full'));
   }
-  expect((await hid('#tx-redo-basic')) && await page.isVisible('#tx-more-btn'), '«Всё» did not get «⋯» back');
+  expect((await hid('#tx-redo-basic')) && await page.isVisible('#tx-model-chip'), '«Всё» did not get «Текст ▾» back');
 });
 
 await step('the interface «Основное»: the models in the status bar', async () => {
