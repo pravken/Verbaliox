@@ -1248,6 +1248,24 @@ await step('default recording preset', async () => {
     `the default preset: ${JSON.stringify(r)}`);
 });
 
+// The studio's presets: one choice «★ Созвон ▾» with the presets and their actions in its menu (asked by the user: a chip
+// for each preset and ★ ＋ ✓ beside them)
+await step('studio presets in one menu', async () => {
+  await page.evaluate(() => { switchAppView('studio'); applyRecordPreset('call'); });
+  await sleep(500);
+  const r = await page.evaluate(() => ({ btns: [...document.querySelectorAll('#st-preset-chips button')].map(b => b.textContent.trim()),
+    tools: !!document.querySelector('.st-preset-tools:not(.hidden)') }));
+  expect(r.btns.length === 1 && r.btns[0].startsWith('★') && !r.tools, `the studio's presets: ${JSON.stringify(r)}`);
+  await page.click('#st-preset-btn'); await sleep(200);
+  const items = await page.$$eval('#text-menu .macos-menu-item', els => els.map(e => e.textContent.trim()));
+  expect(items.length >= 4 && items.some(x => /Сохранить как новый набор/.test(x)) && items.some(x => x.startsWith('★')), `the menu: ${items.join(' | ')}`);
+  const other = items.find(x => !x.startsWith('★') && !/Сохранить|Записать|Сделать|Удалить/.test(x));
+  await page.click(`#text-menu .macos-menu-item >> text="${other}"`); await sleep(300);
+  const after = await page.evaluate(() => ({ btn: document.getElementById('st-preset-btn').textContent.trim(), id: state.recPresetId }));
+  expect(after.btn === other && after.id !== 'call', `another preset chosen: ${JSON.stringify(after)} / ${other}`);
+  await page.evaluate(() => applyRecordPreset('call'));
+});
+
 // «Автоматическая запись» (asked by the user: the recordings that start by themselves were on three tabs and in the
 // studio): one card of «Запись», reached by the link left on «Календарь»; «Перед очными встречами спрашивать» is off
 // while the recording of all meetings is; the studio's switches say the same words

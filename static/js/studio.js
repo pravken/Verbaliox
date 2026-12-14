@@ -421,6 +421,7 @@ function renderRecordPresetSelect(selectedId) {
   document.getElementById('rec-preset-update-btn').classList.toggle('hidden', !p || !!p.builtin);
   document.getElementById('rec-preset-delete-btn').classList.toggle('hidden', !p || !!p.builtin);
   document.getElementById('rec-preset-default-btn').classList.toggle('is-on', !!p && p.id === def);
+  renderStudioPresetChips();  // its name and ★ in the studio
 }
 
 function applyRecordPreset(id) {
@@ -3118,11 +3119,29 @@ async function afterSaved(data, quiet = false) {
 function renderStudioPresetChips() {
   const box = document.getElementById('st-preset-chips');
   if (!box) return;
+  // one choice «★ Созвон ▾» (asked by the user: a chip for each preset and ★, ＋, ✓, ✕ beside them); the presets and
+  // what is done with them are its menu
+  const cur = state.recPresetId || defaultRecordPresetId();
+  const p = recordPresets().find(x => x.id === cur) || recordPresets()[0];
+  const def = defaultRecordPresetId();
+  box.innerHTML = p ? `<button type="button" id="st-preset-btn" class="lt-chip on" data-click="openStudioPresetMenu" data-click-args='[{"$": "el"}]' aria-haspopup="menu"`
+    + `${isRecording() ? ' disabled' : ''} title="${escapeHtml(p.id === def ? t('rdSasPresetDefault') : t('recPresetLabel'))}">`
+    + `<span class="lt-ell">${p.id === def ? '★ ' : ''}${escapeHtml(presetLabel(p))}</span>${VX_CARET}</button>` : '';
+}
+
+function openStudioPresetMenu(el) {
   const cur = state.recPresetId || defaultRecordPresetId();
   const def = defaultRecordPresetId();
-  const rec = isRecording();
-  box.innerHTML = recordPresets().map(p => `<button data-click="applyRecordPreset" data-click-args='[${jsArg(p.id)}]' ${rec ? 'disabled' : ''}
-      class="lt-chip ${p.id === cur ? 'on' : ''}" title="${escapeHtml(p.id === def ? t('rdSasPresetDefault') : '')}">${p.id === def ? '★ ' : ''}${escapeHtml(presetLabel(p))}</button>`).join('');
+  const p = recordPresets().find(x => x.id === cur);
+  const items = recordPresets().map(x => ({ label: `${x.id === def ? '★ ' : ''}${presetLabel(x)}`, on: x.id === cur,
+    key: x.id === def ? t('presetDefaultKey') : '', run: () => { applyRecordPreset(x.id); renderStudioPresetChips(); } }));
+  items.push({ sep: true });
+  if (p && !p.builtin) items.push({ label: t('presetUpdateItem').replace('{name}', () => presetLabel(p)), run: () => updateRecordPreset() });
+  items.push({ label: t('presetSaveAsItem'), run: () => saveRecordPresetAs() });
+  if (p && p.id !== def) items.push({ label: t('presetDefaultItem'), run: async () => { await setDefaultRecordPreset(); renderStudioPresetChips(); } });
+  if (p && !p.builtin) items.push({ sep: true }, { label: t('tipPresetDelete'), danger: true, run: () => deleteRecordPreset() });
+  const r = el.getBoundingClientRect();
+  setTimeout(() => openTextMenuAt(items, r.left, r.bottom + 4), 0);
 }
 
 function studioSetSource(value) {
