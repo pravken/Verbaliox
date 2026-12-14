@@ -25,13 +25,17 @@ ONNX_MODELS: Dict[str, Dict[str, Any]] = {
         "onnx_name": "gigaam-v4-e2e-rnnt",
         # Other files of the same repository for some copies (_key), each with the files it needs; until they
         # are downloaded (_complete_async: an installation made before they were added) the copy is the main one.
-        # live: live captions by VAD phrases (app/live_phrases.py): the e2e-CTC int8, WER 5.7 % against 6.1 % of
-        # GigaAM v3 in the same scheme (bench-report/models-2026-12.md)
+        # live: live captions by VAD phrases (app/live_phrases.py) and dictation: the e2e-RNN-T int8, as a job on the
+        # processor (the same files, a copy of its own). Not v4's e2e-CTC: it writes letter by letter (146 symbols,
+        # at most one per 40 ms) and dropped letters in quick live speech («осталас», «целомко», reported by the
+        # user); on FLEURS sped up 1.6 times its WER was 19.2 % against 11.7 % of the RNN-T, in the phrase scheme the
+        # same 5.7 % (bench-report/models-2026-12.md)
         # cpu: a job on the processor takes the e2e-RNN-T int8: the WER of fp32 (3.64 % against 3.69 % on FLEURS),
         # faster and a quarter of its memory; the video card keeps the main fp32 model
         "variants": {
-            "live": {"onnx_name": "gigaam-v4-e2e-ctc", "quantization": "int8", "phrases": True,
-                     "files": ["v4_ctc.int8.onnx", "v4_ctc_e2e_vocab.txt"]},
+            "live": {"onnx_name": "gigaam-v4-e2e-rnnt", "quantization": "int8", "phrases": True,
+                     "files": ["v4_rnnt_encoder.int8.onnx", "v4_rnnt_e2e_decoder.int8.onnx",
+                               "v4_rnnt_e2e_joint.int8.onnx", "v4_rnnt_e2e_vocab.txt"]},
             "cpu": {"onnx_name": "gigaam-v4-e2e-rnnt", "quantization": "int8",
                     "files": ["v4_rnnt_encoder.int8.onnx", "v4_rnnt_e2e_decoder.int8.onnx",
                               "v4_rnnt_e2e_joint.int8.onnx", "v4_rnnt_e2e_vocab.txt"]},
@@ -76,6 +80,9 @@ _downloads: Dict[str, Dict[str, Any]] = {}
 # Removed models: what a setting or a recording that still names one now uses
 # GigaAM v3: v4 makes a quarter fewer errors in Russian and is faster (bench-report/models-2026-12.md)
 REPLACED = {"gigaam-v2": "gigaam-v4", "gigaam-v3": "gigaam-v4", "canary-v2": "parakeet-v3"}  # Canary: slower and less accurate in Russian (bench-report/)
+# Files of an installed model that no copy takes any more, deleted at the start (app/model_manager.remove_retired_models):
+# v4's e2e-CTC int8 of the captions in 0.9.16 (240 MB), replaced by the RNN-T int8 the queue has already
+OBSOLETE_FILES = {"gigaam-v4": ["v4_ctc.int8.onnx", "v4_ctc_e2e_vocab.txt"]}
 # The names of removed models, for the recordings they transcribed
 RETIRED_NAMES = {"gigaam-v2": "GigaAM v2", "gigaam-v3": "GigaAM v3", "canary-v2": "Canary 1B v2"}
 
@@ -614,13 +621,14 @@ def release(model_id: Optional[str] = None, gpu: Optional[bool] = None, keep_liv
 
 
 def shares_live_copy(model_id: str) -> bool:
-    """A job on the processor would load the same files as the copy of live captions: Parakeet (both fp32, about
-    3 GB each; 6 GB with the two at once, bench-report/asr-2026-11-check.md). GigaAM takes different files for
-    each (CTC int8 by phrases, RNN-T int8 in the queue) and shares nothing once they are downloaded."""
+    """A job on the processor would load a second copy of the large files of live captions: Parakeet (both fp32,
+    about 3 GB each; 6 GB with the two at once, bench-report/asr-2026-11-check.md), so it waits for the captions.
+    GigaAM takes the RNN-T int8 for both, about 0.5 GB a copy: the job goes on beside the captions."""
     if model_id not in ONNX_MODELS:
         return False
     live, cpu = _variant(model_id, "live"), _variant(model_id, "cpu")
-    return (live["onnx_name"], live.get("quantization")) == (cpu["onnx_name"], cpu.get("quantization"))
+    same = (live["onnx_name"], live.get("quantization")) == (cpu["onnx_name"], cpu.get("quantization"))
+    return same and cpu.get("quantization") is None
 
 
 def release_live(model_id: str) -> bool:

@@ -1648,7 +1648,8 @@ await step('first run wizard, no analysis', async () => {
     expect(!(await page.$('#first-run-wizard button[data-pick="ai:cloud"]')), 'the cloud choice is still offered');
     await page.click('#first-run-wizard button[data-pick="ai:none"]');
     for (let i = 0; i < 5; i++) await page.click('#first-run-wizard button[data-a="next"]');
-    await sleep(800);
+    // the answer, not a fixed pause: on a loaded CI runner it came after 0.8 s and read as «HTTP 0»
+    for (let i = 0; i < 100 && !status; i++) await sleep(100);
   } finally {
     page.off('response', watch);
     await wizardDone();
@@ -4366,6 +4367,8 @@ await step('analysis language chip', async () => {
   });
   await page.evaluate(() => { window.__aiAvailable = aiAvailable; window.aiAvailable = () => true; });  // no Ollama here
   try {
+    // as after an answer of another route put in place of the recording: no analysis_lang_next in it
+    await page.evaluate(() => { delete state.activeMeeting.analysis_lang_next; });
     await page.click('#an-lang-chip');
     await until(() => !!document.querySelector('#text-menu'), 'the list of languages did not open');
     const items = await page.$$eval('#text-menu button', els => els.map(e => e.textContent.trim()));

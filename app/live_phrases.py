@@ -1,5 +1,5 @@
 """
-Live captions by VAD phrases (bench-report/asr-2026-11.md, item 3): for Russian with GigaAM v4 e2e-CTC int8.
+Live captions by VAD phrases (bench-report/asr-2026-11.md, item 3): for Russian with GigaAM v4 e2e-RNN-T int8.
 
 Instead of recognizing a sliding window of up to 20 s again and again (app/live.py), the Silero VAD follows the
 stream frame by frame (32 ms) and only the phrase being spoken is recognized: from the start of speech, as a

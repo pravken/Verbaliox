@@ -419,7 +419,7 @@ class LivePhraseSessionTest(unittest.TestCase):
 
 
 class PhraseVariantTest(unittest.TestCase):
-    """The captions' copy of GigaAM is the e2e-CTC int8, once its file is there; until then the main model."""
+    """The captions' copy of GigaAM is the e2e-RNN-T int8, once its files are there; until then the main model."""
 
     def setUp(self):
         from app import asr_onnx
@@ -446,11 +446,11 @@ class PhraseVariantTest(unittest.TestCase):
                 if t.name == "onnx_complete_gigaam-v4":
                     t.join(5)
         fetch.assert_called_once_with("gigaam-v4")  # once, not on every step
-        for name in ("v4_ctc.int8.onnx", "v4_ctc_e2e_vocab.txt"):
+        for name in ("v4_rnnt_encoder.int8.onnx", "v4_rnnt_e2e_decoder.int8.onnx", "v4_rnnt_e2e_joint.int8.onnx", "v4_rnnt_e2e_vocab.txt"):
             (self.dir / "gigaam-v4" / name).write_bytes(b"x")
         self.assertTrue(self.asr.live_phrases("gigaam-v4"))
         v = self.asr._variant("gigaam-v4", "live")
-        self.assertEqual((v["onnx_name"], v["quantization"]), ("gigaam-v4-e2e-ctc", "int8"))
+        self.assertEqual((v["onnx_name"], v["quantization"]), ("gigaam-v4-e2e-rnnt", "int8"))
         self.assertFalse(self.asr.live_phrases("parakeet-v3"))  # English and the rest: the window
 
     def test_a_copy_made_before_the_download_is_made_again(self):
@@ -466,13 +466,13 @@ class PhraseVariantTest(unittest.TestCase):
                 mock.patch.dict(self.asr._plain, {}, clear=True):
             self.asr._load("gigaam-v4", live=True)
             self.assertTrue(self.asr.is_loaded("gigaam-v4"))
-            for name in ("v4_ctc.int8.onnx", "v4_ctc_e2e_vocab.txt"):
+            for name in ("v4_rnnt_encoder.int8.onnx", "v4_rnnt_e2e_decoder.int8.onnx", "v4_rnnt_e2e_joint.int8.onnx", "v4_rnnt_e2e_vocab.txt"):
                 (self.dir / "gigaam-v4" / name).write_bytes(b"x")
-            self.assertFalse(self.asr.is_loaded("gigaam-v4"))  # the CTC is there now: loaded in the background
+            self.assertFalse(self.asr.is_loaded("gigaam-v4"))  # the int8 is there now: loaded in the background
             self.asr._load("gigaam-v4", live=True)
             self.assertTrue(self.asr.is_loaded("gigaam-v4"))
             names = [(c.args[0], c.kwargs.get("quantization")) for c in fake.load_model.call_args_list]
-            self.assertEqual(names, [("gigaam-v4-e2e-rnnt", None), ("gigaam-v4-e2e-ctc", "int8")])
+            self.assertEqual(names, [("gigaam-v4-e2e-rnnt", None), ("gigaam-v4-e2e-rnnt", "int8")])
             self.assertIn("gigaam-v4@live", self.asr._plain)
             self.asr.release("gigaam-v4")
             self.assertEqual(self.asr._plain, {})

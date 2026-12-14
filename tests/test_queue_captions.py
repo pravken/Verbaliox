@@ -43,7 +43,7 @@ class CaptionsHoldTest(unittest.TestCase):
     def test_parakeet_shares_its_copy_gigaam_does_not(self):
         self.assertTrue(asr_onnx.shares_live_copy("parakeet-v3"))  # both copies fp32 of the same files
         with mock.patch("app.asr_onnx._has_files", return_value=True):
-            self.assertFalse(asr_onnx.shares_live_copy("gigaam-v4"))  # CTC int8 by phrases, RNN-T int8 in the queue
+            self.assertFalse(asr_onnx.shares_live_copy("gigaam-v4"))  # RNN-T int8 for both, about 0.5 GB a copy: no wait
         self.assertFalse(asr_onnx.shares_live_copy("large-v3-turbo"))
 
     def test_waits_while_captions_use_its_model_on_the_processor(self):

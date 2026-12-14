@@ -3039,10 +3039,20 @@ function anRegenInLabel(code) {
 
 // The languages, the summary's marked. A choice is kept for the recording and lights «Пересоздать на …»; the
 // summary is made again only by that button. «По умолчанию» gives the choice back to the setting «Язык анализа»
-function recAnalysisLangMenu(el) {
+async function recAnalysisLangMenu(el) {
   const m = state.activeMeeting;
   if (!m) return;
   const r = el.getBoundingClientRect();
+  // Only the recording's own read gives analysis_lang_next: an answer of another route (a speaker renamed) put in
+  // place of the recording has none, and «По умолчанию» lost its language (found by a CI run)
+  if (!m.analysis_lang && typeof m.analysis_lang_next !== 'string') {
+    try {
+      const res = await fetch(`/api/meetings/${m.id}`);
+      const data = res.ok ? await readJson(res) : null;
+      if (data && typeof data.analysis_lang_next === 'string') m.analysis_lang_next = data.analysis_lang_next;
+    } catch (e) { /* the menu goes on without it */ }
+    if (state.activeMeeting !== m) return;
+  }
   const has = anHasContent('protocol');
   const made = has ? (m.summary_lang || '') : '';  // '' — a summary made before its language was kept
   const pick = async (code) => {
