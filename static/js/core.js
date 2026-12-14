@@ -1483,7 +1483,6 @@ const SEG_GLIDE = [
   ['.tx-seg', '.tx-seg-btn.is-picked'],
   ['.tx-layout', 'button[aria-checked="true"]'],
   ['.cal-segs', '.cal-seg.cal-seg-on'],
-  ['.db-chsw', 'button.on'],
   ['.db-wp', 'button.on'],
   ['.rp-seg', 'button[aria-checked="true"]'],
 ];

@@ -3189,9 +3189,15 @@ await step('dashboard', async () => {
   await page.click('#db-grid .kc-f .tk-btn-primary');
   // the look of a chart, kept, and the page stays where it is
   const scroll0 = await page.evaluate(() => { const g = document.getElementById('db-grid'); g.scrollTop = 120; return g.scrollTop; });
-  await page.click('#db-grid .db-w-time .db-chsw button >> nth=2');
+  // in the «⋯» of the card (asked by the user: four icons on every card), the look chosen said in the tooltip
+  expect(!(await page.$('#db-grid .db-chsw')), 'the four icons of the look are left on a card');
+  await page.click('#db-grid .db-w-time .db-chmore');
   await sleep(200);
-  expect(await page.evaluate(() => dbPrefs().charts.time) === 'ring', 'the look of «Время во встречах» was not kept');
+  const looks = await page.$$eval('#text-menu .macos-menu-item', els => els.map(e => e.textContent.trim()));
+  expect(JSON.stringify(looks) === '["Столбцы","Полосы","Круговая","Линия"]', `the looks of the card: ${looks}`);
+  await page.click('#text-menu .macos-menu-item:has-text("Круговая")');
+  await sleep(200);
+  expect(await page.evaluate(() => dbPrefs().charts.time === 'ring' && /Круговая/.test(document.querySelector('#db-grid .db-w-time .db-chmore').title)), 'the look of «Время во встречах» was not kept');
   expect(await page.evaluate(() => document.getElementById('db-grid').scrollTop) === scroll0, 'the switch moved the page');
   await page.evaluate(() => dbSave({ charts: {} }));
   await page.click('#db-edit-btn');
@@ -5681,14 +5687,6 @@ await step('segmented switches: the chosen one glides', async () => {
   // drawn again by innerHTML: still on the chosen one
   await page.evaluate(() => dbRenderHead());
   await settled('#db-periods', 'the pill left the chosen period after a redraw');
-  // the chart look of a widget: another family, drawn again with its widget
-  const chsw = '.db-w-load .db-chsw';
-  await page.evaluate(() => { window._segRun = []; });
-  await page.click(`${chsw} button >> nth=1`);
-  await until(() => window._segRun.length > 0, 'the pill of the chart look did not glide');
-  await settled(chsw, 'the pill of the chart look did not stop on it');
-  await page.click(`${chsw} button >> nth=0`);
-  await settled(chsw, 'the pill did not come back to the columns');
   // hidden and shown again: in place, no glide from the corner
   await page.evaluate(() => { switchAppView('home'); window._segRun = []; });
   await sleep(150);
@@ -5713,11 +5711,13 @@ await step('segmented switches: the chosen one glides', async () => {
 // keeps its height from «С предыдущим» to «Год назад»
 await step('dashboard widgets keep their height across views', async () => {
   const heights = async (id) => {
-    const n = await page.locator(`.db-w-${id} .db-chsw button`).count();
+    const kinds = await page.evaluate(() => DB_CHART_KINDS.map(k => k[0]));
     const hs = [];
-    for (let k = 0; k < n; k++) {
-      await page.click(`.db-w-${id} .db-chsw button >> nth=${k}`);
-      await until(([id, k]) => document.querySelectorAll(`.db-w-${id} .db-chsw button`)[k]?.classList.contains('on'), `the look ${k} of ${id} was not chosen`, 5000, [id, k]);
+    for (const k of kinds) {
+      await page.click(`.db-w-${id} .db-chmore`);
+      await sleep(150);
+      await page.click(`#text-menu .macos-menu-item >> nth=${kinds.indexOf(k)}`);
+      await until(([id, k]) => dbChartKind(id) === k && document.querySelector(`.db-w-${id} .db-chmore`), `the look ${k} of ${id} was not chosen`, 5000, [id, k]);
       hs.push(await page.evaluate((id) => Math.round(document.querySelector(`.db-w-${id} .db-c`).getBoundingClientRect().height), id));
     }
     return hs;
