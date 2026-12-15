@@ -481,9 +481,13 @@ function wmScheduleDay(i, day) {
   if (!x.days.length) { wmDirty(); renderModesEditor(); showToast(t('wmNeedDays')); return; }
   wmSave({ rules: r });
 }
+// Saved when the field is left (data-blur), not at «change»: Chromium (WebView2) fires it at each key, with no value
+// while the hour is half typed, and the editor drawn again took the field being typed in (found in a review: «0930»
+// typed saved «12:00»)
 function wmScheduleTime(i, end, value) {
   const r = wmRules(), x = r.schedule[i];
   if (!x || !/^\d{2}:\d{2}$/.test(value || '')) { wmDirty(); renderModesEditor(); return; }
+  if (x[end] === value) return;  // only passed through
   x[end] = value;
   wmSave({ rules: r });
 }
@@ -547,8 +551,8 @@ function renderModesEditor() {
   const rules = m.rules || { schedule: [], title: [], people: [] };
   const sched = rules.schedule.map((x, i) => `<div class="wm-sched">
       <span class="wm-days" role="group" aria-label="${escapeHtml(t('wmDaysLabel'))}">${days.map((d, k) => `<button type="button" class="wm-day${x.days.includes(k) ? ' on' : ''}" aria-pressed="${x.days.includes(k)}" ${pageCall('click', 'wmScheduleDay', [i, k])}>${escapeHtml(d)}</button>`).join('')}</span>
-      <span class="wm-times"><span>${escapeHtml(t('hmFrom'))}</span><input type="time" class="wm-time" value="${escapeHtml(x.from)}" aria-label="${escapeHtml(t('wmFrom'))}" ${pageCall('change', 'wmScheduleTime', [i, 'from', { $: 'value' }])} />
-      <span>${escapeHtml(t('hmTo'))}</span><input type="time" class="wm-time" value="${escapeHtml(x.to)}" aria-label="${escapeHtml(t('wmTo'))}" ${pageCall('change', 'wmScheduleTime', [i, 'to', { $: 'value' }])} /></span>
+      <span class="wm-times"><span>${escapeHtml(t('hmFrom'))}</span><input type="time" class="wm-time" value="${escapeHtml(x.from)}" aria-label="${escapeHtml(t('wmFrom'))}" ${pageCall('blur', 'wmScheduleTime', [i, 'from', { $: 'value' }])} />
+      <span>${escapeHtml(t('hmTo'))}</span><input type="time" class="wm-time" value="${escapeHtml(x.to)}" aria-label="${escapeHtml(t('wmTo'))}" ${pageCall('blur', 'wmScheduleTime', [i, 'to', { $: 'value' }])} /></span>
       <button type="button" class="vx-x wm-del" title="${escapeHtml(t('wmDelRule'))}" aria-label="${escapeHtml(t('wmDelRule'))}" ${pageCall('click', 'wmDelSchedule', [i])}>✕</button></div>`).join('');
   const parts = WM_NOTE_GROUPS.map(([g, items]) => `<div class="wm-parts-g"><div class="mdc-cap">${escapeHtml(t(g))}</div>${items.map(([p, key]) =>
     `<label class="mdc-item"><input type="checkbox" data-part="${p}"${m.parts[p] !== false ? ' checked' : ''} ${pageCall('change', 'wmSetPart', [p, { $: 'checked' }])} /><span>${escapeHtml(t(key))}</span></label>`).join('')}</div>`).join('');

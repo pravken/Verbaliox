@@ -5612,6 +5612,35 @@ await step('work modes: the editor keeps up with the server', async () => {
   expect(got.kept && got.typing && got.forced && got.both, `the editor: ${JSON.stringify(got)}`);
 });
 
+// A time typed in a rule of the schedule is saved as typed: Chromium fires «change» at each key (empty while the hour is half
+// typed) and the editor drawn again took the field; «0930» was saved «12:00» (found in a review)
+await step('work modes: a time typed in the schedule', async () => {
+  // a page of its own in Russian: the field has 24 hours there, as on the user's PC
+  const ctx = await browser.newContext({ locale: 'ru-RU' });
+  const ru = await ctx.newPage();
+  try {
+    await ru.goto(`${base}/?token=${token}`);
+    await ru.waitForFunction(() => typeof openModesEditor === 'function' && typeof wmMode === 'function', null, { timeout: 15000 });
+    await ru.evaluate(async () => {
+      document.getElementById('first-run-wizard')?.remove();
+      await wmLoad(); openModesEditor('rec'); await new Promise(r => setTimeout(r, 300)); await wmAddSchedule();
+    });
+    await ru.waitForFunction(() => document.querySelectorAll('#modal-modes .wm-time').length >= 2, null, { timeout: 5000 });
+    // the hour first; headless Chromium keeps a 12-hour field whatever the locale: «A» sets the morning (no key in 24 hours)
+    await ru.locator('#modal-modes .wm-time').first().focus();
+    await ru.keyboard.type('0930A');
+    await ru.locator('#modal-modes .wm-time').nth(1).focus();  // the field left
+    const ok = await ru.waitForFunction(() => (wmMode('rec').rules.schedule[0] || {}).from === '09:30', null, { timeout: 5000 }).then(() => true, () => false);
+    expect(ok, `the time typed was not saved as typed: ${JSON.stringify(await ru.evaluate(() => wmMode('rec').rules.schedule))}`);
+    const saved = await ru.evaluate(() => fetch('/api/work-modes').then(r => r.json()).then(d => d.modes.find(m => m.id === 'rec').rules.schedule[0]));
+    expect(saved && saved.from === '09:30', `the server keeps: ${JSON.stringify(saved)}`);
+  } finally {
+    await ru.evaluate(async () => { document.activeElement && document.activeElement.blur(); await new Promise(r => setTimeout(r, 200));
+      await wmSave({ rules: { schedule: [], title: [], people: [] } }); }).catch(() => {});
+    await ctx.close();
+  }
+});
+
 // The mode in force by a schedule clicked in the switch becomes the mode picked by hand, kept once the schedule ends
 // (found in the audit: the click did nothing, while a click on a mode held by hand was sent for nothing)
 await step('work modes: a click on the mode in force by a schedule', async () => {
