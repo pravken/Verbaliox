@@ -2620,6 +2620,9 @@ function captionsHeldAtStart(settings, meeting) {
 
 async function startLiveRecording() {
   if (isRecording() || _recStarting) return;
+  // the recording before it is still being saved (its upload, then the server's finish): a new one started then lost its
+  // notes to the old one's finish, and the server's finish stopped its Teams captions (found in a review)
+  if (state.recSaving) { showToast(t('recStatusSaving')); return; }
   _recStarting = true;
   _recStopWanted = false;
   try {
@@ -3055,6 +3058,7 @@ async function stopAndTranscribeRecording(opts) {
   } finally {
     state.recSaving = null;
     syncLibLiveRow();
+    if (typeof updateRecordButtonState === 'function') updateRecordButtonState();
   }
 }
 

@@ -3868,6 +3868,28 @@ await step('a failed capture start frees the microphone', async () => {
   expect(r.shared === 0, `a screen share was asked: ${JSON.stringify(r)}`);
 });
 
+// No new recording starts while the one before is still being saved (by any way: the studio, the bar, a call, the
+// calendar): it lost its notes to the old one's finish (found in a review)
+await step('no recording starts while the last one is saved', async () => {
+  const r = await page.evaluate(async () => {
+    state.recSaving = { title: 'Сохраняется' };
+    const md = navigator.mediaDevices, keep = md.getUserMedia;
+    let asked = 0;
+    md.getUserMedia = async () => { asked++; throw new DOMException('no', 'NotAllowedError'); };
+    try {
+      const busy = recordingBusy();
+      const bar = await shellRecordStart();
+      await startLiveRecording();
+      return { busy, bar, asked, recording: isRecording() };
+    } finally {
+      md.getUserMedia = keep;
+      state.recSaving = null;
+      document.querySelectorAll('.toast').forEach(t => t.remove());
+    }
+  });
+  expect(r.busy && !r.bar && r.asked === 0 && !r.recording, `a start while saving: ${JSON.stringify(r)}`);
+});
+
 // The undo of a rename changes the recording it was made in (found in a review: «Отменить» pressed after another
 // recording was opened renamed SPEAKER_00 there), and an answer arriving after a switch is not drawn as the open one
 await step('rename undo stays with its recording', async () => {

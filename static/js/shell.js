@@ -428,7 +428,7 @@ async function shellQuickRecord() {
 
 // A recording going on, starting (by any way: a call, the studio, the calendar) or saving
 function recordingBusy() {
-  return isRecording() || _recStarting || _quickRecBusy;
+  return isRecording() || _recStarting || _quickRecBusy || !!state.recSaving;
 }
 
 // The calendar and the strip start and stop their recordings by these two, never by the toggle: a start pressed by
