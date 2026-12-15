@@ -409,6 +409,11 @@ class AskSteps:
                 key=f"ask:{self.ask_id}")
 
 
+def _block(n: int, f: Dict[str, Any]) -> str:
+    """A fragment as the model reads it: its number, its recording, its moment and its text."""
+    return f"[{n}] «{f['title']}», {f['date']}, {format_timestamp(f['start'])}\n{f['context']}"
+
+
 def ask_library(
     question: str,
     answer_lang: str = "ru",
@@ -458,6 +463,11 @@ def ask_library(
             # context and Ollama dropped its start (the instructions)
             max_chars = FULL_MODE_MAX_CHARS + 4000 - len(talk)
             fragments = full_fragments(scope_meetings)
+            # the size was counted on the text alone: with their times, names and headers the fragments are longer,
+            # and the last of them were cut without a word while the model was told it had the whole transcripts (the
+            # end of a meeting or a whole last recording: found in a review). Then the search takes over
+            if sum(len(_block(n, f)) for n, f in enumerate(fragments, start=1)) > max_chars:
+                mode, max_chars = "search", MAX_CONTEXT_CHARS
     if mode == "search":
         # a follow-up («а кто это предложил?») has few words of its own: the previous question is searched too
         # (after the question's own words: only the first keywords of a query are searched)
@@ -474,7 +484,7 @@ def ask_library(
     steps.start("read", done=0, total=len(fragments))
     blocks, used = [], 0
     for n, f in enumerate(fragments, start=1):
-        block = f"[{n}] «{f['title']}», {f['date']}, {format_timestamp(f['start'])}\n{f['context']}"
+        block = _block(n, f)
         if used + len(block) > max_chars:
             fragments = fragments[: n - 1]
             break
