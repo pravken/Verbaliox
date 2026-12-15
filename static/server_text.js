@@ -386,6 +386,7 @@ const SERVER_TEXT_EN = {
   "Анализ в очереди...": "Analysis queued...",
   "Анализ отменён": "Analysis cancelled",
   "Дополнение — после окончания встречи: запустите реэкспорт ещё раз": "Completing waits for the end of the meeting: run the re-export again",
+  "Дополнение — после паузы: запустите реэкспорт ещё раз": "Completing waits for the end of the pause: run the re-export again",
   "Дополнение заметки в очереди...": "Completing the note: queued...",
   "Дополнение заметки отменено": "Completing the note cancelled",
   "Анализ ждёт модель анализа: она недоступна": "The analysis waits for an analysis model: none is available",

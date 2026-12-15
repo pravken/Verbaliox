@@ -1537,6 +1537,13 @@ def _analysis_runner(meeting_id: int, asked: bool = False) -> str:
                 meeting_guard.defer(meeting_id, asked=True)
             meeting_guard.came_back(meeting_id, no_model=True)
             return "Анализ ждёт модель анализа: она недоступна"
+        # «Пауза» pressed while it got ready (the calendar read, Ollama asked: seconds): the pause breaks off only an
+        # analysis inside guard(), and this one ran through the pause (found in a review)
+        if _paused[0]:
+            if asked:
+                meeting_guard.defer(meeting_id, asked=True)
+            meeting_guard.came_back(meeting_id)
+            return "Анализ — после паузы"
         with meeting_guard.guard(meeting_id):
             _auto_analysis(meeting_id, settings, segments, speakers, lang)
     if _cancel_wanted(meeting_id):
@@ -1583,6 +1590,8 @@ def _complete_runner(meeting_id: int) -> str:
         return "Нет расшифровки для анализа"
     lang = m.get("language") or "ru"
     missing = obsidian.missing_parts(m, settings)
+    if _paused[0] and ("protocol" in missing or "chapters" in missing):  # not run through «Пауза» (see _analysis_runner)
+        return "Дополнение — после паузы: запустите реэкспорт ещё раз"
     if "protocol" in missing:
         with meeting_guard.guard(meeting_id):
             _auto_analysis(meeting_id, settings, segments, speakers, lang)  # the chapters of a long one with it

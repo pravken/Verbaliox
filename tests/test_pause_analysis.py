@@ -60,6 +60,36 @@ class PauseDuringAnalysisTest(unittest.TestCase):
 
 
 @unittest.skipIf(transcriber is None, "app dependencies not installed")
+class PauseBeforeTheAnalysisTest(unittest.TestCase):
+    def test_a_pause_while_the_analysis_gets_ready_holds_it(self):
+        """Found in a review: «Пауза» pressed while the analysis read the calendar or asked Ollama (before the guard the
+        pause breaks off) let the whole analysis run through the pause."""
+        init_db()
+        mid = create_meeting(title="Ретро", filename="c.wav", media_path="")["id"]
+        save_meeting_results(mid, segments=[{"id": 0, "start": 0, "end": 5, "text": "итоги", "speaker": "SPEAKER_00"}],
+                             speakers={"SPEAKER_00": {"name": "Анна"}})
+        update_meeting_progress(mid, status="completed", progress=100)
+        was = get_all_settings().get("auto_summary") or "true"
+        update_settings({"auto_summary": "true"})
+        self.addCleanup(update_settings, {"auto_summary": was})
+        meeting_guard.defer(mid)
+        self.addCleanup(meeting_guard.done, mid)
+        self.addCleanup(transcriber.pause_queue, False)
+
+        def ollama_answers(*a, **k):  # «Пауза» pressed while Ollama is asked
+            transcriber.pause_queue(True)
+            return True
+
+        with mock.patch.object(meeting_guard, "busy", return_value=""), \
+                mock.patch("app.llm.available", side_effect=ollama_answers), \
+                mock.patch.object(transcriber, "_auto_analysis") as analysis:
+            said = transcriber._analysis_runner(mid)
+        analysis.assert_not_called()
+        self.assertEqual(said, "Анализ — после паузы")
+        self.assertIn(mid, meeting_guard.pending())  # done after the pause
+
+
+@unittest.skipIf(transcriber is None, "app dependencies not installed")
 class PausedJobRequeuedTest(unittest.TestCase):
     def test_nothing_takes_the_recording_while_it_goes_back_to_the_queue(self):
         """Found in a review: the job sent back by «Пауза» left the queue, let the models go (seconds), and only then
