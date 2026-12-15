@@ -1443,6 +1443,47 @@ const wizardDone = async () => {
   await page.evaluate(() => document.getElementById('first-run-wizard')?.remove()).catch(() => {});
 };
 
+// The check of the microphone in the wizard pressed twice while the microphone answers (or a microphone picked right after
+// «Проверить»): no stream is left in use once the wizard closes (found in a review)
+await step('first run wizard leaves no microphone open', async () => {
+  try {
+    await callsStatus(false);
+    await page.route('**/api/settings', r => (r.request().method() === 'POST' ? r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }) : r.continue()));
+    await page.evaluate(() => {
+      const md = navigator.mediaDevices;
+      window.__gum = md.getUserMedia;
+      window.__streams = [];
+      window.__wait = [];
+      md.getUserMedia = () => new Promise(res => window.__wait.push(() => {
+        const s = new AudioContext().createMediaStreamDestination().stream;
+        window.__streams.push(s);
+        res(s);
+      }));
+      openFirstRunWizard(state.system);
+    });
+    await page.click('#first-run-wizard button[data-pick="ai:none"]');
+    for (let i = 0; i < 6 && !(await page.isVisible('#first-run-wizard button[data-a="meter"]')); i++) {
+      await page.evaluate(() => window.__wait.splice(0).forEach(go => go()));  // the list of microphones asked on the way
+      await page.click('#first-run-wizard button[data-a="next"]');
+    }
+    expect(await page.isVisible('#first-run-wizard button[data-a="meter"]'), 'no check of the microphone in the wizard');
+    await page.evaluate(() => window.__wait.splice(0).forEach(go => go()));
+    await page.evaluate(() => { window.__streams = []; });
+    await page.click('#first-run-wizard button[data-a="meter"]');
+    await page.evaluate(() => document.querySelector('#first-run-wizard button[data-a="meter"]').click());  // pressed again while waiting
+    await page.evaluate(() => window.__wait.splice(0).forEach(go => go()));
+    await sleep(200);
+    // the check stopped: no microphone stream in use any more
+    await page.click('#first-run-wizard button[data-a="meter"]');
+    await sleep(200);
+    const live = await page.evaluate(() => window.__streams.flatMap(s => s.getTracks()).filter(tr => tr.readyState === 'live').length);
+    expect(live === 0, `microphone streams left in use after the check stopped: ${live}`);
+  } finally {
+    await page.evaluate(() => { if (window.__gum) navigator.mediaDevices.getUserMedia = window.__gum; });
+    await wizardDone();
+  }
+});
+
 // Windows: the step of the calls is counted in the head from the first step on, not added on the second
 await step('first run wizard counts the calls step', async () => {
   try {
