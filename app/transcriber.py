@@ -1011,6 +1011,11 @@ def _run_job(meeting_id: int, token: Optional[int] = None) -> None:
     if _skip_dropped(meeting_id, token):  # cancelled while it waited
         return
     _queue_start(meeting_id)
+    # a transcription's own analysis («summarizing» after it) has no status to give back: one left by a side job
+    # before would be restored by a restart over the new transcript (app/main._interrupted_to_resume)
+    from app.database import update_meeting_progress as set_progress  # the name is imported again below, in this function
+
+    set_progress(meeting_id, return_status="")
     again = False
     paused = False
     try:

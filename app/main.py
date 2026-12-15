@@ -237,8 +237,12 @@ def _interrupted_to_resume(meetings: List[Dict[str, Any]]) -> set:
             # queued again as a transcription, it recognized the whole recording anew and replaced the corrections
             # made in it, or failed for good when its sound was deleted (found in review). The transcript stays;
             # an analysis without results is done again by app/meeting_guard.py, as one that waited for a meeting
-            update_meeting_progress(mid, status="completed", progress=100, stage_text="Задача прервана перезапуском")
-            if not m.get("has_summary"):
+            # an analysis asked as a job of its own keeps the status the recording had before it (a cancelled
+            # transcription with part of its text stays «cancelled»: read as finished, its sound was deleted by the
+            # retention setting and the transcription could never be finished — found in a review)
+            back = _status_before_side_job(mid)
+            update_meeting_progress(mid, status=back, progress=100, stage_text="Задача прервана перезапуском")
+            if back == "completed" and not m.get("has_summary"):
                 try:
                     from app import meeting_guard
 
