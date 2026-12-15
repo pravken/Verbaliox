@@ -3035,6 +3035,10 @@ def _process_meeting_job(meeting_id: int) -> None:
                         # the two): back to the queue, which starts it once the captions end
                         update_meeting_progress(meeting_id, status="queued", progress=0,
                                                 stage_text="В очереди на распознавание")
+                        # what a pause before kept is kept for the next run too (found in a review: it was taken out
+                        # of _resume above, and the whole recording was recognized again from its start)
+                        if resumed_from:
+                            _resume[meeting_id] = resumed_from
                         raise _WaitsForCaptions()
                     del onnx_done[len(prev["segments"]) if prev else 0:]  # what was before a pause stays
                     where["gpu"] = " на процессоре"

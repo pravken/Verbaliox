@@ -257,6 +257,30 @@ class ProcessMeetingJobTest(unittest.TestCase):
         self.assertEqual(calls, [True, False])
         self.assertEqual(m["status"], "completed")
 
+    def test_waiting_for_the_captions_keeps_what_a_pause_kept(self):
+        """Found in a review: a job sent back by a pause and then waiting for the captions recognized the whole recording
+        again from its start: what the pause had kept was taken out and not put back."""
+        from app import live
+        from app.database import update_meeting_fields
+
+        update_meeting_fields(self.mid, model_name="parakeet-v3", language="en")
+        self.gpu.return_value = True
+        self.addCleanup(transcriber._gpu_failed.discard, self.mid)
+        self.addCleanup(transcriber._resume.pop, self.mid, None)
+        kept = {"model": "parakeet-v3", "segments": [{"start": 0.0, "end": 1.0, "text": "до паузы", "words": []}], "until": 1.0}
+        transcriber._resume[self.mid] = kept
+
+        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
+            raise RuntimeError("CUDA out of memory")
+
+        with mock.patch.object(live, "model_in_use", return_value=True), \
+                mock.patch.object(live, "has_sessions", return_value=True), \
+                mock.patch.object(live, "onnx_models_in_use", return_value={"parakeet-v3"}), \
+                mock.patch.object(self.asr, "shares_live_copy", return_value=True):
+            with self.assertRaises(transcriber._WaitsForCaptions):
+                self._run(transcribe)
+        self.assertEqual(transcriber._resume.get(self.mid), kept)
+
     def test_the_job_that_waits_for_captions_is_queued_again(self):
         def job(mid):
             transcriber._gpu_failed.add(mid)
