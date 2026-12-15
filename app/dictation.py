@@ -478,24 +478,39 @@ def type_text(text: str) -> None:
         return _write_clipboard(user32, kernel32, value)
 
     VK_CONTROL, VK_V, KEYUP = 0x11, 0x56, 0x0002
-    formats = clip_formats()
-    if formats and _clipboard_holds_more_than_text(formats):
-        # An image or copied files: only text would come back, so the clipboard is left alone
+
+    def release_hotkey() -> None:
         for vk in (0x12, 0x10):  # Alt and Shift of the hotkey may still be held
             user32.keybd_event(vk, 0, KEYUP, 0)
+
+    def paste() -> None:
+        user32.keybd_event(VK_CONTROL, 0, 0, 0)
+        user32.keybd_event(VK_V, 0, 0, 0)
+        user32.keybd_event(VK_V, 0, KEYUP, 0)
+        user32.keybd_event(VK_CONTROL, 0, KEYUP, 0)
+        time.sleep(0.4)  # the program reads the clipboard before it is put back
+
+    _type_into(text, clip_formats(), read_clip, write_clip, send_keystrokes, release_hotkey, paste)
+
+
+def _type_into(text: str, formats: Optional[List[int]], read_clip, write_clip, send_keystrokes, release_hotkey, paste) -> None:
+    """How the text goes into the window: by the clipboard and Ctrl+V, the clipboard put back after; as key presses
+    when the clipboard holds more than text (only text would come back), is busy (another program or a remote desktop
+    holds it: what it holds could not be read to be put back) or does not take the text. Found in a review: a busy
+    clipboard left the window without the text while the notice said it was typed, and the user's copied text was
+    replaced by the dictation."""
+    if formats is None or _clipboard_holds_more_than_text(formats):
+        release_hotkey()
         send_keystrokes(text + " ")
         return
     previous = read_clip()
     if not write_clip(text + " "):
         if previous is not None:  # emptied, and the text not taken: what was there comes back
             write_clip(previous)
+        release_hotkey()
+        send_keystrokes(text + " ")
         return
-    for vk in (0x12, 0x10):  # Alt and Shift of the hotkey may still be held
-        user32.keybd_event(vk, 0, KEYUP, 0)
-    user32.keybd_event(VK_CONTROL, 0, 0, 0)
-    user32.keybd_event(VK_V, 0, 0, 0)
-    user32.keybd_event(VK_V, 0, KEYUP, 0)
-    user32.keybd_event(VK_CONTROL, 0, KEYUP, 0)
-    time.sleep(0.4)  # the program reads the clipboard before it is put back
+    release_hotkey()
+    paste()
     if previous is not None:
         write_clip(previous)

@@ -93,5 +93,30 @@ class ClipboardWriteTest(unittest.TestCase):
         self.assertEqual(u.closed, 1)
 
 
+
+class TypeIntoTest(unittest.TestCase):
+    """How the text goes into the window (dictation._type_into). Found in a review: a busy clipboard left the window
+    without the text while the notice said it was typed, and the user's copied text was replaced."""
+
+    def _type(self, formats, writes=True, held="скопированное"):
+        log = []
+        dictation._type_into(
+            "текст", formats, read_clip=lambda: held,
+            write_clip=lambda v: (log.append(("clip", v)), writes)[1],
+            send_keystrokes=lambda v: log.append(("keys", v)),
+            release_hotkey=lambda: log.append(("release",)), paste=lambda: log.append(("paste",)))
+        return log
+
+    def test_the_clipboard_and_its_text_back(self):
+        self.assertEqual(self._type([13]), [("clip", "текст "), ("release",), ("paste",), ("clip", "скопированное")])
+
+    def test_a_busy_clipboard_types_keys_and_keeps_what_it_holds(self):
+        self.assertEqual(self._type(None), [("release",), ("keys", "текст ")])
+
+    def test_a_clipboard_that_refuses_the_text_types_keys(self):
+        self.assertEqual(self._type([13], writes=False),
+                         [("clip", "текст "), ("clip", "скопированное"), ("release",), ("keys", "текст ")])
+
+
 if __name__ == "__main__":
     unittest.main()
