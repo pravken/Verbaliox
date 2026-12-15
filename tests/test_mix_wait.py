@@ -4,6 +4,7 @@ its mix waits or runs leaves no track, file or recording behind (reported by the
 stood at 1 % «после встречи» for two minutes and could not be deleted meanwhile)."""
 import tests  # noqa: F401 - keeps the real user data out of reach (see tests/__init__.py)
 import json
+from pathlib import Path
 import threading
 import time
 import unittest
@@ -259,6 +260,27 @@ class MixWaitTest(unittest.TestCase):
         self.assertFalse(system.exists())
         self.assertIsNone(get_meeting(m["id"]))
         self.assertFalse((self.dir / ".rec_mw4.json").exists())
+
+    def test_a_sidecar_naming_other_files_deletes_nothing(self):
+        """The recordings folder may be a shared one: a sidecar someone else wrote there named any file to delete at
+        the next start (found in a review). Only the app's own parts, in its own folders, are taken."""
+        import tempfile
+
+        other = Path(tempfile.mkdtemp()) / "report.xlsx"
+        other.write_bytes(b"z" * 8192)
+        here = self.dir / "notes.txt"  # in the recordings folder, but no part of a recording
+        here.write_bytes(b"n" * 8192)
+        away = Path(tempfile.mkdtemp()) / ".page_abc.webm.part"  # a part's name, another folder
+        away.write_bytes(b"p" * 8192)
+        (self.dir / ".rec_evil.json").write_text(json.dumps({
+            "delete": True, "meeting_id": None, "paths": {"page": str(away), "system": str(here), "screen": str(other)}}),
+            encoding="utf-8")
+        with mock.patch.object(recording, "finish_recording") as finish:
+            used = recording.recover_sessions()
+        finish.assert_not_called()
+        self.assertEqual(used, [])
+        self.assertTrue(other.exists() and here.exists() and away.exists())
+        self.assertFalse((self.dir / ".rec_evil.json").exists())
 
     def test_a_recording_not_being_mixed_is_deleted_as_before(self):
         from app import database

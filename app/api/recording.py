@@ -487,7 +487,11 @@ def recover_sessions() -> List[Path]:
     for sc in sidecars:
         try:
             data = json.loads(sc.read_text(encoding="utf-8"))
-            paths = data.get("paths") or {}
+            paths = dict(data.get("paths") or {})
+            for k in ("page", "system", "screen"):  # only the app's own parts: the file is read in a shared folder too
+                if paths.get(k) and not _own_part(k, str(paths[k])):
+                    print(f"[record] {sc.name}: «{k}» is not a part of a recording, left as it is", flush=True)
+                    paths.pop(k)
             parts = [Path(paths[k]) for k in ("page", "system", "screen") if paths.get(k)]
             if data.get("delete"):  # deleted during its mix (delete_when_mixed): its tracks and placeholder go
                 _forget_deleted(parts, data.get("meeting_id"))
@@ -506,6 +510,24 @@ def recover_sessions() -> List[Path]:
             traceback.print_exc()
             sc.unlink(missing_ok=True)
     return used
+
+
+_OWN_PARTS = {"page": re.compile(r"\.page_[A-Za-z0-9]{1,32}\.webm\.part"),
+              "screen": re.compile(r"\.screen_[A-Za-z0-9]{1,32}\.mkv\.part"), "system": re.compile(r"system_[A-Za-z0-9]{1,32}\.wav")}
+
+
+def _own_part(kind: str, path: str) -> bool:
+    """`path` is a part the app records (api_record_page_start, api_screen_start, the system sound's capture): its name
+    and its folder. The sidecars are read at start from the recordings folder, which may be a shared one: a sidecar
+    written there by someone else named any file to mix and delete (found in a review)."""
+    try:
+        p = Path(path)
+        if not _OWN_PARTS[kind].fullmatch(p.name):
+            return False
+        folder = p.resolve().parent
+        return folder in {_recordings_dir().resolve(), UPLOADS_DIR.resolve()}
+    except (OSError, ValueError, KeyError):
+        return False
 
 
 def _forget_deleted(parts: List[Path], meeting_id: Any) -> None:
