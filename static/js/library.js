@@ -182,11 +182,17 @@ function scheduleQueueReload() {
   live.queueTimer = setTimeout(() => loadQueue().catch(console.error), 120);
 }
 
+// Asked from many places (a poll, the pause's end, an action): only the newest answer is taken. An older one that came
+// later put back what was true before (the window said «Идёт встреча» in the pause after it; found by a CI run)
+let _queueAsk = 0;
 async function loadQueue() {
+  const ask = ++_queueAsk;
   const [res, paused] = await Promise.all([fetch('/api/queue'),
     fetch('/api/queue/paused').then(r => (r.ok ? r.json() : null)).catch(() => null)]);
-  if (!res.ok) return;
-  state.queue = await readJson(res);
+  if (!res.ok || ask !== _queueAsk) return;
+  const queue = await readJson(res);
+  if (ask !== _queueAsk) return;
+  state.queue = queue;
   if (paused) {
     state.queuePaused = !!paused.paused;
     state.queueMeeting = !!paused.meeting;
@@ -212,6 +218,7 @@ async function toggleQueuePause() {
     renderStatusbar();  // the drawer too (renderQueuePanel draws only the side panel: a review)
     return;
   }
+  _queueAsk++;  // an ask of the queue begun before the click would put the old state back when it answers
   state.queuePaused = !!(await res.json()).paused;
   renderQueuePanel();
   renderStatusbar();

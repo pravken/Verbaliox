@@ -3968,9 +3968,7 @@ await step('pending race', async () => {
   expect(st.pending == null && !st.cls && !st.inert && st.id === 1, `the screen stayed pending: ${JSON.stringify(st)}`);
 });
 
-// The chip «Обработка»: the ring, the step and the percent of the job running; «Готово» only after a chip in sight and
-// not after a cancel; the drawer stays open with the queue empty
-await step('queue chip', async () => {
+const queueChipStep = async () => {
   const r = await page.evaluate(() => {
     const m = state.meetings[0];
     state.queue = [{ id: 9951, state: 'running', kind: 'transcribe', title: m.title, progress: 30, position: 1 }];  // not a recording of the list: its own percent
@@ -4010,11 +4008,50 @@ await step('queue chip', async () => {
   // never visible: no «Готово»
   await page.evaluate(() => { state.queue = []; renderQueueChip(); });
   expect(/q-idle/.test(await page.getAttribute('#q-btn', 'class')), '«Готово» with nothing before');
+};
+
+// The chip «Обработка»: the ring, the step and the percent of the job running; «Готово» only after a chip in sight and
+// not after a cancel; the drawer stays open with the queue empty
+await step('queue chip', async () => {
+  // the server's own queue stays out: a real job of an earlier step (waiting for a model on a slow network) filled the
+  // drawer, and the empty state was not there (found by CI runs at one hour of an evening)
+  const json = (r, body) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/queue', r => json(r, []));
+  await page.route('**/api/queue/paused', r => json(r, { paused: false, meeting: false, hold: {} }));
+  try { await queueChipStep(); } finally {
+    await page.unroute('**/api/queue');
+    await page.unroute('**/api/queue/paused');
+  }
 });
 
 // «Не мешать на встречах»: the queue's window tells a meeting going on from the pause after it, the pause counts
 // down; a held transcription starts now after the question «Расшифровать» asks during a meeting (reported by the
 // user: «ждёт конца встречи» under a voice note with no meeting going on)
+// Two asks of the queue at once, the older answered last: the newer one stays (the window said «Идёт встреча» in the
+// pause after the meeting when a poll begun during it came back late)
+// Two asks of the queue at once, the older answered last: the newer one stays (the window said «Идёт встреча» in the
+// pause after the meeting when a poll begun during it came back late)
+await step('queue: an older answer does not win', async () => {
+  const json = (r, body) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  let n = 0;
+  await page.route('**/api/queue', r => json(r, []));
+  await page.route('**/api/queue/paused', async r => {
+    const first = ++n === 1;
+    if (first) await new Promise(f => setTimeout(f, 800));
+    return json(r, first ? { paused: false, meeting: true, hold: { kind: 'meeting' } }
+      : { paused: false, meeting: true, hold: { kind: 'pause', left: 100, until: Date.now() / 1000 + 100 } });
+  });
+  try {
+    await page.evaluate(() => { loadQueue(); return new Promise(f => setTimeout(f, 100)).then(() => loadQueue()); });
+    await sleep(1200);
+    expect(await page.evaluate(() => holdPause()), 'the older answer (a meeting) came last and was taken over the pause');
+  } finally {
+    await page.unroute('**/api/queue');
+    await page.unroute('**/api/queue/paused');
+    await page.evaluate(() => loadQueue());
+  }
+});
+
 await step('queue window meeting states', async () => {
   let hold = { kind: 'meeting', reason: 'recording' };
   const ran = [];
