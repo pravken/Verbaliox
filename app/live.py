@@ -146,7 +146,9 @@ class _CaptionWorker:
             self.stderr_tail = (self.stderr_tail + [text])[-20:]
 
     def transcribe(self, audio: np.ndarray, lang: Optional[str],
-                   known: Optional[str] = None) -> Tuple[List[_Seg], Optional[str], float]:
+                   known: Optional[str] = None, answer_sec: float = 0.0) -> Tuple[List[_Seg], Optional[str], float]:
+        """answer_sec: how long the answer may take (a dictation of minutes on the processor); WORKER_ANSWER_SEC for a
+        caption window."""
         pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes()
         with self.lock:
             for attempt in range(2):
@@ -159,7 +161,7 @@ class _CaptionWorker:
                     self.proc.stdin.write((json.dumps(head, ensure_ascii=False) + "\n").encode())
                     self.proc.stdin.write(pcm)
                     self.proc.stdin.flush()
-                    line = self._readline(WORKER_ANSWER_SEC)
+                    line = self._readline(max(WORKER_ANSWER_SEC, answer_sec))
                     if not line:
                         raise RuntimeError("процесс распознавания завершился")
                     res = json.loads(line)
