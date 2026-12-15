@@ -1211,6 +1211,10 @@ def _run_side_job(meeting_id: int, back: str, runner, *args, token: Optional[int
     # request's error took their place)
     before = args[-1].get("before") if runner is _section_runner and args and isinstance(args[-1], dict) else None
     try:
+        # cancelled while it waited without leaving the queue («Остановить и выгрузить всё»: stop_all_jobs): an
+        # analysis checks only after its work, so it loaded the model and ran through (found in a review)
+        if _cancel_wanted(meeting_id):
+            raise JobCancelled()
         done_text = runner(meeting_id, *args)
         if before is not None:
             update_meeting_progress(meeting_id, status=back, **before)
