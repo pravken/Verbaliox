@@ -900,8 +900,15 @@ function deleteWithUndo({ message, hide, restore, commit }) {
     restore();
   } });
 }
-function showError(msg, action) { return showToast(msg || t('errorGeneric'), action, 'error'); }
-function showWarning(msg, action) { return showToast(msg, action, 'warning'); }
+// A message of the server in the interface's language wherever it is shown from (found in a review: many places read
+// the answer with res.json() and showed its detail in Russian in the English interface); a list of a check's errors
+// (FastAPI's 422) as its messages
+function serverMessage(msg) {
+  if (Array.isArray(msg)) msg = msg.map(x => (x && (x.msg || x.message)) || String(x)).join('; ');
+  return typeof msg === 'string' ? serverText(msg) : msg;
+}
+function showError(msg, action) { return showToast(serverMessage(msg) || t('errorGeneric'), action, 'error'); }
+function showWarning(msg, action) { return showToast(serverMessage(msg), action, 'warning'); }
 
 function formatTime(sec) {
   sec = Math.max(0, Number(sec) || 0);

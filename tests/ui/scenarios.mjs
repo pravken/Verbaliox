@@ -3934,6 +3934,29 @@ await step('a pending seek stays with its file', async () => {
   expect(r.at < 1, `the second file was moved to the first one's moment: ${JSON.stringify(r)}`);
 });
 
+// A server message is shown in the interface's language wherever it comes from (found in a review: answers read with
+// res.json() showed their Russian detail in the English interface), and a check's list of errors as its messages
+await step('server errors in the interface language', async () => {
+  const r = await page.evaluate(() => {
+    const keep = state.uiLang;
+    state.uiLang = 'en';
+    try {
+      const shown = [];
+      for (const msg of ['Запись уже обрабатывается', [{ msg: 'Field required' }], undefined]) {
+        showError(msg);
+        const texts = document.querySelectorAll('#toast .toast-error .toast-text');
+        shown.push(texts[texts.length - 1].textContent);
+      }
+      return shown;
+    } finally {
+      state.uiLang = keep;
+      document.querySelectorAll('#toast .toast').forEach(t => t.remove());
+    }
+  });
+  expect(r[0] === 'The recording is already being processed' && r[1] === 'Field required' && r[2].length > 0,
+    `the messages shown: ${JSON.stringify(r)}`);
+});
+
 // The undo of a rename changes the recording it was made in (found in a review: «Отменить» pressed after another
 // recording was opened renamed SPEAKER_00 there), and an answer arriving after a switch is not drawn as the open one
 await step('rename undo stays with its recording', async () => {
