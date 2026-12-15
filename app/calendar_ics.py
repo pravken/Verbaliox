@@ -54,8 +54,12 @@ def _unfold(text: str) -> List[str]:
     return out
 
 
+_ESCAPED = {"n": "\n", "N": "\n", ",": ",", ";": ";", "\\": "\\"}
+
+
 def _unescape(v: str) -> str:
-    return v.replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+    # in one pass: replaced one after another, «C:\\new» (an escaped backslash before n) became a line break (a review)
+    return re.sub(r"\\(.)", lambda m: _ESCAPED.get(m.group(1), m.group(0)), v)
 
 
 # Outlook names zones the Windows way («Russian Standard Time»); zoneinfo knows the IANA names only
@@ -740,7 +744,8 @@ def upcoming(hours: int = 36, limit: int = 8) -> List[Dict[str, Any]]:
     now = datetime.now()
     return [{"title": e["title"], "start": e["start"].isoformat(timespec="minutes"), "end": e["end"].isoformat(timespec="minutes"),
              "attendees": e["attendees"][:20], "join": e.get("join", "")}
-            for e in [e for e in window(now - timedelta(minutes=30), now + timedelta(hours=hours)) if is_meeting(e)][:limit] if e["end"] > now]
+            # the ones over already go before the limit is taken (found in a review: two just over hid two to come)
+            for e in [e for e in window(now - timedelta(minutes=30), now + timedelta(hours=hours)) if e["end"] > now and is_meeting(e)][:limit]]
 
 
 # A calendar block this long or longer (a night, a day off, a reminder) is no meeting

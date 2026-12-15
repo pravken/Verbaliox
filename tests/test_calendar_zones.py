@@ -3,7 +3,7 @@ import tests  # noqa: F401 - keeps the real user data out of reach (see tests/__
 import os
 import time
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app import calendar_ics
 
@@ -124,6 +124,20 @@ class SeriesTest(unittest.TestCase):
                   "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\nEND:VEVENT\n")[0]
         got = [o["start"].date().isoformat() for o in calendar_ics.occurrences(ev, datetime(2026, 1, 1), datetime(2029, 1, 1))]
         self.assertEqual(got, ["2026-03-08", "2027-03-14", "2028-03-12"])
+
+    def test_text_escapes_are_read_in_one_pass(self):
+        # found in a review: an escaped backslash before «n» («C:\\new») became a line break
+        self.assertEqual(calendar_ics._unescape("C:\\\\new, a\\, b\\; c\\nd"), "C:\\new, a, b; c\nd")
+
+    def test_meetings_over_already_do_not_take_the_places_of_the_next(self):
+        from unittest import mock
+
+        now = datetime.now().replace(second=0, microsecond=0)
+        evs = [{"title": f"M{i}", "start": now + timedelta(minutes=m), "end": now + timedelta(minutes=m + 15), "attendees": []}
+               for i, m in enumerate((-25, -20, 30, 60, 90))]
+        with mock.patch.object(calendar_ics, "window", return_value=evs), mock.patch.object(calendar_ics, "is_meeting", return_value=True):
+            got = [e["title"] for e in calendar_ics.upcoming(limit=3)]
+        self.assertEqual(got, ["M2", "M3", "M4"])
 
     def test_the_31st_comes_back_after_a_short_month(self):
         ev = _one("BEGIN:VEVENT\nUID:d\nSUMMARY:Отчёт\nDTSTART:20270131T100000\nDTEND:20270131T110000\n"
