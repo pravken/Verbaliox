@@ -24,6 +24,22 @@ def texts(res):
 
 
 class MergeTest(unittest.TestCase):
+    def test_a_word_one_model_left_out_is_offered_at_the_next_word(self):
+        """Found in a review: «мы пошли вчера домой» and «мы пошли домой» from two models: the place was disputed, its
+        empty variant chosen, and «вчера» was offered nowhere though it was counted. It is offered at «домой»."""
+        # the more accurate model (chosen without an analysis model) is the one that heard no word there
+        res = tm.merge({"gigaam-v4": version("мы пошли вчера домой сегодня"), "large-v3": version("мы пошли домой сегодня")},
+                       "gigaam-v4")
+        self.assertEqual(res["disputed"], 1)
+        words = res["segments"][0]["words"]
+        with_alts = [w for w in words if w.get("alts")]
+        self.assertEqual(len(with_alts), 1)
+        self.assertEqual(with_alts[0]["word"].strip(), "домой")
+        self.assertEqual(sorted(a["text"] for a in with_alts[0]["alts"]), ["вчера домой", "домой"])
+        seg = res["segments"][0]
+        tm.choose_alternative(seg, words.index(with_alts[0]), "вчера домой")
+        self.assertEqual(seg["text"], "мы пошли вчера домой сегодня")
+
     def test_two_of_three_models_win(self):
         res = tm.merge({
             "gigaam-v4": version("дайте ему пилюли утром", "и вечером тоже"),
