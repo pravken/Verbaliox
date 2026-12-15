@@ -278,6 +278,20 @@ class ProcessMeetingJobTest(unittest.TestCase):
         self.assertIn(self.mid, transcriber._gpu_failed)  # the next run goes on the processor
         transcriber._gpu_failed.discard(self.mid)
 
+    def test_a_tidy_up_failing_after_the_end_leaves_the_recording_done(self):
+        """Found in a review: deleting the sound after the transcription (a thumbnail held by the page: WinError 32)
+        raised after «completed» was written, and the job wrote «failed» over the saved transcript."""
+        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
+            out.extend(NEW)
+            return list(NEW)
+
+        update_settings({"delete_media_after": "true"})
+        self.addCleanup(update_settings, {"delete_media_after": "false"})
+        with mock.patch("app.database.remove_media", side_effect=PermissionError("[WinError 32] used by another process")):
+            m = self._run(transcribe)
+        self.assertEqual(m["status"], "completed")
+        self.assertEqual([s["text"] for s in m["segments"]], [s["text"] for s in NEW])
+
     def test_cancel_keeps_the_previous_transcript(self):
         def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
             out.append(NEW[0])

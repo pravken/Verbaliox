@@ -3302,13 +3302,18 @@ def _process_meeting_job(meeting_id: int) -> None:
             progress=100,
             stage_text=f"Готово. Участников: {len(speakers_meta)}, реплик: {len(merged_segments)}" + "".join(f"; {n}" for n in notes),
         )
-        if settings.get("delete_media_after", "false").lower() == "true":
-            # Privacy setting: the transcript stays, the sound goes
-            from app.database import remove_media
+        # The recording is done: what is tidied after it never makes it «failed» (found in a review: a thumbnail held
+        # by the page, WinError 32, wrote «failed» over a saved transcript and analysis)
+        try:
+            if settings.get("delete_media_after", "false").lower() == "true":
+                # Privacy setting: the transcript stays, the sound goes
+                from app.database import remove_media
 
-            remove_media(meeting_id)
-        else:
-            _drop_work_audio(meeting_id, wav_path)
+                remove_media(meeting_id)
+            else:
+                _drop_work_audio(meeting_id, wav_path)
+        except Exception:
+            traceback.print_exc()
 
     except _WaitsForCaptions:
         raise
