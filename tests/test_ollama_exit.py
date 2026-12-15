@@ -18,9 +18,17 @@ class OllamaOnExitTest(unittest.TestCase):
         self.addCleanup(setattr, ollama_client, "_started_serve", None)
 
     def test_the_serve_the_app_started_ends_with_it(self):
+        import threading
+
         proc = mock.Mock()
-        opened = iter([False, True])
-        with mock.patch.object(ollama_client, "_is_ollama_port_open", side_effect=lambda *a: next(opened)), \
+        # the answers go to this thread only: on a slow Windows runner (the release's tests) another test's thread
+        # asked the port during this one, took both answers, and the start here failed (False is not true)
+        here, opened = threading.current_thread(), iter([False, True])
+
+        def port_open(*a):
+            return next(opened) if threading.current_thread() is here else False
+
+        with mock.patch.object(ollama_client, "_is_ollama_port_open", side_effect=port_open), \
                 mock.patch.object(ollama_client, "find_ollama_executable", return_value="ollama.exe"), \
                 mock.patch.object(ollama_client.subprocess, "Popen", return_value=proc), \
                 mock.patch.object(ollama_client.time, "sleep"), \
