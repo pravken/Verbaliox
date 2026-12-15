@@ -641,7 +641,7 @@ async function selectMeetingAndSeek(meetingId, startSec) {
   // The moment is shown as soon as the media can seek, not after a delay that showed the start first
   const p = document.getElementById('media-player');
   if (!p || p.readyState >= 1) seekPlayer(startSec);
-  else p.addEventListener('loadedmetadata', () => seekPlayer(startSec), { once: true });
+  else whenMediaReady(p, () => seekPlayer(startSec));
 }
 
 // --- Library: recordings in folders, sorted by dragging ---

@@ -3909,6 +3909,31 @@ await step('the title being typed survives a refresh', async () => {
   expect(r.kept === 'Новое название встречи', `the title typed after a refresh: ${JSON.stringify(r)}`);
 });
 
+// A moment asked before the player knew its file (a chapter, a dub track switched) is not applied to the next recording
+// opened meanwhile: it started at the first one's moment and played by itself (found in a review)
+await step('a pending seek stays with its file', async () => {
+  const r = await page.evaluate(async () => {
+    const a = document.createElement('audio');  // a player of its own: the page's one is left as it is
+    const make = (sec) => { const ctx = new OfflineAudioContext(1, 8000 * sec, 8000); return ctx.startRendering(); };
+    const wav = (buf) => {
+      const d = buf.getChannelData(0), n = d.length, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+      const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+      w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+      v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+      w(36, 'data'); v.setUint32(40, n * 2, true);
+      return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+    };
+    const first = wav(await make(30)), second = wav(await make(30));
+    a.src = first;
+    whenMediaReady(a, () => { a.currentTime = 20; });  // asked for the first file
+    a.src = second;  // another opened before it loaded
+    await new Promise(res => a.addEventListener('loadedmetadata', res, { once: true }));
+    await new Promise(res => setTimeout(res, 200));
+    return { at: a.currentTime };
+  });
+  expect(r.at < 1, `the second file was moved to the first one's moment: ${JSON.stringify(r)}`);
+});
+
 // The undo of a rename changes the recording it was made in (found in a review: «Отменить» pressed after another
 // recording was opened renamed SPEAKER_00 there), and an answer arriving after a switch is not drawn as the open one
 await step('rename undo stays with its recording', async () => {

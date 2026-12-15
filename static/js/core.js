@@ -274,6 +274,13 @@ for (const [native, type] of Object.entries(PAGE_OWN_EVENTS)) {
 
 // Both attributes for a template: pageCall('click', 'quickTranslate', [lang]) gives
 // data-click="quickTranslate" data-click-args='["en"]'. Any value is safe in the list.
+// fn once the player knows the length of the file it is loading now; not when another file took its place meanwhile
+// (another recording opened before: it started at the first one's moment and played by itself — found in a review)
+function whenMediaReady(player, fn) {
+  const src = player.src;
+  player.addEventListener('loadedmetadata', () => { if (player.src === src) fn(); }, { once: true });
+}
+
 function pageCall(type, fn, args = []) {
   return `data-${type}="${fn}"` + (args.length ? ` data-${type}-args='${escapeHtml(JSON.stringify(args))}'` : '');
 }

@@ -1024,10 +1024,10 @@ function setAudioTrack(key) {
   const wasPlaying = !player.paused;
   state.audioTrack = key;
   player.src = key === 'orig' ? `/api/meetings/${m.id}/media` : `/api/meetings/${m.id}/dub/${encodeURIComponent(key)}/file`;
-  player.addEventListener('loadedmetadata', () => {
+  whenMediaReady(player, () => {
     player.currentTime = Math.min(pos, player.duration || pos);
     if (wasPlaying) player.play().catch(() => {});
-  }, { once: true });
+  });
   renderAudioTrackSwitch();
   showToast(key === 'orig' ? t('trackOriginalOn') : t('trackDubOn').replace('{lang}', () => dubLangName(key)));
 }
@@ -1784,6 +1784,7 @@ async function deleteActiveDub() {
   if (!(await confirmDialog(t('dubDeleteTitle').replace('{lang}', () => lang.toUpperCase()), t('dubDeleteText'), t('dubDelete')))) return;
   const res = await fetch(`/api/meetings/${m.id}/dubs/${encodeURIComponent(lang)}`, { method: 'DELETE' });
   if (!res.ok) { showError((await readJson(res)).detail); return; }
+  if (!state.activeMeeting || state.activeMeeting.id !== m.id) return;  // another recording opened meanwhile: it stays
   setAudioTrack('orig');
   await selectMeeting(m.id, true);
 }
