@@ -111,6 +111,14 @@ class TasksTest(unittest.TestCase):
         self.assertEqual(acc["due_date"], "2026-10-28")
         self.assertIn("презентацию", anna["quote"])
 
+    def test_an_empty_answer_keeps_the_tasks_found_before(self):
+        # the model wrote nothing (cut while reasoning, the runner stopped): «no tasks» wiped the list (a review)
+        self.assertEqual(len(self._extract(self.ANSWER)), 2)
+        self.assertEqual(len(self._extract("")), 2)
+        self.assertEqual(len(self._extract("   ")), 2)
+        # an empty list is the model's answer: no tasks this time
+        self.assertEqual(len(self._extract("[]")), 0)
+
     def test_changes_by_hand_survive_a_new_extraction(self):
         from app import commitments
 

@@ -562,7 +562,9 @@ def extract(meeting_id: int, model_name: Optional[str] = None, hints: Optional[s
     for part in transcript_parts(lines, max(8000, llm.max_chars - 3000)):
         answer = llm.chat(system, head + "Расшифровка:\n" + part)
         got = parse_answer(answer)
-        if not got and (answer or "").strip() and "{" not in answer and "[" not in answer:
+        # no list in the answer, or no answer at all: the model failed, not «no tasks» (an empty answer kept the
+        # earlier tasks of the recording from nothing: found in a review)
+        if not got and "{" not in (answer or "") and "[" not in (answer or ""):
             unreadable = True
         found += got
     mfu = (m.get("mfu") or "").strip()
