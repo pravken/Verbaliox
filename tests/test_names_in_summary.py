@@ -86,6 +86,15 @@ class NamesInSummaryTest(unittest.TestCase):
         self.assertEqual(out, "Дмитрий Кравченко проверит.")
 
 
+    def test_a_short_name_of_another_person_is_not_written_out(self):
+        # found in a review: with the contact «Максим Орлов» (also «Макс»), «Макс Петров» became «Максим Орлов Петров»
+        # and the other Max's later «Макс сказал» became «Максим Орлов»
+        rows = [{"name": "Максим Орлов", "kind": "person", "aliases": ["Макс"]}]
+        text = "Макс Петров: подготовить отчёт. Макс сказал, что успеет."
+        self.assertEqual(people.expand_names(text, rows), text)
+        self.assertEqual(people.expand_names("Макс Орлов подготовит отчёт. Макс молодец", rows),
+                         "Максим Орлов подготовит отчёт. Максим Орлов молодец")
+
     def test_a_contacts_short_name_is_written_out_in_full(self):
         # asked by the user: «Дима» merged into «Дмитрий Орлов» is written as the full name in the analysis
         people.merge(["Дмитрий Орлов", "Дима"])

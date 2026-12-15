@@ -957,8 +957,12 @@ def expand_names(text: str, rows: Optional[List[Dict[str, Any]]] = None) -> str:
             if len(alias) < 3 or alias.lower() == name.lower() or alias.lower() in name.lower().split():
                 continue
             tail = r"(?:\s+" + re.escape(surname) + r")?" if surname and surname.lower() not in alias.lower() else ""
-            text = re.sub(r"(?<![\w-])" + r"\s+".join(re.escape(w) for w in alias.split()) + tail + r"(?![\w-])",
-                          lambda _m: name, text)
+            said = r"(?<![\w-])" + r"\s+".join(re.escape(w) for w in alias.split())
+            # another surname after it («Макс Петров») is another Max: the short name is not this contact anywhere in
+            # the text («Максим Орлов Петров … Максим Орлов сказал» was written: found in a review)
+            if surname and re.search(said + r"\s+(?!" + re.escape(surname) + r"(?![\w-]))[A-ZА-ЯЁ][a-zа-яё]", text):
+                continue
+            text = re.sub(said + tail + r"(?![\w-])", lambda _m: name, text)
     return text
 
 
