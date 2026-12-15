@@ -102,6 +102,48 @@ class DraftIntervalTest(unittest.TestCase):
         self.assertTrue(tr._draft_due())
 
 
+class DraftTimeoutTest(unittest.TestCase):
+    def test_a_draft_that_times_out_turns_the_drafts_off_on_the_processor(self):
+        """Found in a review: a draft not translated in 10 s left its cost unknown, so the drafts never went off; each
+        was asked again at once, kept Ollama busy before the final lines and reloaded the model."""
+        import threading
+        from unittest import mock
+
+        from app import live_translate
+        from app.live_translate import LiveTranslator
+
+        asked, readied = [], []
+
+        def ready(tr):
+            readied.append(1)
+            tr._model, tr.ready, tr.on_cpu = "hy-mt3-7b", True, True
+
+        def slow(tr, text, lang, timeout=30.0, target=None):
+            asked.append(text)
+            raise live_translate.httpx.ReadTimeout("timed out")
+
+        with mock.patch.object(LiveTranslator, "_ensure_ready", ready), \
+                mock.patch.object(LiveTranslator, "_translate_clean", slow), \
+                mock.patch.object(live_translate, "DRAFT_OFF_ON_CPU_SEC", 0.0), \
+                mock.patch.object(live_translate.time, "sleep"):
+            tr = LiveTranslator(lambda: "en", "ru")
+            try:
+                tr.set_draft("we will move the meeting")
+                wait = threading.Event().wait  # time.sleep is the worker's pause, patched away
+                for _ in range(40):
+                    if asked:
+                        break
+                    wait(0.05)
+                tr.set_draft("we will move the meeting to")
+                wait(0.6)
+                self.assertEqual(len(asked), 1)  # off after the first one
+                self.assertTrue(tr.drafts_off())
+                self.assertEqual(tr.error, "")
+                self.assertTrue(tr.ready)
+            finally:
+                tr.stop()
+
+
 class ShortReplyTest(unittest.TestCase):
     """A line of one short word is translated without the model: a translator answered «No.» with «No.», and the
     page hid the translation as the same text."""

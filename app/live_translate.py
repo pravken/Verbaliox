@@ -633,6 +633,7 @@ class LiveTranslator:
                     return
                 line = self._pending.pop(0) if self._pending else None
                 draft = self._draft_text if line is None else ""
+            started = time.time()
             try:
                 self._ensure_ready()
                 if line is not None:
@@ -650,7 +651,6 @@ class LiveTranslator:
                     self._last_draft_at = time.time()
                     src = phrase_language(draft) or self._source_lang()
                     target = self.target_for(src)
-                    started = time.time()
                     tr = draft if _base(src) == _base(target) else \
                         self._translate_clean(draft, None, timeout=10.0, target=target)
                     if tr is not draft:
@@ -664,6 +664,15 @@ class LiveTranslator:
             except _Stopped:
                 return
             except Exception as e:
+                if line is None and draft:
+                    # A draft not translated in its time (a slow model on the processor): counted as that slow, so the
+                    # drafts go off on the processor and come seldom on a video card. Not an error of the captions and
+                    # no reload of the model: the final lines are still translated (found in a review: every draft
+                    # timed out, was asked again at once and kept Ollama busy before the final lines)
+                    took = time.time() - started
+                    self._draft_cost = max(self._draft_cost or 0.0, took)
+                    print(f"[live_translate] a draft not translated in {took:.1f} s: {str(e)[:120]}", flush=True)
+                    continue
                 traceback.print_exc()
                 self.error = f"Перевод: {str(e)[:160]}"
                 self.ready = False
