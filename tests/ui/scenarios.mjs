@@ -3890,6 +3890,25 @@ await step('no recording starts while the last one is saved', async () => {
   expect(r.busy && !r.bar && r.asked === 0 && !r.recording, `a start while saving: ${JSON.stringify(r)}`);
 });
 
+// The title being typed stays when the open recording is drawn again (its status changes while it is processed or analysed:
+// found in a review, the input was reset and the rename lost)
+await step('the title being typed survives a refresh', async () => {
+  const r = await page.evaluate(async () => {
+    switchAppView('library');
+    await openMeeting(1);
+    const input = document.getElementById('meeting-title-input');
+    const old = input.value;
+    input.focus();
+    input.value = 'Новое название встречи';
+    await selectMeeting(1, false);  // as the list does when the status changed
+    const kept = input.value;
+    input.value = old;
+    input.blur();
+    return { kept };
+  });
+  expect(r.kept === 'Новое название встречи', `the title typed after a refresh: ${JSON.stringify(r)}`);
+});
+
 // The undo of a rename changes the recording it was made in (found in a review: «Отменить» pressed after another
 // recording was opened renamed SPEAKER_00 there), and an answer arriving after a switch is not drawn as the open one
 await step('rename undo stays with its recording', async () => {

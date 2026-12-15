@@ -58,7 +58,10 @@ async function selectMeeting(id, reloadPlayer = true) {
   document.getElementById('workspace-content').classList.remove('hidden');
   renderTopbar();
 
-  document.getElementById('meeting-title-input').value = m.title;
+  // the same recording drawn again (its status changed): the title being typed stays (found in a review: the input
+  // was reset and the rename lost)
+  const titleInput = document.getElementById('meeting-title-input');
+  if (!(prevId === m.id && document.activeElement === titleInput)) titleInput.value = m.title;
   document.getElementById('meeting-meta-badge').textContent =
     `${formatTime(m.duration)} · ${(m.language || 'ru').toUpperCase()} · ${formatModelName(m.transcript_model || m.model_name)}${m.media_removed ? ' · ' + t('mediaRemovedBadge') : ''}`;
   document.getElementById('meeting-meta-badge').title = document.getElementById('meeting-meta-badge').textContent;
