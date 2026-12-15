@@ -12,6 +12,7 @@ const TK = {
   loaded: false,
   view: 'list',            // list (the table) | cards | cal
   by: 'due',               // due | person | feature | record
+  fltOpen: false,          // the panel of «Фильтры» is open
   scope: null,             // whose: mine | waiting | others | all; null: mine once the user's name is known, else others
   filter: 'open',          // open | over | done | all (mine: the old chip, kept for a saved state)
   doneOpen: false,         // «Выполнено» under my tasks unfolded
@@ -232,6 +233,7 @@ function tkSeg(id, items, current, fn) {
   }).join('');
 }
 
+const TK_STATUS = [['open', 'tkFOpen'], ['over', 'tkFOver'], ['done', 'tkFDone'], ['all', 'tkFAll']];
 const TK_GROUPS = [['due', 'tkByDue'], ['person', 'tkByPerson'], ['feature', 'tkByFeature'], ['record', 'tkByRecord']];
 const TK_CHEVRON = '<svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
 
@@ -240,39 +242,91 @@ function renderTasksBar() {
   const cols = document.getElementById('tk-cols-btn');
   cols.disabled = TK.view === 'cal';
   cols.title = TK.view === 'cal' ? t('tkColsInCal') : t('tkColsTip');
-  // the grouping belongs to the list: in the calendar it is greyed and keeps its place
-  const inCal = TK.view === 'cal';
-  document.getElementById('tk-groups-box').classList.toggle('tk-tbg-off', inCal);
-  const gb = document.getElementById('tk-group-btn');
-  gb.disabled = inCal;
-  gb.title = inCal ? t('tkGroupInList') : t('tkGroupLabel');
+  // «Фильтры ▾» and what is in force beside it, as in «Записи» (asked by the user: seven buttons of the bar). Shown as
+  // a chip: a choice of whose tasks, a state other than «Открытые», the people, a grouping other than «По сроку»
+  const n = TK.people.length;
+  const people = !n ? '' : n === 1 ? (tkPerson(TK.people[0])?.name || (TK.people[0] ? TK.people[0] : t('tkNobody'))) : t('tkNChosen').replace('{n}', () => n);
+  const lower = s => s.charAt(0).toLocaleLowerCase() + s.slice(1);
   const by = TK_GROUPS.find(([k]) => k === TK.by) || TK_GROUPS[0];
-  gb.innerHTML = `<span>${escapeHtml(t(by[1]))}</span>${TK_CHEVRON}`;
-  // whose: the open tasks of each, as the people and the search leave them
+  const st = TK_STATUS.find(([k]) => k === TK.filter) || TK_STATUS[0];
+  const on = [TK.scope && [t((TK_SCOPES.find(([k]) => k === TK.scope) || TK_SCOPES[0])[1]), 'scope'],
+    TK.filter !== 'open' && !tkSummary() && [t(st[1]), 'status'], n && [people, 'people'],
+    TK.by !== 'due' && TK.view !== 'cal' && [`${t('ltGrouping')}: ${lower(t(by[1]))}`, 'group']].filter(Boolean);
+  const nf = on.filter(x => x[1] !== 'group').length;  // the grouping hides no task
+  const box = document.getElementById('tk-fl');
+  box.innerHTML = vxFilterBtn('tk-filter-btn', nf, TK.fltOpen, 'data-tk-flt data-click="toggleTasksFilter"')
+    + on.map(([label, what]) => vxFilterChip(label, `data-click="tkClearFilter" data-click-args='["${what}"]'`)).join('');
+  const bar = box.closest('.tk-bar');
+  bar.querySelector('#tk-flt-pop')?.remove();
+  if (TK.fltOpen) {
+    bar.insertAdjacentHTML('beforeend', tkFilterPopHtml());
+    vxPlaceFilterPop(bar, document.getElementById('tk-filter-btn'), document.getElementById('tk-flt-pop'));
+  }
+}
+
+// The panel of «Фильтры»: whose tasks (their open ones counted as the people and the search leave them), the state
+// (not in the summary by person, which counts the open and overdue ones), the people and the grouping (not in the calendar)
+function tkFilterPopHtml() {
   const base = TK.data.tasks.filter(x => !tkIsDone(x) && tkMatchesPeopleAndSearch(x));
   const scope = tkScope();
-  document.getElementById('tk-filters').innerHTML = TK_SCOPES.map(([key, label]) => {
-    const n = base.filter(x => tkInScope(x, key)).length;
-    const on = scope === key;
-    const title = (key === 'mine' || key === 'waiting') && !tkMe() ? ` title="${escapeHtml(t('tkMineHint'))}"` : '';
-    return `<button class="tk-chip${on ? ' tk-on' : ''}" data-scope="${key}" aria-pressed="${on}" ${pageCall('click', 'setTasksScope', [key])}${title}>${escapeHtml(t(label))} <span class="tk-chip-n">${n}</span></button>`;
-  }).join('');
-  // the state of the tasks: a chip with its menu, as the grouping; greyed in the summary by person, its place kept
-  const sb = document.getElementById('tk-status-btn');
-  const st = TK_STATUS.find(([k]) => k === TK.filter) || TK_STATUS[0];
-  const inSum = tkSummary();
-  document.getElementById('tk-status-box').classList.toggle('tk-tbg-off', inSum);
-  sb.disabled = inSum;
-  sb.title = inSum ? t('tkStatusInSum') : t('tkStatusLabel');
-  sb.innerHTML = `<span>${escapeHtml(t(st[1]))}</span>${TK_CHEVRON}`;
-  const btn = document.getElementById('tk-ppl-btn');
-  const n = TK.people.length;
-  const label = !n ? t('tkAllPeople') : n === 1 ? (tkPerson(TK.people[0])?.name || TK.people[0]) : t('tkNChosen').replace('{n}', () => n);
-  btn.innerHTML = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.6 6-5.6s6 2.3 6 5.6"/><path d="M16 4.6a3.2 3.2 0 0 1 0 6.2M18 13.6c1.9.8 3 2.6 3 5.4"/></svg>'
-    + `<span>${escapeHtml(label)}</span><svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`;
-  btn.classList.toggle('tk-on', n > 0);
-  document.getElementById('tk-ppl-clear').classList.toggle('hidden', !n);
+  const o = (k, v, label, on, n) => ({ k, v, label, on, n });
+  const groups = [[t('tkGParts'), 'part'], [t('tkGMentioned'), 'ext'], [t('tkGTeams'), 'team'], [t('tkGOrgs'), 'org']];
+  const ppl = [o('pall', '', t('tkAllPeople'), !TK.people.length)];
+  for (const [title, kind] of groups) {
+    const list = sortNames(TK.data.people.filter(p => p.kind === kind), 'name');
+    if (!list.length) continue;
+    ppl.push({ cap: true, label: title }, ...list.map(p => { const key = p.name.toLocaleLowerCase(); return o('person', key, p.name, TK.people.includes(key), p.open || ''); }));
+  }
+  const nobody = TK.data.tasks.filter(x => !x.who && !tkIsDone(x)).length;
+  if (nobody) ppl.push(o('person', '', t('tkNobody'), TK.people.includes(''), nobody));
+  return vxFilterPopHtml('tk-flt-pop', [
+    { title: t('tkScopeLabel'), opts: TK_SCOPES.map(([k, label]) => o('scope', k, t(label), scope === k, base.filter(x => tkInScope(x, k)).length)) },
+    { title: t('tkStatusCol'), note: tkSummary() ? t('tkStatusInSum') : '', opts: TK_STATUS.map(([k, label]) => o('status', k, t(label), TK.filter === k)) },
+    { title: t('tkPeopleCol'), opts: ppl },
+    { title: t('ltGrouping'), note: TK.view === 'cal' ? t('tkGroupInList') : '', opts: TK_GROUPS.map(([k, label]) => o('group', k, t(label), TK.by === k)) },
+  ], { reset: !!TK.scope || TK.filter !== 'open' || !!TK.people.length });
 }
+
+function toggleTasksFilter() {
+  TK.fltOpen = !TK.fltOpen;
+  renderTasksBar();
+  if (TK.fltOpen) document.getElementById('tk-flt-pop')?.classList.add('vx-pop-in');
+}
+
+function closeTasksFilter() {
+  if (!TK.fltOpen) return;
+  TK.fltOpen = false;
+  renderTasksBar();
+}
+
+// ✕ of a filter in force: that one goes, the others stay
+function tkClearFilter(what) {
+  if (what === 'scope') setTasksScope(null);
+  else if (what === 'status') setTasksFilter('open');
+  else if (what === 'people') clearTasksPeople();
+  else if (what === 'group') setTasksGroup('due');
+}
+
+document.addEventListener('click', (e) => {
+  if (TK.fltOpen && e.target.isConnected && !e.target.closest?.('#tk-flt-pop, [data-tk-flt]')) closeTasksFilter();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTasksFilter(); });
+document.addEventListener('click', (e) => {
+  const pop = e.target.closest?.('#tk-flt-pop');
+  if (!pop) return;
+  const fo = e.target.closest('[data-fk]');
+  if (fo) {
+    const k = fo.dataset.fk, v = fo.dataset.fv;
+    if (k === 'scope') setTasksScope(v);
+    else if (k === 'status') setTasksFilter(v);
+    else if (k === 'pall') clearTasksPeople();
+    else if (k === 'person') toggleTasksPerson(v);
+    else if (k === 'group') setTasksGroup(v);
+  } else if (e.target.closest('[data-flt-reset]')) {
+    TK.scope = null; TK.filter = 'open'; TK.people = []; TK.report = null; TK.keep.clear();
+    renderTasks();
+  } else if (e.target.closest('[data-flt-close]')) closeTasksFilter();
+});
 
 function tkPerson(key) { return TK.data.people.find(p => p.name.toLocaleLowerCase() === key); }
 
@@ -291,19 +345,6 @@ function setTasksView(view) {
   TK.sel = null;
   TK.rise = true;
   renderTasks();
-}
-
-function openTasksGroupMenu(e) {
-  e.stopPropagation();
-  const r = e.currentTarget.getBoundingClientRect();
-  openTextMenuAt(TK_GROUPS.map(([k, label]) => ({ label: `${TK.by === k ? '✓' : ' '}  ${t(label)}`, run: () => setTasksGroup(k) })), r.left, r.bottom + 4);
-}
-
-const TK_STATUS = [['open', 'tkFOpen'], ['over', 'tkFOver'], ['done', 'tkFDone'], ['all', 'tkFAll']];
-function openTasksStatusMenu(e) {
-  e.stopPropagation();
-  const r = e.currentTarget.getBoundingClientRect();
-  openTextMenuAt(TK_STATUS.map(([k, label]) => ({ label: `${TK.filter === k ? '✓' : ' '}  ${t(label)}`, run: () => setTasksFilter(k) })), r.left, r.bottom + 4);
 }
 
 function setTasksScope(scope) { TK.scope = scope; TK.keep.clear(); TK.rise = true; renderTasks(); }
@@ -945,51 +986,11 @@ async function deleteTask(id) {
 }
 
 // --- The people filter: several people or departments at once; and who "me" is ---
-function openTasksPeopleMenu(e) {
-  e.stopPropagation();
-  tkRenderPeopleMenu(e.currentTarget);
-}
-
-function tkRenderPeopleMenu(anchor) {
-  const groups = [[t('tkGParts'), 'part'], [t('tkGMentioned'), 'ext'], [t('tkGTeams'), 'team'], [t('tkGOrgs'), 'org']];
-  const rows = groups.map(([title, kind]) => {
-    const list = sortNames(TK.data.people.filter(p => p.kind === kind), 'name');
-    if (!list.length) return '';
-    return `<div class="tk-pop-cap">${escapeHtml(title)}</div>` + list.map(p => {
-      const key = p.name.toLocaleLowerCase(), on = TK.people.includes(key);
-      const isMe = tkIsMe(key);
-      const meBtn = kind === 'part' || kind === 'ext'
-        ? `<button class="tk-mini tk-me-btn${isMe ? ' tk-on' : ''}" ${pageCall('click', 'setTasksMe', [p.name])} title="${escapeHtml(t('tkItsMeTitle'))}">${escapeHtml(t('tkItsMe'))}</button>` : '';
-      return `<label class="tk-pop-item"><input type="checkbox" ${on ? 'checked' : ''} ${pageCall('change', 'toggleTasksPerson', [key])}>
-        ${tkAvatar(p.name, p.kind, 20)}<span class="tk-grow">${escapeHtml(p.name)}</span>${meBtn}<span class="tk-dim">${p.open || ''}</span></label>`;
-    }).join('');
-  }).join('');
-  const nobody = TK.data.tasks.filter(x => !x.who && !tkIsDone(x)).length;
-  const html = (rows || `<div class="tk-pop-quote">${escapeHtml(t('tkNoPeople'))}</div>`)
-    + (nobody ? `<div class="tk-pop-cap"></div><label class="tk-pop-item"><input type="checkbox" ${TK.people.includes('') ? 'checked' : ''} ${pageCall('change', 'toggleTasksPerson', [''])}>
-        ${tkAvatar('', 'none', 20)}<span class="tk-grow">${escapeHtml(t('tkNobody'))}</span><span class="tk-dim">${nobody}</span></label>` : '');
-  const pop = tkOpenPop(html, anchor, 300);
-  pop.classList.add('tk-pop-scroll');
-  const r = anchor.getBoundingClientRect();
-  pop.style.left = `${Math.max(8, Math.min(zpx(r.left), viewW() - 308))}px`;
-}
-
 function toggleTasksPerson(key) {
   TK.people = TK.people.includes(key) ? TK.people.filter(k => k !== key) : TK.people.concat(key);
   TK.keep.clear();
   TK.report = null;
   renderTasks();
-  tkRenderPeopleMenu(document.getElementById('tk-ppl-btn'));
-}
-
-async function setTasksMe(name) {
-  const rest = tkMeNames().filter(n => n !== name.toLocaleLowerCase());
-  const off = tkIsMe(name);
-  const names = String(((state.system && state.system.settings) || {}).my_name || '').split(',').map(s => s.trim()).filter(Boolean);
-  if (!await tkSaveMyName(off ? names.filter(n => rest.includes(n.toLocaleLowerCase())).join(', ') : name)) return;
-  await loadTasks();  // the spellings of the user, as the server finds them
-  renderTasks();
-  tkRenderPeopleMenu(document.getElementById('tk-ppl-btn'));
 }
 
 // --- Export: what is on screen, for another app ---

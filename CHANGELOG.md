@@ -6,6 +6,50 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 Описание каждой версии берётся отсюда в страницу релиза (раздел с её номером): сначала английский, затем
 русский. Бета-версии (`vX.Y.Z-beta.N`) показывают раздел своей будущей версии.
 
+## 0.9.18 — English
+
+### Fewer buttons, one panel each
+
+- **«Recordings» and «Tasks»: one «Filters ▾»** in place of six and seven buttons. Its panel has a column for each
+  filter — in «Recordings» the kind of recordings with their numbers, the feature, the folder and the grouping; in
+  «Tasks» whose tasks, their state, the people and the grouping. A choice applies at once and the panel stays open
+  for the next one. What is in force stands beside the button as a chip with ✕. The grouping now says what it is
+  («Grouping: by day recorded») instead of a bare «No groups».
+- **The bar above a transcript:** «≡» and «⋯» are items of the menu «Text: … ▾» (the recognition panel, transcribe
+  again, split by voices, delete the version). «EN» and «Original ▾» are one panel «Language ▾»: what is shown, what
+  to translate and «No fillers». «Follow» stays a switch of its own.
+- **Overview:** the look of a chart (columns, bars, ring, line) is in the «⋯» of its card instead of four icons on
+  every card.
+- **Studio:** the recording presets are one choice «★ Call ▾»; storing the changes, a new preset, the default and
+  deleting are in its menu.
+
+### Fixes
+
+- **The processing window no longer shows an outdated state** when the server answers slowly: it could say «A meeting
+  is on» during the pause after the meeting, and «Pause» could be undone a moment after the click.
+- **The analysis language menu** always shows its language next to «Default».
+
+## 0.9.18
+
+### Меньше кнопок, по одному окну
+
+- **«Записи» и «Задачи»: одна кнопка «Фильтры ▾»** вместо шести и семи кнопок. В её окне по столбцу на каждый
+  фильтр: в «Записях» — вид записей с их числом, фича, папка и группировка; в «Задачах» — чьи задачи, состояние,
+  люди и группировка. Выбор применяется сразу, окно остаётся открытым для следующего. Включённое видно рядом
+  с кнопкой чипами с ✕. Группировка теперь подписана («Группировка: по дням записи») вместо непонятного «Без групп».
+- **Панель над расшифровкой:** «≡» и «⋯» стали пунктами меню «Текст: … ▾» (панель распознавания, распознать заново,
+  разделить по голосам, удалить версию). «EN» и «Оригинал ▾» — одно окно «Язык ▾»: что показывать, на что
+  перевести и «Без запинок». «Следовать» осталась отдельным переключателем.
+- **«Обзор»:** вид диаграммы (столбцы, полосы, круговая, линия) — в «⋯» карточки вместо четырёх значков на каждой.
+- **«Студия»:** наборы записи — один выбор «★ Созвон ▾»; сохранить изменения, новый набор, «по умолчанию» и
+  удаление — в его меню.
+
+### Исправления
+
+- **Окно обработки больше не показывает устаревшее состояние**, когда сервер отвечает медленно: в паузе после
+  встречи оно могло снова писать «Идёт встреча», а «Пауза» — отмениться через мгновение после нажатия.
+- **Меню языка анализа** всегда показывает язык рядом с «По умолчанию».
+
 ## 0.9.17 — English
 
 ### Speech recognition

@@ -214,40 +214,38 @@ await step('import window', async () => {
 
 // Reading: a recording opens with its text; the recognition is one button that says it opens («версии и
 // действия ▾», asked by the user: two rows always in sight for what is done once); it opens the row, with
-// the precise mode among its choices. «Без запинок» and «Следовать за речью» are in the view menu
+// the precise mode among its choices. «Без запинок» is in «Язык ▾», «Следовать» a switch of its own
 await step('read a recording', async () => {
   await page.evaluate(() => openMeeting(1));
   await until(() => document.querySelectorAll('#transcript-container .segment-row').length > 0, 'no transcript lines', 8000);
   await gone('#tx-model-bar', 'the recognition row is not folded');
-  // two controls: «Текст: … ▾» (the version shown) and «⋯» (the actions of «Распознавание»)
+  // one control: «Текст: … ▾» with the versions, the panel «Распознавание» and its actions (they were «≡» and «⋯»
+  // beside it, asked by the user: one menu)
   expect(/Текст:/.test(await page.textContent('#tx-model-chip')), 'no version button');
-  expect(await page.isVisible('#tx-more-btn'), 'the row lacks «⋯»');
+  expect(!(await page.$('#tx-more-btn')) && !(await page.$('#tx-panel-btn')), '«⋯» or «≡» is still in the bar');
   await page.click('#tx-model-chip');
   await sleep(200);
   const versions = await page.$$eval('#text-menu button', els => els.map(e => e.textContent));
   // the version shown is told by the accent (aria-current), not by a «✓»
   expect(await page.locator('#text-menu button.tm-on[aria-current="true"]').count() === 1, `the version shown is not marked: ${versions.join(' | ')}`);
   expect(!versions.some(x => x.includes('✓')), `a tick is left in the menu: ${versions.join(' | ')}`);
-  await page.keyboard.press('Escape');
-  await page.click('#tx-more-btn');
-  await sleep(200);
-  const more = await page.$$eval('#text-menu button', els => els.map(e => e.textContent));
-  expect(more.some(x => /Распознать заново…/.test(x)) && more.some(x => /Удалить версию/.test(x))
-    && !more.some(x => /панель распознавания/.test(x)), `the «⋯» menu: ${more.join(' | ')}`);
-  await page.keyboard.press('Escape');
-  // the panel has its own button beside «Текст: …» (asked by the user: it was hidden in «⋯»), pressed while open
-  const pb = await page.evaluate(() => { const b = document.getElementById('tx-panel-btn'), c = document.getElementById('tx-more-btn');
-    const r = b.getBoundingClientRect(), q = c.getBoundingClientRect(); return { h: r.height, w: r.width, ch: q.height, top: r.top - q.top, icon: !!b.querySelector('svg') }; });
-  expect(pb.icon && pb.h === pb.ch && Math.abs(pb.top) < 1 && pb.w === pb.h, `the panel button: ${JSON.stringify(pb)}`);
-  await page.click('#tx-panel-btn');
-  expect(await page.isVisible('#tx-model-bar') && await page.getAttribute('#tx-panel-btn', 'aria-pressed') === 'true', 'the panel button does not open the panel');
-  await page.click('#tx-panel-btn');
+  expect(versions.some(x => /Панель распознавания/.test(x)) && versions.some(x => /Распознать заново…/.test(x)) && versions.some(x => /Удалить версию/.test(x)),
+    `the menu lacks the panel or the actions: ${versions.join(' | ')}`);
+  await page.click('#text-menu button:has-text("Панель распознавания")');
+  expect(await page.isVisible('#tx-model-bar'), '«Панель распознавания» does not open the panel');
+  await page.click('#tx-model-chip'); await sleep(200);
+  expect(await page.locator('#text-menu button.tm-on:has-text("Панель распознавания")').count() === 1, 'the open panel is not marked in the menu');
+  await page.click('#text-menu button:has-text("Панель распознавания")');
   await gone('#tx-model-bar', 'the row does not fold back');
-  expect(await page.getAttribute('#tx-panel-btn', 'aria-pressed') === 'false', 'the panel button is still pressed');
   await gone('#chapters-bar', 'the chapters are shown twice');
+  // «Язык ▾»: what is shown, what to translate and «Без запинок» in one panel («EN» and «Оригинал ▾» were two buttons);
+  // «Следовать» is a button of the bar, not in it
+  expect(/^Язык: /.test((await page.textContent('#tx-view-btn')).trim()) && !(await page.$('#tx-quick-langs')), 'no «Язык ▾», or the quick «EN» is left');
   await page.click('#tx-view-btn');
   const items = await page.$$eval('#tx-view-menu button', els => els.map(e => e.textContent.trim()));
-  expect(items.some(x => /Без запинок/.test(x)) && items.some(x => /Следовать за речью/.test(x)), 'the display toggles are not in the view menu');
+  const heads = await page.$$eval('#tx-view-menu .lt-fcol-t', els => els.map(e => e.textContent.trim()));
+  expect(heads.includes('Показать') && heads.includes('Текст') && items.some(x => /Без запинок/.test(x)) && !items.some(x => /Следовать/.test(x)),
+    `the panel «Язык»: ${heads} / ${items.join(' | ')}`);
   const before = await page.evaluate(() => !!state.noFillers);
   await page.click('#tx-view-menu button:has-text("Без запинок")');
   expect(await page.evaluate(() => !!state.noFillers) !== before, '«Без запинок» did not switch');
@@ -543,16 +541,13 @@ await step('margins of the text: contents and back to the phrase', async () => {
     await until(() => document.getElementById('txn-1').classList.contains('txn-on'), 'the chapter clicked is not marked');
     expect((await rect('#transcript-inner')).l === inner.l, 'the text column moved');
 
-    // the switch and the menu item say the same
+    // the switch: on at first, off and on again by itself (the panel «Язык» no longer repeats it)
     expect(await page.isVisible('#autoscroll-btn'), 'no visible switch to follow the speech');
-    const menuSays = async () => { await page.click('#tx-view-btn'); const x = await page.$eval('#tx-view-menu', el => [...el.querySelectorAll('button')].find(b => /Следовать за речью/.test(b.textContent))?.textContent.includes('✓')); await page.keyboard.press('Escape'); await page.evaluate(() => hideTxViewMenu()); return x; };
-    expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'true' && await menuSays() === true, 'following is not on at first');
+    expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'true', 'following is not on at first');
     await page.click('#autoscroll-btn');
     expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'false', 'the switch did not turn off');
-    expect(await menuSays() === false, 'the menu still ticks following');
-    await page.click('#tx-view-btn');
-    await page.click('#tx-view-menu button:has-text("Следовать за речью")');
-    expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'true', 'the menu item did not turn the switch on');
+    await page.click('#autoscroll-btn');
+    expect(await page.getAttribute('#autoscroll-btn', 'aria-checked') === 'true', 'the switch did not turn on again');
 
     // following off, playing, the text scrolled to the top: the button points down to the phrase heard
     await page.evaluate(() => setAutoScroll(false));
@@ -901,7 +896,7 @@ await step('task calendar', async () => {
   await page.evaluate(() => { TK.scope = 'all'; switchAppView('tasks'); setTasksView('cal'); setTasksCalMode('month'); });
   await sleep(500);
   const r = await page.evaluate(() => ({
-    off: document.getElementById('tk-groups-box').classList.contains('tk-tbg-off'),
+    off: tkFilterPopHtml().includes(t('tkGroupInList')),
     today: document.querySelectorAll('#tk-cal .tk-day.tk-today').length,
     chips: [...document.querySelectorAll('#tk-cal .tk-grid .tk-cchip .tk-ctext')].map(e => e.scrollWidth <= e.clientWidth + 1),
     weekdays: document.querySelectorAll('#tk-cal .tk-week span').length,
@@ -916,7 +911,7 @@ await step('task calendar', async () => {
   expect(await page.evaluate(() => document.querySelectorAll('#tk-cal .tk-day.tk-tall').length) === 7, 'the week has not seven days');
   await page.evaluate(() => { setTasksCalMode('month'); setTasksView('list'); });
   await sleep(300);
-  expect(await page.evaluate(() => !document.getElementById('tk-groups-box').classList.contains('tk-tbg-off')
+  expect(await page.evaluate(() => !tkFilterPopHtml().includes(t('tkGroupInList'))
     && !!document.querySelector('#tk-list .tk-group.pcard .pcd-ic, #tk-list .tk-group.pcard .tk-ava')), 'the list has no group cards');
   // the names of the columns: one bar above all the cards, each name over its column (the summary folded:
   // room for the grid); «Колонки» adds a column to the bar and the rows alike; the cards have no bar
@@ -1253,6 +1248,24 @@ await step('default recording preset', async () => {
     `the default preset: ${JSON.stringify(r)}`);
 });
 
+// The studio's presets: one choice «★ Созвон ▾» with the presets and their actions in its menu (asked by the user: a chip
+// for each preset and ★ ＋ ✓ beside them)
+await step('studio presets in one menu', async () => {
+  await page.evaluate(() => { switchAppView('studio'); applyRecordPreset('call'); });
+  await sleep(500);
+  const r = await page.evaluate(() => ({ btns: [...document.querySelectorAll('#st-preset-chips button')].map(b => b.textContent.trim()),
+    tools: !!document.querySelector('.st-preset-tools:not(.hidden)') }));
+  expect(r.btns.length === 1 && r.btns[0].startsWith('★') && !r.tools, `the studio's presets: ${JSON.stringify(r)}`);
+  await page.click('#st-preset-btn'); await sleep(200);
+  const items = await page.$$eval('#text-menu .macos-menu-item', els => els.map(e => e.textContent.trim()));
+  expect(items.length >= 4 && items.some(x => /Сохранить как новый набор/.test(x)) && items.some(x => x.startsWith('★')), `the menu: ${items.join(' | ')}`);
+  const other = items.find(x => !x.startsWith('★') && !/Сохранить|Записать|Сделать|Удалить/.test(x));
+  await page.click(`#text-menu .macos-menu-item >> text="${other}"`); await sleep(300);
+  const after = await page.evaluate(() => ({ btn: document.getElementById('st-preset-btn').textContent.trim(), id: state.recPresetId }));
+  expect(after.btn === other && after.id !== 'call', `another preset chosen: ${JSON.stringify(after)} / ${other}`);
+  await page.evaluate(() => applyRecordPreset('call'));
+});
+
 // «Автоматическая запись» (asked by the user: the recordings that start by themselves were on three tabs and in the
 // studio): one card of «Запись», reached by the link left on «Календарь»; «Перед очными встречами спрашивать» is off
 // while the recording of all meetings is; the studio's switches say the same words
@@ -1400,6 +1413,31 @@ await step('studio options rail', async () => {
 const callsStatus = supported => page.route('**/api/calls/status', r => r.fulfill({ status: 200, contentType: 'application/json',
   body: JSON.stringify({ supported, running: supported, mic_now: [] }) }));
 // what a wizard step routed and left open is undone even when it failed (it stood over the later steps)
+// «Фильтры» opened and waited for: a click right after a redraw of the bar (✕ of a filter) could land on the button drawn
+// before it on a slow CPU, and the panel did not open
+const openFilters = async (btn, pop) => {
+  for (let i = 0; i < 3 && !(await page.$(pop)); i++) {
+    await page.click(btn);
+    await until(s => !!document.querySelector(s), `${pop} did not open`, 1500, pop).catch(() => {});
+  }
+  expect(!!(await page.$(pop)), `${btn} did not open ${pop}`);
+};
+
+// What the page knows of the queue, for a failure's message (what holds it, what fills the drawer)
+const queueState = () => page.evaluate(() => JSON.stringify({ open: typeof qd !== 'undefined' && qd.open, queue: (state.queue || []).length,
+  paused: state.queuePaused, meeting: state.queueMeeting, hold: state.queueHold, window: state.queueWindow,
+  economy: typeof economyOn === 'function' && economyOn(), models: typeof modelDownloadsNow === 'function' ? modelDownloadsNow() : null,
+  imports: typeof qd !== 'undefined' ? qd.imports.length : null, text: (document.getElementById('q-pop')?.textContent || '').slice(0, 200) })).catch(e => String(e));
+
+// «Задачи»: a choice in the panel of «Фильтры» (it stays open after a choice: Esc closes it, so the list is not covered)
+const tkPick = async (k, v) => {
+  await openFilters('#tk-filter-btn', '#tk-flt-pop');
+  await page.click(`#tk-flt-pop [data-fk="${k}"][data-fv="${v}"]`);
+  await sleep(150);
+  await page.keyboard.press('Escape');
+  await sleep(150);
+};
+
 const wizardDone = async () => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.evaluate(() => document.getElementById('first-run-wizard')?.remove()).catch(() => {});
@@ -1911,16 +1949,16 @@ await step('records: recording date and date added', async () => {
   // stays together under today)
   const groupOf = () => page.evaluate(() => {
     const m = state.meetings.find(x => x.recorded_from === 'meta');
-    return { chip: document.querySelector('#lt-group-btn').textContent.trim(), group: ltPrefs().group,
+    return { chip: ([...document.querySelectorAll('#lt-bar .lt-fchip')].find(b => b.textContent.startsWith('Группировка')) || { textContent: '' }).textContent.replace('✕', '').trim(), group: ltPrefs().group,
       title: (ltGroups(ltSorted(state.meetings.filter(x => ltMatches(x)))).find(g => g[2].some(x => x.id === m.id)) || [])[1],
       added: libDateLabel(m.created_at.slice(0, 10), 'day'), recorded: libDateLabel(m.recorded_at.slice(0, 10), 'day') };
   });
   const ga = await groupOf();
-  expect(ga.group === 'added' && ga.chip === 'По дням добавления' && ga.title === ga.added && ga.added !== ga.recorded, `grouped by the day added: ${JSON.stringify(ga)}`);
+  expect(ga.group === 'added' && ga.chip === 'Группировка: по дням добавления' && ga.title === ga.added && ga.added !== ga.recorded, `grouped by the day added: ${JSON.stringify(ga)}`);
   await page.click('#lt-body .lt-hc[data-col="date"]');
   await sleep(200);
   const gd = await groupOf();
-  expect(gd.group === 'day' && gd.chip === 'По дням записи' && gd.title === gd.recorded, `grouped by the day recorded: ${JSON.stringify(gd)}`);
+  expect(gd.group === 'day' && gd.chip === 'Группировка: по дням записи' && gd.title === gd.recorded, `grouped by the day recorded: ${JSON.stringify(gd)}`);
   await page.evaluate(() => { ltSave({ sort: 'date', dir: 'desc', group: 'day' }); renderLibTable(); });
   // «Сведения» of that recording
   const info = await page.evaluate(async () => {
@@ -1938,6 +1976,73 @@ await step('records: recording date and date added', async () => {
 // «Обработать всё» in the head of «Записи», the status's «Распознать» / «Анализ» and the feature cell's «Выбрать
 // фичу» on hover and focus, in the same place (no width changes). CI has no models: the routes are answered here,
 // and the recordings without a text or an analysis are made in the page only
+await step('records: one «Фильтры» panel for the kind, the feature, the folder and the grouping', async () => {
+  // asked by the user: «С итогами», «Не расшифрованы», «Видео», «Фича», «Папка» and «Без групп» were six buttons of the
+  // bar, and «Без групп» did not say what it was
+  await page.evaluate(() => { switchAppView('libtable'); LT.chip = 'all'; ltSave({ view: 'table', feature: '', folderFilter: '', group: 'none' }); renderLibTable(); });
+  await sleep(300);
+  const bar = () => page.evaluate(() => ({ chips: [...document.querySelectorAll('#lt-bar .lt-fl .lt-chip')].map(b => b.id || b.textContent.replace('✕', '').trim()),
+    tops: [...document.querySelectorAll('#lt-bar .lt-fl .lt-chip')].map(b => Math.round(b.getBoundingClientRect().top)), shown: LT.ids.length,
+    open: !!document.getElementById('lt-flt-pop') }));
+  const b0 = await bar();
+  expect(JSON.stringify(b0.chips) === '["lt-filter-btn"]', `the bar without a filter: ${JSON.stringify(b0)}`);
+  await openFilters('#lt-filter-btn', '#lt-flt-pop');
+  const pop = await page.evaluate(() => {
+    const el = document.getElementById('lt-flt-pop'), r = el.getBoundingClientRect(), b = document.getElementById('lt-filter-btn').getBoundingClientRect();
+    return { titles: [...el.querySelectorAll('.lt-fcol-t')].map(x => x.textContent.trim()), left: Math.round(r.left - b.left), below: Math.round(r.top - b.bottom),
+      inside: r.right <= innerWidth && r.bottom <= innerHeight };
+  });
+  expect(JSON.stringify(pop.titles) === '["Записи","Фича","Папка","Группировка"]' && pop.left === 0 && pop.below > 0 && pop.below < 12 && pop.inside,
+    `the panel: ${JSON.stringify(pop)}`);
+  await page.click('#lt-flt-pop [data-fk="chip"][data-fv="summary"]'); await sleep(250);
+  await page.click('#lt-flt-pop [data-fk="group"][data-fv="folder"]'); await sleep(250);
+  const b1 = await bar();
+  const want = await page.evaluate(() => state.meetings.filter(m => m.has_summary).length);
+  expect(b1.open && JSON.stringify(b1.chips) === '["lt-filter-btn","С итогами","Группировка: по папкам"]' && b1.shown === want && new Set(b1.tops).size === 1,
+    `two choices in a row, the panel open: ${JSON.stringify(b1)}, ${want} with a summary`);
+  expect((await page.textContent('#lt-filter-btn')).includes('1'), 'the button does not count the filter in force (the grouping is no filter)');
+  const gap = await page.evaluate(() => { const r = document.getElementById('lt-bar').getBoundingClientRect(); return [r.left + r.width * 0.6, r.top + r.height / 2]; });
+  await page.mouse.click(gap[0], gap[1]); await sleep(250);  // the empty middle of the bar
+  expect(!(await bar()).open, 'a click outside did not close the panel');
+  await page.click('#lt-bar .lt-fchip'); await sleep(250);
+  const b2 = await bar();
+  expect(JSON.stringify(b2.chips) === '["lt-filter-btn","Группировка: по папкам"]' && b2.shown === b0.shown, `✕ of «С итогами»: ${JSON.stringify(b2)}`);
+  await openFilters('#lt-filter-btn', '#lt-flt-pop');
+  await page.click('#lt-flt-pop [data-fk="chip"][data-fv="video"]'); await sleep(250);
+  await page.click('#lt-flt-pop [data-flt-reset]'); await sleep(250);
+  await page.keyboard.press('Escape'); await sleep(200);
+  const b3 = await bar();
+  expect(JSON.stringify(b3.chips) === '["lt-filter-btn","Группировка: по папкам"]' && !b3.open, `«Сбросить фильтры» (the grouping stays) and Esc: ${JSON.stringify(b3)}`);
+  await page.click('#lt-bar .lt-fchip'); await sleep(250);
+  expect(JSON.stringify((await bar()).chips) === '["lt-filter-btn"]', '✕ of the grouping did not take it away');
+  await page.evaluate(() => { ltSave({ group: 'day' }); renderLibTable(); });
+});
+
+await step('tasks: the same «Фильтры» as in «Записи», at the same place', async () => {
+  await page.evaluate(() => { switchAppView('libtable'); LT.chip = 'all'; ltSave({ feature: '', folderFilter: '', group: 'none' }); renderLibTable(); });
+  await sleep(400);
+  const rec = await page.evaluate(() => { const r = document.getElementById('lt-filter-btn').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.height)]; });
+  await page.evaluate(() => { TK.scope = null; TK.filter = 'open'; TK.people = []; TK.by = 'due'; switchAppView('tasks'); setTasksView('list'); });
+  await sleep(600);
+  const r = await page.evaluate(() => ({ btn: (r => [Math.round(r.left), Math.round(r.top), Math.round(r.height)])(document.getElementById('tk-filter-btn').getBoundingClientRect()),
+    chips: [...document.querySelectorAll('#tk-fl .lt-chip')].map(b => b.id || b.textContent.replace('✕', '').trim()) }));
+  expect(JSON.stringify(r.btn) === JSON.stringify(rec), `«Фильтры» of «Задачи» ${JSON.stringify(r.btn)} is not where «Записи» has it ${JSON.stringify(rec)}`);
+  expect(JSON.stringify(r.chips) === '["tk-filter-btn"]', `the bar of «Задачи» with nothing chosen: ${JSON.stringify(r.chips)}`);
+  await openFilters('#tk-filter-btn', '#tk-flt-pop');
+  const titles = await page.$$eval('#tk-flt-pop .lt-fcol-t', els => els.map(e => e.textContent.trim()));
+  expect(JSON.stringify(titles) === '["Чьи задачи","Состояние","Люди","Группировка"]', `the columns: ${titles}`);
+  await page.click('#tk-flt-pop [data-fk="scope"][data-fv="all"]'); await sleep(200);
+  await page.click('#tk-flt-pop [data-fk="group"][data-fv="person"]'); await sleep(200);
+  const after = await page.evaluate(() => ({ open: !!document.getElementById('tk-flt-pop'), scope: TK.scope, by: TK.by,
+    chips: [...document.querySelectorAll('#tk-fl .lt-chip')].map(b => b.id || b.textContent.replace('✕', '').trim()) }));
+  expect(after.open && after.scope === 'all' && after.by === 'person' && JSON.stringify(after.chips) === '["tk-filter-btn","Все задачи","Группировка: по людям"]',
+    `two choices in a row: ${JSON.stringify(after)}`);
+  await page.keyboard.press('Escape'); await sleep(200);
+  await page.click('#tk-fl .lt-fchip'); await sleep(200);
+  expect(await page.evaluate(() => TK.scope === null && !document.getElementById('tk-flt-pop')), '✕ of «Все задачи» or Esc');
+  await page.evaluate(() => { TK.by = 'due'; renderTasks(); });
+});
+
 await step('records process pending', async () => {
   await page.evaluate(() => switchAppView('libtable'));
   await until(() => !document.getElementById('libtable-view').classList.contains('hidden') && document.querySelector('#lt-body .lt-row'), 'records did not open');
@@ -1980,7 +2085,8 @@ await step('records process pending', async () => {
     expect(sent.some(b => b.dry_run) && sent.some(b => !b.dry_run && b.transcribe && b.analyse && !b.ids), `the batch was not sent: ${JSON.stringify(sent)}`);
     // the status: «Распознать» and «Анализ» in the place of the status, the same width
     const hoverSwap = async (sel, word) => {
-      await until(s => document.querySelector(s), `no ${sel}`, 5000, sel);
+      // laid out, not only there: on a slow CPU (CPU_SLOW=4) the row was in the page with no width yet and the step read 0
+      await until(s => document.querySelector(s)?.getBoundingClientRect().width > 0, `no ${sel}`, 5000, sel);
       const w0 = await page.$eval(sel, e => e.getBoundingClientRect().width);
       await page.hover(sel);
       await until(([s, w]) => [...document.querySelector(s).querySelectorAll('span')].some(x => !x.children.length && x.textContent === w
@@ -3118,9 +3224,15 @@ await step('dashboard', async () => {
   await page.click('#db-grid .kc-f .tk-btn-primary');
   // the look of a chart, kept, and the page stays where it is
   const scroll0 = await page.evaluate(() => { const g = document.getElementById('db-grid'); g.scrollTop = 120; return g.scrollTop; });
-  await page.click('#db-grid .db-w-time .db-chsw button >> nth=2');
+  // in the «⋯» of the card (asked by the user: four icons on every card), the look chosen said in the tooltip
+  expect(!(await page.$('#db-grid .db-chsw')), 'the four icons of the look are left on a card');
+  await page.click('#db-grid .db-w-time .db-chmore');
   await sleep(200);
-  expect(await page.evaluate(() => dbPrefs().charts.time) === 'ring', 'the look of «Время во встречах» was not kept');
+  const looks = await page.$$eval('#text-menu .macos-menu-item', els => els.map(e => e.textContent.trim()));
+  expect(JSON.stringify(looks) === '["Столбцы","Полосы","Круговая","Линия"]', `the looks of the card: ${looks}`);
+  await page.click('#text-menu .macos-menu-item:has-text("Круговая")');
+  await sleep(200);
+  expect(await page.evaluate(() => dbPrefs().charts.time === 'ring' && /Круговая/.test(document.querySelector('#db-grid .db-w-time .db-chmore').title)), 'the look of «Время во встречах» was not kept');
   expect(await page.evaluate(() => document.getElementById('db-grid').scrollTop) === scroll0, 'the switch moved the page');
   await page.evaluate(() => dbSave({ charts: {} }));
   await page.click('#db-edit-btn');
@@ -3873,9 +3985,7 @@ await step('pending race', async () => {
   expect(st.pending == null && !st.cls && !st.inert && st.id === 1, `the screen stayed pending: ${JSON.stringify(st)}`);
 });
 
-// The chip «Обработка»: the ring, the step and the percent of the job running; «Готово» only after a chip in sight and
-// not after a cancel; the drawer stays open with the queue empty
-await step('queue chip', async () => {
+const queueChipStep = async () => {
   const r = await page.evaluate(() => {
     const m = state.meetings[0];
     state.queue = [{ id: 9951, state: 'running', kind: 'transcribe', title: m.title, progress: 30, position: 1 }];  // not a recording of the list: its own percent
@@ -3894,7 +4004,7 @@ await step('queue chip', async () => {
   // «Готово» stays 2.6 s (queue.js doneTimer): up to 5 s on a slow runner
   await until(() => document.getElementById('q-btn').classList.contains('q-idle'), 'the chip stayed at «Готово»', 5000);
   expect(await page.isVisible('#q-btn'), 'no chip with nothing in work');
-  expect(await page.isVisible('#q-pop .qd-empty'), 'the drawer does not say the queue is empty');
+  expect(await page.isVisible('#q-pop .qd-empty'), `the drawer does not say the queue is empty: ${await queueState()}`);
   const idle = await page.evaluate(() => ({ chip: document.querySelector('#q-btn .q-long').textContent.trim(),
     empty: document.querySelector('#q-pop .qd-empty b').textContent.trim(), pause: !!document.querySelector('#q-pop #qd-pause') }));
   expect(idle.chip === 'Очередь пуста' && idle.empty === 'Ничего нет в работе' && idle.pause, `nothing in work: ${JSON.stringify(idle)}`);
@@ -3915,11 +4025,48 @@ await step('queue chip', async () => {
   // never visible: no «Готово»
   await page.evaluate(() => { state.queue = []; renderQueueChip(); });
   expect(/q-idle/.test(await page.getAttribute('#q-btn', 'class')), '«Готово» with nothing before');
+};
+
+// The chip «Обработка»: the ring, the step and the percent of the job running; «Готово» only after a chip in sight and
+// not after a cancel; the drawer stays open with the queue empty
+await step('queue chip', async () => {
+  // the server's own queue stays out: a real job of an earlier step (waiting for a model on a slow network) filled the
+  // drawer, and the empty state was not there (found by CI runs at one hour of an evening)
+  const json = (r, body) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/queue', r => json(r, []));
+  await page.route('**/api/queue/paused', r => json(r, { paused: false, meeting: false, hold: {} }));
+  try { await queueChipStep(); } finally {
+    await page.unroute('**/api/queue');
+    await page.unroute('**/api/queue/paused');
+  }
 });
 
 // «Не мешать на встречах»: the queue's window tells a meeting going on from the pause after it, the pause counts
 // down; a held transcription starts now after the question «Расшифровать» asks during a meeting (reported by the
 // user: «ждёт конца встречи» under a voice note with no meeting going on)
+// Two asks of the queue at once, the older answered last: the newer one stays (the window said «Идёт встреча» in the
+// pause after the meeting when a poll begun during it came back late)
+await step('queue: an older answer does not win', async () => {
+  const json = (r, body) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  let n = 0;
+  await page.route('**/api/queue', r => json(r, []));
+  await page.route('**/api/queue/paused', async r => {
+    const first = ++n === 1;
+    if (first) await new Promise(f => setTimeout(f, 800));
+    return json(r, first ? { paused: false, meeting: true, hold: { kind: 'meeting' } }
+      : { paused: false, meeting: true, hold: { kind: 'pause', left: 100, until: Date.now() / 1000 + 100 } });
+  });
+  try {
+    await page.evaluate(() => { loadQueue(); return new Promise(f => setTimeout(f, 100)).then(() => loadQueue()); });
+    await sleep(1200);
+    expect(await page.evaluate(() => holdPause()), 'the older answer (a meeting) came last and was taken over the pause');
+  } finally {
+    await page.unroute('**/api/queue');
+    await page.unroute('**/api/queue/paused');
+    await page.evaluate(() => loadQueue());
+  }
+});
+
 await step('queue window meeting states', async () => {
   let hold = { kind: 'meeting', reason: 'recording' };
   const ran = [];
@@ -3942,7 +4089,7 @@ await step('queue window meeting states', async () => {
     hold = { kind: 'pause', reason: 'recording', until: Date.now() / 1000 + 100, left: 100 };
     await page.evaluate(() => loadQueue());
     sub = await page.textContent('#q-pop .qd-hold');
-    expect(/^Пауза после встречи · 1:(40|39)/.test(sub), `the window during the pause: ${sub}`);
+    expect(/^Пауза после встречи · 1:(40|39)/.test(sub), `the window during the pause: ${sub} / ${await queueState()}`);
     expect(/^Пауза после встречи 1:(40|39)/.test((await page.textContent('#q-btn .q-long')).trim()), 'the chip does not count the pause');
     expect(/начнётся через 1:(40|39)/.test(await page.textContent('#q-pop .qd-next .qd-row')), 'the item does not count the pause');
     await sleep(2100);
@@ -4150,8 +4297,8 @@ await step('features drawer', async () => {
   await poll(() => document.getElementById('ft-drawer').classList.contains('hidden'), 'Esc did not close the drawer');
   // «Записи»: «Фича ▾»
   await page.evaluate(() => switchAppView('libtable')); await sleep(600);
-  await page.click('#lt-feature-btn'); await sleep(250);
-  await page.click('#text-menu button:has-text("Управлять фичами")');
+  await openFilters('#lt-filter-btn', '#lt-flt-pop');
+  await page.click('#lt-flt-pop [data-flt-features]');
   await poll(() => featureDrawerOpen(), '«Управлять фичами…» of «Записи» did not open the drawer');
   expect(await page.evaluate(() => document.querySelector('#ft-dr-list .ft-dr-on')?.textContent.includes('Окно фич 2')), 'the chosen feature was lost');
   // «Словарь»: the card stays, «В отдельном окне» opens and a second press closes (the drawer covers the button:
@@ -4824,11 +4971,11 @@ await step('one transcribe-again button', async () => {
     return shown.map(b => b.dataset.click);
   });
   expect(r.length === 0, `the buttons: ${r}`);
-  await page.click('#tx-more-btn');
+  await page.click('#tx-model-chip');
   await sleep(300);
   const menu = (await page.$$eval('#text-menu button', els => els.map(e => e.textContent))).join(' | ');
   await page.keyboard.press('Escape');
-  expect(menu.includes('Распознать заново…'), `«Распознать заново…» is not in «⋯»: ${menu}`);
+  expect(menu.includes('Распознать заново…'), `«Распознать заново…» is not in «Текст ▾»: ${menu}`);
 });
 
 // The notices stand clear of the player's controls and the assistant's question (the notice of an update covered them)
@@ -5430,7 +5577,7 @@ await step('recognition in one place', async () => {
   }));
   await fake('merged');
   const quick = await page.evaluate(() => [...document.querySelectorAll('#tx-quick button')].filter(b => b.getClientRects().length).map(b => b.id));
-  expect(quick.join() === 'tx-model-chip,tx-panel-btn,tx-more-btn', `the top bar: ${quick}`);
+  expect(quick.join() === 'tx-model-chip', `the top bar: ${quick}`);
   expect(!/Свести/.test(await page.textContent('#tx-subbar')), 'a merge button in the top bar');
   const onMerged = await acts();
   expect(onMerged.every(a => !a.off), `an action is off on «Сведённая»: ${JSON.stringify(onMerged)}`);
@@ -5449,7 +5596,7 @@ await step('recognition in one place', async () => {
   expect(busy[0] === 'true' && /обрабатывается/.test(busy[1]), `while busy: ${busy}`);
   // the dialog from «Сведённая»: several models, the merged one's
   await fake('merged');
-  await page.click('#tx-more-btn');
+  await page.click('#tx-model-chip');
   await sleep(200);
   await page.click('#text-menu button:has-text("Распознать заново…")');
   await until(() => !!document.querySelector('#recog-dlg .rg-models input'), 'the dialog did not open');
@@ -5504,7 +5651,7 @@ await step('tasks: no name, the summary by person', async () => {
     const rows = [...document.querySelectorAll('#tk-list .tk-prow')];
     const got = Object.fromEntries(rows.map(row => [row.dataset.person, { open: +row.children[3].textContent, over: +row.children[4].textContent }]));
     return { ask: (document.querySelector('#tk-list .tk-meask')?.textContent || '').includes('Чтобы видеть свои задачи, выберите своё имя'),
-      scope: document.querySelector('#tk-filters .tk-chip.tk-on')?.dataset.scope, want, got,
+      scope: tkScope(), want, got,
       keys: rows.map(row => row.dataset.person), taskRows: document.querySelectorAll('#tk-list .tk-row[data-tid]').length };
   });
   expect(r.ask, 'no prompt to choose one\'s name');
@@ -5535,7 +5682,7 @@ await step('tasks: no name, the summary by person', async () => {
   await page.click('#tk-list .tk-prow[data-person="анна"] .tk-pchev');
   await until(() => !document.querySelector('#tk-list .tk-ptasks'), 'the chevron did not fold the row', 3000);
   // «Мои» without a name: the prompt only
-  await page.click('#tk-filters .tk-chip[data-scope="mine"]');
+  await tkPick('scope', 'mine');
   await until(() => document.querySelector('#tk-list .tk-meask') && !document.querySelector('#tk-list .tk-row'), '«Мои» without a name shows tasks', 3000);
 });
 
@@ -5549,7 +5696,7 @@ await step('tasks: my own first', async () => {
     return { who: shown.map(x => x.who), n: shown.length, want: TK.data.tasks.filter(x => x.who === 'Мария' && x.status !== 'done').length,
       first: document.querySelector('#tk-list .tk-group')?.classList.contains('pcard-over'),
       fold: document.querySelector('#tk-list .tk-fold .pcd-n')?.textContent, foldRows: document.querySelectorAll('#tk-list .tk-fold .tk-row').length,
-      head: document.getElementById('tk-sub').textContent, chip: document.querySelector('#tk-filters .tk-chip[data-scope="mine"] .tk-chip-n')?.textContent };
+      head: document.getElementById('tk-sub').textContent, chip: (() => { const d = document.createElement('div'); d.innerHTML = tkFilterPopHtml(); return d.querySelector('[data-fk="scope"][data-fv="mine"] .lt-fo-n')?.textContent; })() };
   });
   expect(r.n === r.want && r.who.every(w => w === 'Мария'), `«Мои» holds others' tasks: ${JSON.stringify(r)}`);
   expect(r.first, 'the overdue ones are not first');
@@ -5558,16 +5705,16 @@ await step('tasks: my own first', async () => {
   await page.click('#tk-list .tk-fold .tk-fold-btn');
   await until(() => document.querySelectorAll('#tk-list .tk-fold .tk-row.tk-done').length === 1, '«Выполнено» did not unfold', 3000);
   // «Жду от других»: what Мария asked others for
-  await page.click('#tk-filters .tk-chip[data-scope="waiting"]');
+  await tkPick('scope', 'waiting');
   await sleep(200);
   const w = await page.evaluate(() => [...document.querySelectorAll('#tk-list .tk-row[data-tid]')].map(row => TK.data.tasks.find(x => x.id === +row.dataset.tid)?.what).sort());
   expect(JSON.stringify(w) === JSON.stringify(['Прислать смету', 'Проверить договор']), `«Жду от других»: ${w}`);
   // «Остальные»: no row of hers; «Все задачи» the full list
-  await page.click('#tk-filters .tk-chip[data-scope="others"]');
+  await tkPick('scope', 'others');
   await until(() => document.querySelector('#tk-list .tk-prow'), 'no summary in «Остальные»', 3000);
-  expect(await page.evaluate(() => !document.querySelector('#tk-list .tk-prow[data-person="мария"]') && document.getElementById('tk-status-box').classList.contains('tk-tbg-off')),
+  expect(await page.evaluate(() => !document.querySelector('#tk-list .tk-prow[data-person="мария"]') && tkFilterPopHtml().includes(t('tkStatusInSum'))),
     'the user has a row among the others, or the state is not greyed in the summary');
-  await page.click('#tk-filters .tk-chip[data-scope="all"]');
+  await tkPick('scope', 'all');
   await until(() => document.querySelectorAll('#tk-list .tk-row[data-tid]').length === TK.data.tasks.filter(x => x.status !== 'done').length, '«Все задачи» is not the full list', 3000);
   if (shots) await page.screenshot({ path: `${shots}/tasks-mine.png` });
   await page.evaluate(async () => {
@@ -5610,14 +5757,6 @@ await step('segmented switches: the chosen one glides', async () => {
   // drawn again by innerHTML: still on the chosen one
   await page.evaluate(() => dbRenderHead());
   await settled('#db-periods', 'the pill left the chosen period after a redraw');
-  // the chart look of a widget: another family, drawn again with its widget
-  const chsw = '.db-w-load .db-chsw';
-  await page.evaluate(() => { window._segRun = []; });
-  await page.click(`${chsw} button >> nth=1`);
-  await until(() => window._segRun.length > 0, 'the pill of the chart look did not glide');
-  await settled(chsw, 'the pill of the chart look did not stop on it');
-  await page.click(`${chsw} button >> nth=0`);
-  await settled(chsw, 'the pill did not come back to the columns');
   // hidden and shown again: in place, no glide from the corner
   await page.evaluate(() => { switchAppView('home'); window._segRun = []; });
   await sleep(150);
@@ -5642,11 +5781,12 @@ await step('segmented switches: the chosen one glides', async () => {
 // keeps its height from «С предыдущим» to «Год назад»
 await step('dashboard widgets keep their height across views', async () => {
   const heights = async (id) => {
-    const n = await page.locator(`.db-w-${id} .db-chsw button`).count();
+    const kinds = await page.evaluate(() => DB_CHART_KINDS.map(k => k[0]));
     const hs = [];
-    for (let k = 0; k < n; k++) {
-      await page.click(`.db-w-${id} .db-chsw button >> nth=${k}`);
-      await until(([id, k]) => document.querySelectorAll(`.db-w-${id} .db-chsw button`)[k]?.classList.contains('on'), `the look ${k} of ${id} was not chosen`, 5000, [id, k]);
+    for (const k of kinds) {
+      // the look set as its menu sets it (the menu itself: the step «dashboard»); the heights are what this step checks
+      await page.evaluate(([id, k]) => setDashChart(id, k), [id, k]);
+      await until(([id, k]) => dbChartKind(id) === k && document.querySelector(`.db-w-${id} .db-chmore`), `the look ${k} of ${id} was not chosen`, 5000, [id, k]);
       hs.push(await page.evaluate((id) => Math.round(document.querySelector(`.db-w-${id} .db-c`).getBoundingClientRect().height), id));
     }
     return hs;
@@ -5717,7 +5857,9 @@ await step('queue window analysis row', async () => {
   const cancelled = [], whole = [];
   const json = (r, body) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   await page.route('**/api/queue', r => json(r, queue));
-  await page.route('**/api/queue/paused', r => json(r, { paused: false, meeting: false, hold: {}, window: {} }));
+  // the fake server keeps its pause: a poll after the click of «Пауза» read «not paused» and undid it (CPU_SLOW=4)
+  let fakePaused = false;
+  await page.route('**/api/queue/paused', r => json(r, { paused: fakePaused, meeting: false, hold: {}, window: {} }));
   await page.route('**/api/queue/*/analysis/cancel', r => {
     cancelled.push(r.request().url());
     const id = Number(r.request().url().match(/queue\/(\d+)\//)[1]);
@@ -5758,10 +5900,11 @@ await step('queue window analysis row', async () => {
     expect(await page.locator('#q-pop .qd-go').count() === 0, '«Начать сейчас» on a row nothing holds');
     if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/queue-analysis-row.png` });
     // «Пауза»: the whole queue paused, the switch at the foot says so
-    await page.route('**/api/queue/pause', r => json(r, { paused: true }));
+    await page.route('**/api/queue/pause', r => { fakePaused = true; return json(r, { paused: true }); });
     await page.click('#q-pop .qd-pause-btn');
     await until(() => state.queuePaused === true, '«Пауза» did not pause the queue');
     await page.unroute('**/api/queue/pause');
+    fakePaused = false;
     await page.evaluate(() => { state.queuePaused = false; renderStatusbar(); });
     // the waiting recording's analysis: its ✕ cancels only it
     await page.click('#q-pop .qd-next .qd-row[data-kind="analysis"] .q-x');
@@ -6437,7 +6580,7 @@ await step('the interface «Основное»: the open recording', async () =>
   await page.evaluate(() => applyUiLevel('basic'));
   try {
     expect(JSON.stringify(await place()) === JSON.stringify(fullPlace), `the title or the tabs moved: ${JSON.stringify(fullPlace)} -> ${JSON.stringify(await place())}`);
-    for (const sel of ['#nav-speakers', '#translate-menu-btn', '#meeting-features', '#tx-model-chip', '#tx-more-btn', '#tx-layout-chat', '#speaker-pills-container', '#chapters-bar'])
+    for (const sel of ['#nav-speakers', '#translate-menu-btn', '#meeting-features', '#tx-model-chip', '#tx-layout-chat', '#speaker-pills-container', '#chapters-bar'])
       expect((await hid(sel)), `«Основное» shows ${sel} in the recording`);
     expect(await page.textContent('#nav-summary .tb-lbl:not(.ui-full-only)') === await page.evaluate(() => t('tabSummaryBasic')), '«Анализ» is not «Итоги»');
     expect(await page.isVisible('#transcript-search'), 'the search in the text is gone');
@@ -6953,7 +7096,7 @@ await step('the interface «Основное»: recognize again', async () => {
   await page.evaluate(() => applyUiLevel('basic'));
   try {
     expect(await page.isVisible('#tx-redo-basic'), 'no «Распознать заново…» in «Основное»');
-    expect((await hid('#tx-model-chip')) && (await hid('#tx-more-btn')), 'the version or «⋯» is shown in «Основное»');
+    expect(await hid('#tx-model-chip'), 'the version is shown in «Основное»');
     await page.click('#tx-redo-basic');
     await until(() => !!document.getElementById('recog-dlg-title'), '«Распознать заново…» did not open the dialog');
     await page.keyboard.press('Escape');
@@ -6961,7 +7104,7 @@ await step('the interface «Основное»: recognize again', async () => {
   } finally {
     await page.evaluate(() => applyUiLevel('full'));
   }
-  expect((await hid('#tx-redo-basic')) && await page.isVisible('#tx-more-btn'), '«Всё» did not get «⋯» back');
+  expect((await hid('#tx-redo-basic')) && await page.isVisible('#tx-model-chip'), '«Всё» did not get «Текст ▾» back');
 });
 
 await step('the interface «Основное»: the models in the status bar', async () => {

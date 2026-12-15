@@ -539,6 +539,44 @@ function setUILanguage(lang) {
 // opts.cancel: the label of the other button; opts.single: one button only (a message, not a question)
 // One caret for every menu button and one «+» for every add button (the same line icons, never ▾ or a text plus)
 const VX_CARET = '<svg class="vx-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+
+// --- «Фильтры ▾»: one button and one panel of columns, the same in «Записи» and «Задачи» (asked by the user: the bar
+// had a button for each filter). A column is {title, note?, opts: [{k, v, label, on, n?, cap?}]}: an option is a button
+// with data-fk / data-fv (the section reads them), cap: true a caption inside the column; note stands in for the options
+// when the column does not apply. What is in force stands beside the button as a chip with ✕ (vxFilterChip) ---
+const VX_FILTER_IC = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6.2 7.4V18l-3.6 1.8v-7.4z"/></svg>';
+const VX_RESET_IC = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 108-8 8.3 8.3 0 00-6 2.6L4 9"/><path d="M4 4v5h5"/></svg>';
+
+function vxFilterBtn(id, n, open, attrs) {
+  return `<button type="button" id="${id}" class="lt-chip vx-flt-btn${n ? ' on' : ''}" ${attrs} aria-haspopup="dialog" aria-expanded="${!!open}">`
+    + `${VX_FILTER_IC}<span>${escapeHtml(t('ltFilter'))}</span>${n ? `<b>${n}</b>` : ''}${VX_CARET}</button>`;
+}
+
+function vxFilterChip(label, attrs) {
+  return `<button type="button" class="lt-chip on lt-fchip" ${attrs} title="${escapeHtml(t('ltFilterClearTip'))}">`
+    + `<span class="lt-ell">${escapeHtml(label)}</span><span class="lt-fx" aria-hidden="true">✕</span></button>`;
+}
+
+function vxFilterPopHtml(id, cols, { reset = false, extra = '' } = {}) {
+  const opt = o => o.cap ? `<div class="lt-fcol-cap">${escapeHtml(o.label)}</div>`
+    : `<button type="button" class="lt-fo${o.on ? ' on' : ''}" data-fk="${o.k}" data-fv="${escapeHtml(o.v)}" aria-pressed="${!!o.on}">`
+      + `<span class="lt-ell">${escapeHtml(o.label)}</span>${o.n == null || o.n === '' ? '' : `<span class="lt-fo-n">${o.n}</span>`}</button>`;
+  return `<div id="${id}" class="lt-fltpop" role="dialog" aria-label="${escapeHtml(t('ltFilter'))}"><div class="lt-fcols">`
+    + cols.map(c => `<div class="lt-fcol"><div class="lt-fcol-t">${escapeHtml(c.title)}</div><div class="lt-fcol-l">`
+      + (c.note ? `<div class="lt-fcol-off">${escapeHtml(c.note)}</div>` : c.opts.map(opt).join('')) + '</div></div>').join('')
+    + '</div><div class="lt-colpop-f"><span class="lt-flt-fl">'
+    + `<button type="button" class="lt-btn lt-ghost" data-flt-reset${reset ? '' : ' disabled'}>${VX_RESET_IC}${escapeHtml(t('ltFilterReset'))}</button>${extra}</span>`
+    + `<button type="button" class="lt-btn lt-go" data-flt-close>${escapeHtml(t('ltDone'))}</button></div></div>`;
+}
+
+// The panel under its button, inside the bar (the filters' line clips what leaves it), never wider than the bar
+function vxPlaceFilterPop(bar, btn, pop) {
+  if (!bar || !btn || !pop) return;
+  const b = bar.getBoundingClientRect(), r = btn.getBoundingClientRect();
+  pop.style.maxWidth = `${Math.round(b.width)}px`;
+  pop.style.left = `${Math.max(0, Math.min(r.left - b.left, b.width - pop.offsetWidth))}px`;
+  pop.style.top = `${r.bottom - b.top + 6}px`;
+}
 const VX_PLUS = '<svg class="vx-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 
 function confirmDialog(title, text, okLabel, danger = true, opts = {}) {
@@ -1215,6 +1253,8 @@ const VX_LAYERS = [
     document.getElementById('hm-day-btn')?.setAttribute('aria-expanded', 'false');
   }, '#hm-day-pop'],
   ['lt-cols', vxTry(() => LT.colsOpen), vxCall('closeLibTableColumnsMenu'), '#lt-cols-pop'],
+  ['lt-flt', vxTry(() => LT.fltOpen), vxCall('closeLibTableFilter'), '#lt-flt-pop'],
+  ['tk-flt', vxTry(() => TK.fltOpen), vxCall('closeTasksFilter'), '#tk-flt-pop'],
   ['q-pop', vxTry(() => qd.open), vxCall('closeQueueDrawer'), '#q-pop'],
   ['md-pop', vxTry(() => md.open), vxCall('closeModelsDrawer'), '#md-pop'],
   ['nt-pop', vxTry(() => nt.open), vxCall('closeNoticeDrawer'), '#nt-pop'],
@@ -1443,7 +1483,6 @@ const SEG_GLIDE = [
   ['.tx-seg', '.tx-seg-btn.is-picked'],
   ['.tx-layout', 'button[aria-checked="true"]'],
   ['.cal-segs', '.cal-seg.cal-seg-on'],
-  ['.db-chsw', 'button.on'],
   ['.db-wp', 'button.on'],
   ['.rp-seg', 'button[aria-checked="true"]'],
 ];

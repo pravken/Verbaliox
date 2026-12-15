@@ -673,10 +673,21 @@ function dbChartKind(id, kinds = DB_CHART_KINDS, def = 'col') {
   return kinds.some(x => x[0] === k) ? k : def;
 }
 
+// The look of a chart: «⋯» of its card with a menu (asked by the user: four icons on every card took room for a choice
+// made rarely); the look chosen is said in its tooltip
 function dbChartSwitch(id, kinds, def) {
   const cur = dbChartKind(id, kinds, def);
-  return `<span class="db-chsw" role="radiogroup" aria-label="${escapeHtml(t('dbChartKind'))}">${kinds.map(([k, key, p]) =>
-    `<button role="radio" aria-checked="${cur === k}" class="${cur === k ? 'on' : ''}" data-click="setDashChart" data-click-args='["${id}", "${k}"]' title="${escapeHtml(t(key))}" aria-label="${escapeHtml(t(key))}">${DB_ICON(p)}</button>`).join('')}</span>`;
+  const label = `${t('dbChartKind')}: ${t((kinds.find(k => k[0] === cur) || kinds[0])[1])}`;
+  return `<button type="button" class="db-chmore" data-click="openDashChartMenu" data-click-args='["${id}", "${kinds === DB_APPS_KINDS ? 'apps' : 'chart'}", "${def}", {"$": "el"}]'`
+    + ` aria-haspopup="menu" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">⋯</button>`;
+}
+
+function openDashChartMenu(id, set, def, el) {
+  const kinds = set === 'apps' ? DB_APPS_KINDS : DB_CHART_KINDS;
+  const cur = dbChartKind(id, kinds, def);
+  const r = el.getBoundingClientRect();
+  setTimeout(() => openTextMenuAt([{ info: true, label: t('dbChartKind') },
+    ...kinds.map(([k, key]) => ({ label: t(key), on: k === cur, run: () => setDashChart(id, k) }))], r.right - 220, r.bottom + 4), 0);
 }
 
 function setDashChart(id, kind) {

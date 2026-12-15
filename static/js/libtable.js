@@ -36,7 +36,7 @@ const LT_LEAD = '22px 18px';
 
 // ids: every recording shown (the search and the filters applied: the selection, Ctrl+A, «Выбрать все»); vis: those of
 // them in the groups not folded, in their order (Shift, the arrows)
-const LT = { prefs: null, cur: null, anchor: null, q: '', ids: [], vis: [], longDur: false, taskCounts: null, hits: null, hitsQ: '', chip: 'all', colsOpen: false,
+const LT = { prefs: null, cur: null, anchor: null, q: '', ids: [], vis: [], longDur: false, taskCounts: null, hits: null, hitsQ: '', chip: 'all', colsOpen: false, fltOpen: false,
   pressed: false, later: false,  // a press in the table (a click, a column dragged): the progress waits for its end
   rest: [], drawn: 0, row: null, endWatch: null };  // the rows and group rows not drawn yet (ltRenderMore), how many rows are drawn
 // Rows drawn at a time: «Записи» of a library of 1200 recordings drew every row at once, 59 000 elements and a
@@ -692,7 +692,7 @@ function renderLibTable(opts = {}) {
   const mark = ltFocusMark();
   box.innerHTML = html + (LT.rest.length ? '<div id="lt-more" class="lt-more" aria-hidden="true"></div>' : '');
   // after the table is made: the bar's «Выбрать все» counts the recordings shown, the box over the rows follows
-  if (!(opts.live && LT.colsOpen)) renderLibTableBar();
+  if (!(opts.live && (LT.colsOpen || LT.fltOpen))) renderLibTableBar();
   ltRove();
   ltFocusBack(mark);
   LT.drawn = LT.vis.length - LT.rest.filter(x => x.m).length;
@@ -853,24 +853,38 @@ function renderLibTableBar() {
       + act('bulkDelete', 'trash', t('ltDelete'), { tip: 'Delete', cls: ' lt-sa-danger' });
     return;
   }
-  const chip = c => `<button type="button" class="lt-chip${LT.chip === c ? ' on' : ''}" data-click="ltSetChip" data-click-args='["${c}"]'>${escapeHtml(t(`ltChip_${c}`))}`
-    + (c === 'all' ? '' : `<b>${ltChipCount(c)}</b>`) + '</button>';
+  // One «Фильтры ▾» with one panel for what were six buttons (asked by the user): the kind of recordings, the feature,
+  // the folder and the grouping are its columns; what is in force stands beside it as a chip with ✕
   const fName = p.feature === 'none' ? t('ftNoFeature') : p.feature ? (featureById(p.feature) || {}).name : '';
-  const folderOff = p.view === 'folders';
-  const ff = p.folderFilter === 'none' ? t('ltNoFolder') : p.folderFilter && folderById(Number(p.folderFilter)) ? folderName(folderById(Number(p.folderFilter))) : '';
-  const groupOff = p.view === 'cards' || p.view === 'folders';
+  const ff = p.view === 'folders' ? '' : p.folderFilter === 'none' ? t('ltNoFolder') : p.folderFilter && folderById(Number(p.folderFilter)) ? folderName(folderById(Number(p.folderFilter))) : '';
+  const grouped = !(p.view === 'cards' || p.view === 'folders') && p.group !== 'none';
   const views = LT_VIEWS.map(v => `<button type="button" class="lt-seg-b${p.view === v ? ' on' : ''}" data-click="ltSetView" data-click-args='["${v}"]' aria-pressed="${p.view === v}">${escapeHtml(t(`ltView_${v}`))}</button>`).join('');
-  bar.innerHTML = `<span class="lt-fl">${LT_CHIPS.map(chip).join('')}`
-    + `<button type="button" id="lt-feature-btn" class="lt-chip${fName ? ' on' : ''}" data-click="openLibTableFeatureMenu" data-click-args='[{"$": "event"}]' aria-haspopup="menu"><span class="lt-ell">${escapeHtml(fName ? `${t('ltFeature')}: ${fName}` : t('ltFeature'))}</span>${VX_CARET}</button>`
-    + `<button type="button" id="lt-folder-btn" class="lt-chip${ff && !folderOff ? ' on' : ''}" data-click="openLibTableFolderMenu" data-click-args='[{"$": "event"}]' aria-haspopup="menu" ${folderOff ? `disabled title="${escapeHtml(t('ltFolderOffTip'))}"` : ''}><span class="lt-ell">${escapeHtml(ff && !folderOff ? `${t('ltCol_folder')}: ${ff}` : t('ltCol_folder'))}</span>${VX_CARET}</button>`
-    + `<button type="button" id="lt-group-btn" class="lt-chip" data-click="openLibTableGroupMenu" data-click-args='[{"$": "event"}]' aria-haspopup="menu" ${groupOff ? `disabled title="${escapeHtml(t('ltGroupOffTip'))}"` : ''}><span class="lt-ell">${escapeHtml(t(`ltGroupChip_${p.group}`))}</span>${VX_CARET}</button></span>`
+  const on = [LT.chip !== 'all' && [t(`ltChip_${LT.chip}`), 'chip'], fName && [`${t('ltFeature')}: ${fName}`, 'feature'],
+    ff && [`${t('ltCol_folder')}: ${ff}`, 'folder'], grouped && [`${t('ltGrouping')}: ${t(`ltGroup_${p.group}`)}`, 'group']].filter(Boolean);
+  const nf = on.filter(x => x[1] !== 'group').length;  // the filters in force: the grouping hides no recording
+  const off = ([label, what]) => vxFilterChip(label, `data-click="ltClearFilter" data-click-args='["${what}"]'`);
+  bar.innerHTML = `<span class="lt-fl">${vxFilterBtn('lt-filter-btn', nf, LT.fltOpen, 'data-lt-flt data-click="toggleLibTableFilter"')}`
+    + on.map(off).join('') + '</span>'
     + `<span class="lt-fr"><span class="lt-seg" role="group" title="${escapeHtml(t('ltViewTip'))}">${views}</span>`
     + `<span class="lt-cols-wrap"><button type="button" class="lt-btn" data-lt-cols data-click="toggleLibTableColumns" aria-haspopup="dialog" aria-expanded="${LT.colsOpen}" title="${escapeHtml(t(p.view === 'cards' ? 'ltColumnsCardsTip' : 'ltColumnsTip'))}">${LT_SVG(LT_ICON.cols, 14)}<span>${escapeHtml(t('ltColumns'))}</span></button>`
-    + (LT.colsOpen ? ltColumnsPopHtml() : '') + '</span></span>';
+    + (LT.colsOpen ? ltColumnsPopHtml() : '') + '</span></span>'
+    // the panel of «Фильтры» in the bar itself: the filters' line clips what leaves it (overflow), so it is placed
+    // under its button from here
+    + (LT.fltOpen ? ltFilterPopHtml() : '');
+  if (LT.fltOpen) vxPlaceFilterPop(bar, document.getElementById('lt-filter-btn'), document.getElementById('lt-flt-pop'));
 }
 
 function ltSetChip(c) {
   LT.chip = LT_CHIPS.includes(c) ? c : 'all';
+  renderLibTable();
+}
+
+// ✕ of a filter in force: that one goes, the others stay
+function ltClearFilter(what) {
+  if (what === 'chip') LT.chip = 'all';
+  else if (what === 'feature') ltSave({ feature: '' });
+  else if (what === 'folder') ltSave({ folderFilter: '' });
+  else if (what === 'group') ltSave({ group: 'none' });
   renderLibTable();
 }
 
@@ -923,53 +937,58 @@ function syncLibTableButton() {
   btn.setAttribute('aria-pressed', on ? 'true' : 'false');
 }
 
-// --- Menus: the feature, the folder, the groups ---
-function ltMenuUnder(e, items) {
+// --- Menus ---
+function ltMenuUnder(e, items, opts) {
   e.preventDefault();
   e.stopPropagation();
   const r = e.currentTarget.getBoundingClientRect();
-  openTextMenuAt(items, r.left, r.bottom + 4);
+  openTextMenuAt(items, r.left, r.bottom + 4, opts);
 }
 
 const ltTick = (on, label) => `${on ? '✓' : ' '}  ${label}`;
-
-function openLibTableFeatureMenu(e) {
-  const p = ltPrefs();
-  const used = new Set((state.meetings || []).flatMap(m => m.features || []));
-  const feats = (state.features || []).filter(f => used.has(f.id)).sort((a, b) => _libCollator.compare(a.name, b.name));
-  const pick = id => () => { ltSave({ feature: id }); renderLibTable(); };
-  ltMenuUnder(e, [
-    { label: ltTick(!p.feature, t('ltFeatureAll')), run: pick('') },
-    { sep: true },
-    ...feats.map(f => ({ label: ltTick(p.feature === String(f.id), f.name), run: pick(String(f.id)) })),
-    ...(feats.length ? [{ sep: true }] : []),
-    { label: ltTick(p.feature === 'none', t('ftNoFeature')), run: pick('none') },
-    { sep: true },
-    { label: t('ftManage'), run: () => openFeatureDrawer(Number(p.feature) || 0) },
-  ]);
-}
 
 // The folders with their depth, as in the tree of «Папки»
 function ltFolderList(parentId = null, depth = 0) {
   return sortedFolders(parentId).flatMap(f => [[f, depth], ...ltFolderList(f.id, depth + 1)]);
 }
 
-function openLibTableFolderMenu(e) {
+// --- «Фильтры»: one panel under its button, a column each for the kind, the feature, the folder and the grouping. A
+// choice applies at once and the panel stays (several in a row); a click outside, Esc or «Готово» closes it ---
+function ltFilterPopHtml() {
   const p = ltPrefs();
-  const pick = id => () => { ltSave({ folderFilter: id }); renderLibTable(); };
-  ltMenuUnder(e, [
-    { label: ltTick(!p.folderFilter, t('ltFolderAll')), run: pick('') },
-    { sep: true },
-    ...ltFolderList().map(([f, d]) => ({ label: ltTick(p.folderFilter === String(f.id), `${'   '.repeat(d)}${folderName(f)}`), run: pick(String(f.id)) })),
-    { sep: true },
-    { label: ltTick(p.folderFilter === 'none', t('ltNoFolder')), run: pick('none') },
-  ]);
+  const used = new Set((state.meetings || []).flatMap(m => m.features || []));
+  const feats = (state.features || []).filter(f => used.has(f.id)).sort((a, b) => _libCollator.compare(a.name, b.name));
+  const o = (k, v, label, on, n) => ({ k, v, label, on, n });
+  const any = LT.chip !== 'all' || !!p.feature || (p.view !== 'folders' && !!p.folderFilter);  // the grouping stays
+  return vxFilterPopHtml('lt-flt-pop', [
+    { title: t('ltFilterKind'), opts: LT_CHIPS.map(c => o('chip', c, t(c === 'all' ? 'ltFeatureAll' : `ltChip_${c}`), LT.chip === c, c === 'all' ? null : ltChipCount(c))) },
+    { title: t('ltFeature'), opts: [o('feature', '', t('ltFilterAnyFeature'), !p.feature),
+      ...feats.map(f => o('feature', String(f.id), f.name, p.feature === String(f.id))), o('feature', 'none', t('ftNoFeature'), p.feature === 'none')] },
+    { title: t('ltCol_folder'), note: p.view === 'folders' ? t('ltFolderOffTip') : '', opts: [o('folder', '', t('ltFolderAll'), !p.folderFilter),
+      ...ltFolderList().map(([f, d]) => o('folder', String(f.id), `${'\u2003'.repeat(d)}${folderName(f)}`, p.folderFilter === String(f.id))),
+      o('folder', 'none', t('ltNoFolder'), p.folderFilter === 'none')] },
+    { title: t('ltGrouping'), note: p.view === 'cards' || p.view === 'folders' ? t('ltGroupOffTip') : '',
+      opts: LT_GROUPS.map(g => o('group', g, t(`ltGroupOpt_${g}`), p.group === g)) },
+  ], { reset: any, extra: `<button type="button" class="lt-btn lt-ghost" data-flt-features>${escapeHtml(t('ftManage'))}</button>` });
 }
 
-function openLibTableGroupMenu(e) {
-  const p = ltPrefs();
-  ltMenuUnder(e, LT_GROUPS.map(g => ({ label: ltTick(p.group === g, t(`ltGroup_${g}`)), run: () => { ltSave({ group: g }); renderLibTable(); } })));
+function toggleLibTableFilter() {
+  LT.fltOpen = !LT.fltOpen;
+  LT.colsOpen = false;
+  renderLibTableBar();
+  if (LT.fltOpen) document.getElementById('lt-flt-pop')?.classList.add('vx-pop-in');
 }
+
+function closeLibTableFilter() {
+  if (!LT.fltOpen) return;
+  LT.fltOpen = false;
+  renderLibTableBar();
+}
+
+document.addEventListener('click', (e) => {
+  if (LT.fltOpen && e.target.isConnected && !e.target.closest?.('#lt-flt-pop, [data-lt-flt]')) closeLibTableFilter();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeLibTableFilter(); });
 
 // --- «Колонки»: a panel under its button; a box shows a column, a drag changes the order ---
 function ltColumnsPopHtml() {
@@ -989,6 +1008,7 @@ function ltColumnsPopHtml() {
 
 function toggleLibTableColumns() {
   LT.colsOpen = !LT.colsOpen;
+  LT.fltOpen = false;
   renderLibTableBar();
   // the motion only on opening: the panel redrawn by a tick inside it comes without it
   if (LT.colsOpen) document.getElementById('lt-cols-pop')?.classList.add('vx-pop-in');
@@ -1020,6 +1040,23 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeLibTa
     if (dense) { ltSave({ dense: dense.dataset.dense === '1' }); renderLibTable(); }
     else if (e.target.closest('[data-col-reset]')) { ltSave({ cols: [...LT_DEFAULT_COLS], order: [...LT_ORDER], widths: {}, dense: false }); renderLibTable(); }
     else if (e.target.closest('[data-cols-close]')) closeLibTableColumnsMenu();
+    const fo = e.target.closest('[data-fk]');
+    if (fo) {
+      const k = fo.dataset.fk, v = fo.dataset.fv;
+      if (k === 'chip') LT.chip = LT_CHIPS.includes(v) ? v : 'all';
+      else if (k === 'feature') ltSave({ feature: v });
+      else if (k === 'folder') ltSave({ folderFilter: v });
+      else if (k === 'group') ltSave({ group: LT_GROUPS.includes(v) ? v : 'none' });
+      renderLibTable();
+    } else if (e.target.closest('[data-flt-reset]')) {
+      LT.chip = 'all';
+      ltSave({ feature: '', folderFilter: '' });
+      renderLibTable();
+    } else if (e.target.closest('[data-flt-features]')) {
+      const id = Number(ltPrefs().feature) || 0;
+      closeLibTableFilter();
+      openFeatureDrawer(id);
+    } else if (e.target.closest('[data-flt-close]')) closeLibTableFilter();
   });
   let dragCol = null;
   bar.addEventListener('dragstart', (e) => {
@@ -1418,8 +1455,8 @@ registerView('libtable', {
     nextFrame(() => document.getElementById('lt-scroll')?.focus({ preventScroll: true }));
   },
   // the selection belongs to the table on screen: it does not stay behind, unseen, for Delete in another section
-  hide: () => { syncLibTableButton(); LT.colsOpen = false; state.multi.clear(); nextFrame(renderLibSelectionBar); },
+  hide: () => { syncLibTableButton(); LT.colsOpen = false; LT.fltOpen = false; state.multi.clear(); nextFrame(renderLibSelectionBar); },
   refresh: renderLibTable,
 });
 // «Основное» / «Всё» changed: the columns and the bar of that interface (renderLibTable draws only while it is seen)
-window.addEventListener('vx-ui-level', () => { LT.colsOpen = false; renderLibTable(); });
+window.addEventListener('vx-ui-level', () => { LT.colsOpen = false; LT.fltOpen = false; renderLibTable(); });
