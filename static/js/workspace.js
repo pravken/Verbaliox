@@ -1404,7 +1404,7 @@ function renderDubResults() {
     return `<div class="rounded-lg bg-white/[0.03] border apple-border p-2.5 space-y-2">
       <div class="flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <div class="text-xs font-semibold text-white">${escapeHtml(dubLangName(d.lang))} · <span class="text-apple-amber">AI dub</span></div>
+          <div class="text-xs font-semibold text-white">${escapeHtml(dubLangName(d.lang))} · <span class="text-apple-amber">${escapeHtml(t('dubAiBadge'))}</span></div>
           <div class="text-[11px] text-apple-secondary truncate" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
           <div class="text-[11px] text-apple-tertiary">${escapeHtml(meta)}</div>
         </div>
