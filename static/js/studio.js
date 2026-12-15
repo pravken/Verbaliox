@@ -89,6 +89,19 @@ async function buildCaptureStream(sourceMode, micDeviceId, systemByApp = false) 
   // When the app records system audio itself, the page does not ask for a screen share
   const needSystem = !systemByApp && (sourceMode === 'system' || sourceMode === 'both');
 
+  try {
+    await captureInto(ctx, dest, acquiredStreams, sources, needMic, needSystem, micDeviceId);
+  } catch (e) {
+    // the screen share cancelled (or no sound in it) after the microphone was opened: it is closed again, not left in
+    // use until the page reloads (found in a review)
+    acquiredStreams.forEach(s => s.getTracks().forEach(tr => tr.stop()));
+    ctx.close().catch(() => {});
+    throw e;
+  }
+  return { ctx, mixedStream: dest.stream, acquiredStreams, sources };
+}
+
+async function captureInto(ctx, dest, acquiredStreams, sources, needMic, needSystem, micDeviceId) {
   if (needMic) {
     const micConstraints = {
       audio: micDeviceId
@@ -122,8 +135,6 @@ async function buildCaptureStream(sourceMode, micDeviceId, systemByApp = false) 
     sysNode.connect(dest);
     sources.sys = recSourceMeter(ctx, sysNode);
   }
-
-  return { ctx, mixedStream: dest.stream, acquiredStreams, sources };
 }
 
 function recSourceMeter(ctx, node) {
@@ -313,7 +324,9 @@ async function toggleSettingsAudioTest() {
     const presetId = document.getElementById('set-record-preset')?.value || defaultRecordPresetId();
     const sourceMode = (recordPresets().find(p => p.id === presetId) || {}).source || 'both';
     const micId = document.getElementById('set-record-mic').value || '';
-    const { ctx, mixedStream, acquiredStreams } = await buildCaptureStream(sourceMode, micId);
+    // the system sound is the app's own capture when it records (systemByApp): a check of the sound never asks for a
+    // screen share, which a recording does not do either (found in a review)
+    const { ctx, mixedStream, acquiredStreams } = await buildCaptureStream(sourceMode === 'system' ? 'mic' : sourceMode, micId, true);
     _settingsTestCtx = ctx;
     _settingsTestStreams = acquiredStreams;
 

@@ -3835,6 +3835,39 @@ await step('today counts the time in meetings', async () => {
 
 // «Это другой человек» lists the names in alphabetical order (asked by the user): the speakers of the recording, then
 // the other contacts, without the default names
+// A capture that fails after the microphone was opened (the screen share cancelled) closes the microphone again, and
+// the check of the sound in Settings never asks for a screen share (found in a review: the microphone stayed in use)
+await step('a failed capture start frees the microphone', async () => {
+  const r = await page.evaluate(async () => {
+    const md = navigator.mediaDevices;
+    const keep = [md.getUserMedia, md.getDisplayMedia];
+    const opened = [];
+    let shared = 0;
+    md.getUserMedia = async () => {
+      const c = new AudioContext();
+      const s = c.createMediaStreamDestination().stream;
+      opened.push(s);
+      return s;
+    };
+    md.getDisplayMedia = async () => { shared++; throw new DOMException('cancelled', 'NotAllowedError'); };
+    try {
+      let failed = false;
+      try { await buildCaptureStream('both', ''); } catch (e) { failed = true; }
+      const live = opened.flatMap(s => s.getTracks()).filter(tr => tr.readyState === 'live').length;
+      // the check of the sound with the default preset («Звонок»: both sources)
+      const before = shared;
+      const got = await buildCaptureStream('both', '', true);
+      got.acquiredStreams.forEach(s => s.getTracks().forEach(tr => tr.stop()));
+      got.ctx.close();
+      return { failed, live, shared: shared - before };
+    } finally {
+      [md.getUserMedia, md.getDisplayMedia] = keep;
+    }
+  });
+  expect(r.failed && r.live === 0, `the microphone after a failed start: ${JSON.stringify(r)}`);
+  expect(r.shared === 0, `a screen share was asked: ${JSON.stringify(r)}`);
+});
+
 // The undo of a rename changes the recording it was made in (found in a review: «Отменить» pressed after another
 // recording was opened renamed SPEAKER_00 there), and an answer arriving after a switch is not drawn as the open one
 await step('rename undo stays with its recording', async () => {
