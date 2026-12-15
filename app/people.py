@@ -1037,6 +1037,11 @@ def fix_name_typos(text: str, roster: List[str]) -> str:
         low = stem.lower()
         if low in parts:
             return word  # written right (in any case form)
+        # the whole word is a form of a participant's name: «Кузнецов» for «Кузнецова» (its stem «Кузнец» is not
+        # hers, and «Кузнецов» + «ов» was written «Кузнецовов»: found in a review)
+        whole = word.lower()
+        if any(whole.startswith(k) and len(whole) - len(k) <= 3 for k in parts):
+            return word
         best, best_d = None, 9
         for key, (name, name_stem) in parts.items():
             # short names are left alone: «Марс» or «Марина» are not a misspelt «Мария»

@@ -50,6 +50,13 @@ class NamesInSummaryTest(unittest.TestCase):
         for t in ("Мацулевичу всё", "Москва и Марс", "Марина пришла", "Петров тоже", "Петербург", "Александра отметила"):
             self.assertEqual(fix(t), t)
 
+    def test_the_other_gender_of_a_surname_is_no_typo(self):
+        # found in a review: «Кузнецов» beside the participant «Анна Кузнецова» was written «Кузнецовов»
+        fix = lambda t: people.fix_name_typos(t, ["Анна Кузнецова", "Ольга Мартынова", "Иван Соколов"])  # noqa: E731
+        for t in ("Кузнецов подготовит отчёт", "Мартынову передать", "Соколова согласовала"):
+            self.assertEqual(fix(t), t)
+        self.assertEqual(fix("Кузнецвой передать"), "Кузнецовой передать")  # a real typo is still put right
+
     def test_the_summary_is_told_who_was_there_and_its_answer_put_right(self):
         sent = []
         llm = mock.Mock(max_chars=100000, label="m")
