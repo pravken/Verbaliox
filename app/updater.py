@@ -514,7 +514,21 @@ def launch_installer(restart: bool = True, minimized: bool = False) -> None:
            "--data-dir", str(DATA_DIR), "--pid", str(os.getpid())] + ([] if restart else ["--no-restart"]) \
         + (["--restart-minimized"] if restart and minimized else []) + (["--sha256", sha] if sha else [])
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    subprocess.Popen(cmd, cwd=str(APP_DIR), creationflags=flags, close_fds=True)
+    # once per run of the app: «Перезапустить сейчас» starts it, and the window closed while the app quits asked again
+    # (install_on_exit), two updaters then wrote the same backup and files at once (found in a review)
+    with _lock:
+        if _launched[0]:
+            return
+        _launched[0] = True
+    try:
+        subprocess.Popen(cmd, cwd=str(APP_DIR), creationflags=flags, close_fds=True)
+    except Exception:
+        with _lock:
+            _launched[0] = False
+        raise
+
+
+_launched = [False]  # the updater was started by this run of the app (launch_installer)
 
 
 # ------------------------------------------------------------------ apply (separate process)
