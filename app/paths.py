@@ -378,7 +378,7 @@ def recordings_dir(configured: str = "") -> Path:
             p.mkdir(parents=True, exist_ok=True)
             if p.is_dir():
                 return p.resolve()
-        except OSError:
+        except (OSError, ValueError):  # ValueError: a NUL in a path saved before it was refused
             pass
     DEFAULT_RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
     return DEFAULT_RECORDINGS_DIR

@@ -420,7 +420,11 @@ def api_open_url(payload: OpenUrlPayload) -> Dict[str, Any]:
     import webbrowser
     from urllib.parse import urlparse
 
-    u = urlparse(payload.url.strip())
+    try:
+        u = urlparse(payload.url.strip())
+        u.hostname  # noqa: B018 - a malformed address («http://[::1») raises only here
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Ссылка записана неверно")
     if u.scheme == "mailto":  # a draft in the mail app (no address: the user picks the recipients)
         if len(payload.url) > 8000:
             raise HTTPException(status_code=400, detail="Слишком длинное письмо")
