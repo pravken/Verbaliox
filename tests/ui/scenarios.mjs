@@ -1413,9 +1413,19 @@ await step('studio options rail', async () => {
 const callsStatus = supported => page.route('**/api/calls/status', r => r.fulfill({ status: 200, contentType: 'application/json',
   body: JSON.stringify({ supported, running: supported, mic_now: [] }) }));
 // what a wizard step routed and left open is undone even when it failed (it stood over the later steps)
+// «Фильтры» opened and waited for: a click right after a redraw of the bar (✕ of a filter) could land on the button drawn
+// before it on a slow CPU, and the panel did not open
+const openFilters = async (btn, pop) => {
+  for (let i = 0; i < 3 && !(await page.$(pop)); i++) {
+    await page.click(btn);
+    await until(s => !!document.querySelector(s), `${pop} did not open`, 1500, pop).catch(() => {});
+  }
+  expect(!!(await page.$(pop)), `${btn} did not open ${pop}`);
+};
+
 // «Задачи»: a choice in the panel of «Фильтры» (it stays open after a choice: Esc closes it, so the list is not covered)
 const tkPick = async (k, v) => {
-  if (!(await page.$('#tk-flt-pop'))) { await page.click('#tk-filter-btn'); await sleep(200); }
+  await openFilters('#tk-filter-btn', '#tk-flt-pop');
   await page.click(`#tk-flt-pop [data-fk="${k}"][data-fv="${v}"]`);
   await sleep(150);
   await page.keyboard.press('Escape');
@@ -1970,7 +1980,7 @@ await step('records: one «Фильтры» panel for the kind, the feature, the
     open: !!document.getElementById('lt-flt-pop') }));
   const b0 = await bar();
   expect(JSON.stringify(b0.chips) === '["lt-filter-btn"]', `the bar without a filter: ${JSON.stringify(b0)}`);
-  await page.click('#lt-filter-btn'); await sleep(300);
+  await openFilters('#lt-filter-btn', '#lt-flt-pop');
   const pop = await page.evaluate(() => {
     const el = document.getElementById('lt-flt-pop'), r = el.getBoundingClientRect(), b = document.getElementById('lt-filter-btn').getBoundingClientRect();
     return { titles: [...el.querySelectorAll('.lt-fcol-t')].map(x => x.textContent.trim()), left: Math.round(r.left - b.left), below: Math.round(r.top - b.bottom),
@@ -1991,7 +2001,7 @@ await step('records: one «Фильтры» panel for the kind, the feature, the
   await page.click('#lt-bar .lt-fchip'); await sleep(250);
   const b2 = await bar();
   expect(JSON.stringify(b2.chips) === '["lt-filter-btn","Группировка: по папкам"]' && b2.shown === b0.shown, `✕ of «С итогами»: ${JSON.stringify(b2)}`);
-  await page.click('#lt-filter-btn'); await sleep(250);
+  await openFilters('#lt-filter-btn', '#lt-flt-pop');
   await page.click('#lt-flt-pop [data-fk="chip"][data-fv="video"]'); await sleep(250);
   await page.click('#lt-flt-pop [data-flt-reset]'); await sleep(250);
   await page.keyboard.press('Escape'); await sleep(200);
@@ -2012,7 +2022,7 @@ await step('tasks: the same «Фильтры» as in «Записи», at the sa
     chips: [...document.querySelectorAll('#tk-fl .lt-chip')].map(b => b.id || b.textContent.replace('✕', '').trim()) }));
   expect(JSON.stringify(r.btn) === JSON.stringify(rec), `«Фильтры» of «Задачи» ${JSON.stringify(r.btn)} is not where «Записи» has it ${JSON.stringify(rec)}`);
   expect(JSON.stringify(r.chips) === '["tk-filter-btn"]', `the bar of «Задачи» with nothing chosen: ${JSON.stringify(r.chips)}`);
-  await page.click('#tk-filter-btn'); await sleep(300);
+  await openFilters('#tk-filter-btn', '#tk-flt-pop');
   const titles = await page.$$eval('#tk-flt-pop .lt-fcol-t', els => els.map(e => e.textContent.trim()));
   expect(JSON.stringify(titles) === '["Чьи задачи","Состояние","Люди","Группировка"]', `the columns: ${titles}`);
   await page.click('#tk-flt-pop [data-fk="scope"][data-fv="all"]'); await sleep(200);
@@ -2069,7 +2079,8 @@ await step('records process pending', async () => {
     expect(sent.some(b => b.dry_run) && sent.some(b => !b.dry_run && b.transcribe && b.analyse && !b.ids), `the batch was not sent: ${JSON.stringify(sent)}`);
     // the status: «Распознать» and «Анализ» in the place of the status, the same width
     const hoverSwap = async (sel, word) => {
-      await until(s => document.querySelector(s), `no ${sel}`, 5000, sel);
+      // laid out, not only there: on a slow CPU (CPU_SLOW=4) the row was in the page with no width yet and the step read 0
+      await until(s => document.querySelector(s)?.getBoundingClientRect().width > 0, `no ${sel}`, 5000, sel);
       const w0 = await page.$eval(sel, e => e.getBoundingClientRect().width);
       await page.hover(sel);
       await until(([s, w]) => [...document.querySelector(s).querySelectorAll('span')].some(x => !x.children.length && x.textContent === w
@@ -4029,8 +4040,6 @@ await step('queue chip', async () => {
 // user: «ждёт конца встречи» under a voice note with no meeting going on)
 // Two asks of the queue at once, the older answered last: the newer one stays (the window said «Идёт встреча» in the
 // pause after the meeting when a poll begun during it came back late)
-// Two asks of the queue at once, the older answered last: the newer one stays (the window said «Идёт встреча» in the
-// pause after the meeting when a poll begun during it came back late)
 await step('queue: an older answer does not win', async () => {
   const json = (r, body) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   let n = 0;
@@ -4282,7 +4291,7 @@ await step('features drawer', async () => {
   await poll(() => document.getElementById('ft-drawer').classList.contains('hidden'), 'Esc did not close the drawer');
   // «Записи»: «Фича ▾»
   await page.evaluate(() => switchAppView('libtable')); await sleep(600);
-  await page.click('#lt-filter-btn'); await sleep(250);
+  await openFilters('#lt-filter-btn', '#lt-flt-pop');
   await page.click('#lt-flt-pop [data-flt-features]');
   await poll(() => featureDrawerOpen(), '«Управлять фичами…» of «Записи» did not open the drawer');
   expect(await page.evaluate(() => document.querySelector('#ft-dr-list .ft-dr-on')?.textContent.includes('Окно фич 2')), 'the chosen feature was lost');
@@ -5843,7 +5852,9 @@ await step('queue window analysis row', async () => {
   const cancelled = [], whole = [];
   const json = (r, body) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   await page.route('**/api/queue', r => json(r, queue));
-  await page.route('**/api/queue/paused', r => json(r, { paused: false, meeting: false, hold: {}, window: {} }));
+  // the fake server keeps its pause: a poll after the click of «Пауза» read «not paused» and undid it (CPU_SLOW=4)
+  let fakePaused = false;
+  await page.route('**/api/queue/paused', r => json(r, { paused: fakePaused, meeting: false, hold: {}, window: {} }));
   await page.route('**/api/queue/*/analysis/cancel', r => {
     cancelled.push(r.request().url());
     const id = Number(r.request().url().match(/queue\/(\d+)\//)[1]);
@@ -5884,10 +5895,11 @@ await step('queue window analysis row', async () => {
     expect(await page.locator('#q-pop .qd-go').count() === 0, '«Начать сейчас» on a row nothing holds');
     if (process.env.SHOTS) await page.locator('#q-pop').screenshot({ path: `${process.env.SHOTS}/queue-analysis-row.png` });
     // «Пауза»: the whole queue paused, the switch at the foot says so
-    await page.route('**/api/queue/pause', r => json(r, { paused: true }));
+    await page.route('**/api/queue/pause', r => { fakePaused = true; return json(r, { paused: true }); });
     await page.click('#q-pop .qd-pause-btn');
     await until(() => state.queuePaused === true, '«Пауза» did not pause the queue');
     await page.unroute('**/api/queue/pause');
+    fakePaused = false;
     await page.evaluate(() => { state.queuePaused = false; renderStatusbar(); });
     // the waiting recording's analysis: its ✕ cancels only it
     await page.click('#q-pop .qd-next .qd-row[data-kind="analysis"] .q-x');
