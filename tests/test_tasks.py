@@ -49,6 +49,11 @@ class DueWordsTest(unittest.TestCase):
             ("сегодня, в среду", wednesday, "2026-10-21"),
             ("до среды", date(2026, 10, 19), "2026-10-21"),  # said on Monday: this week's
             ("by Wednesday", date(2026, 10, 19), "2026-10-21"),
+            # a weekday of the next week: that day, not its Monday (a review)
+            ("в пятницу на следующей неделе", date(2026, 12, 15), "2026-12-25"),
+            ("на следующей неделе в среду", date(2026, 12, 15), "2026-12-23"),
+            ("next week on Thursday", date(2026, 12, 15), "2026-12-24"),
+            ("на следующей неделе", date(2026, 12, 15), "2026-12-21"),
         ]
         for words, base, want in cases:
             got = parse_due(words, base)

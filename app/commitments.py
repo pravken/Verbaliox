@@ -416,7 +416,10 @@ def parse_due(text: str, base: date) -> Optional[date]:
     if re.search(r"через\s+неделю|in a week", s):
         return base + timedelta(days=7)
     if re.search(r"на следующей неделе|next week", s):
-        return base + timedelta(days=7 - base.weekday())  # its Monday
+        monday = base + timedelta(days=7 - base.weekday())
+        # «в пятницу на следующей неделе», «next week on Thursday»: that day of the next week, not its Monday (a review)
+        day = _weekday_in(s)
+        return monday + timedelta(days=day[0]) if day else monday
     if re.search(r"через\s+месяц|in a month", s):
         return base + timedelta(days=30)
     if re.search(r"конц\w*\s+месяц|end of (the )?month", s):
@@ -426,14 +429,23 @@ def parse_due(text: str, base: date) -> Optional[date]:
     # A weekday as a word of its own: «сред» inside «средства» or «среди» is no Wednesday. The day named
     # on that same weekday is the next week's one («в среду», «до среды», «к среде» said on a Wednesday:
     # a deadline for today is said «сегодня», handled above), unless the phrase says «эту»/«this»
+    day = _weekday_in(s)
+    if day:
+        i, m = day
+        ahead = (i - base.weekday()) % 7
+        if not ahead and not re.search(r"(?:\bэт(?:у|от|а|ой)|\bthis)\s+$", s[:m.start()]):
+            ahead = 7
+        return base + timedelta(days=ahead)
+    return None
+
+
+def _weekday_in(s: str) -> Optional[tuple]:
+    """(0 for Monday ... 6, the match) of the first weekday named in `s` (lowered) as a word of its own; None."""
     for i, (ru, en) in enumerate(_WEEKDAYS):
         ru_re = r"сред(?:а|у|ы|е|ой|ам|ами|ах)?\b" if ru == "сред" else ru
         m = re.search(r"(?<![а-яa-z])(?:" + ru_re + r"|" + en + r")", s)
         if m:
-            ahead = (i - base.weekday()) % 7
-            if not ahead and not re.search(r"(?:\bэт(?:у|от|а|ой)|\bthis)\s+$", s[:m.start()]):
-                ahead = 7
-            return base + timedelta(days=ahead)
+            return i, m
     return None
 
 
