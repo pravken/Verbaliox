@@ -122,3 +122,29 @@ def temp_dir(case):
     d = tempfile.mkdtemp()
     case.addCleanup(shutil.rmtree, d, True)
     return Path(d)
+
+
+def idle_queue(wait_sec=20.0):
+    """The transcriber's queue as a test of it expects it: nothing waiting and nothing running. Other tests put real
+    jobs in it (an upload, a recording done) and do not wait for them: on a slow Windows runner up to 20 of them
+    were still there when a test of the queue began («7 != 3» dropped, its first job never started). They are
+    cancelled, the one running is waited for; what still waits after wait_sec is taken off the worker."""
+    import time
+
+    from app import transcriber
+
+    transcriber.cancel_all()
+    end = time.monotonic() + wait_sec
+    while time.monotonic() < end:
+        with transcriber._executor._cv:
+            left = len(transcriber._executor._heap)
+        if not left and transcriber._running_id is None and not transcriber._queue:
+            return
+        time.sleep(0.05)
+    with transcriber._executor._cv:  # held (a meeting another test left, a pause): not waited for
+        for item in transcriber._executor._heap:
+            item[2].cancel()
+        transcriber._executor._heap.clear()
+    with transcriber._jobs_lock:
+        transcriber._queue.clear()
+        transcriber._active_jobs.clear()

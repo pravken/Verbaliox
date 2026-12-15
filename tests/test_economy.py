@@ -18,6 +18,7 @@ class EconomyTest(unittest.TestCase):
 
     def setUp(self):
         init_db()
+        tests.idle_queue()  # the jobs other tests left in the queue: «Отменить все» counts its own
 
     def tearDown(self):
         update_settings({"economy_mode": "false", "cpu_threads": "auto"})
