@@ -2154,12 +2154,18 @@ def _rest_of_sound(wav_path: Path, offset: float) -> Path:
     import soundfile as sf
 
     rest = wav_path.with_name(wav_path.stem + "_rest.wav")
-    with sf.SoundFile(str(wav_path)) as src:
-        src.seek(min(src.frames, int(offset * src.samplerate)))
-        # in blocks of a minute: the rest of a long recording read at once took hundreds of megabytes
-        with sf.SoundFile(str(rest), "w", samplerate=src.samplerate, channels=src.channels, subtype="PCM_16") as dst:
-            for block in src.blocks(blocksize=src.samplerate * 60, dtype="int16"):
-                dst.write(block)
+    try:
+        with sf.SoundFile(str(wav_path)) as src:
+            src.seek(min(src.frames, int(offset * src.samplerate)))
+            # in blocks of a minute: the rest of a long recording read at once took hundreds of megabytes
+            with sf.SoundFile(str(rest), "w", samplerate=src.samplerate, channels=src.channels, subtype="PCM_16") as dst:
+                for block in src.blocks(blocksize=src.samplerate * 60, dtype="int16"):
+                    dst.write(block)
+    except BaseException:
+        # a disk full or a cancel half way: the part written goes (its name, «meeting_12_rest.wav», is never taken
+        # for an orphan by database.orphan_files: it stayed for good — found in a review)
+        rest.unlink(missing_ok=True)
+        raise
     return rest
 
 
