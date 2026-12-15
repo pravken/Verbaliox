@@ -205,12 +205,20 @@ class _CaptionWorker:
                 pass
             self.proc = None
 
+    def _idle(self) -> bool:
+        return self.proc is not None and not has_sessions() and time.time() - self.last_used > WORKER_IDLE_SEC
+
     def _reaper(self) -> None:
         while True:
             time.sleep(15)
-            active = has_sessions()
-            if self.proc is not None and not active and time.time() - self.last_used > WORKER_IDLE_SEC:
-                with self.lock:
+            self._reap()
+
+    def _reap(self) -> None:
+        if self._idle():
+            with self.lock:
+                # asked again under the lock: a dictation holding it meanwhile used the worker, and it was killed right
+                # after (its Whisper model loaded again for the next one: found in a review)
+                if self._idle():
                     self._kill()
 
 
