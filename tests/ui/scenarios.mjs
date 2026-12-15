@@ -3835,6 +3835,51 @@ await step('today counts the time in meetings', async () => {
 
 // «Это другой человек» lists the names in alphabetical order (asked by the user): the speakers of the recording, then
 // the other contacts, without the default names
+// The undo of a rename changes the recording it was made in (found in a review: «Отменить» pressed after another
+// recording was opened renamed SPEAKER_00 there), and an answer arriving after a switch is not drawn as the open one
+await step('rename undo stays with its recording', async () => {
+  const meetings = await page.evaluate(async () => {
+    const list = await fetch('/api/meetings').then(r => r.json());
+    const out = [];
+    for (const it of (list.items || list)) {
+      const m = await fetch(`/api/meetings/${it.id}`).then(r => r.json());
+      if ((m.speakers || {}).SPEAKER_00 && !m.transcribing) out.push(m);
+      if (out.length === 2) break;
+    }
+    return out;
+  });
+  expect(meetings.length === 2, `two recordings with SPEAKER_00 are needed: ${meetings.length}`);
+  const [a, b] = meetings.map(m => m.id);
+  const sent = [];
+  // the old name speaks in no other recording: no «the same person?» question
+  await page.route('**/api/people/directory', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  const speakers = /\/api\/meetings\/\d+\/speakers$/;
+  await page.route(speakers, r => {
+    const id = Number(r.request().url().match(/meetings\/(\d+)\//)[1]);
+    const name = r.request().postDataJSON().name;
+    sent.push([id, name]);
+    const m = meetings.find(x => x.id === id);
+    const body = { ...m, speakers: { ...m.speakers, SPEAKER_00: { ...m.speakers.SPEAKER_00, name } } };
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  try {
+    await page.evaluate(id => openMeeting(id), a);
+    await until(id => state.activeMeeting && state.activeMeeting.id === id, 'recording A did not open', 5000, a);
+    await page.evaluate(() => renameSpeaker('SPEAKER_00', 'Ника Тестова'));
+    await until(() => document.querySelectorAll('.toast .toast-action').length > 0, 'no undo after the rename');
+    await page.evaluate(id => openMeeting(id), b);
+    await until(id => state.activeMeeting && state.activeMeeting.id === id, 'recording B did not open', 5000, b);
+    await page.evaluate(() => [...document.querySelectorAll('.toast .toast-action')].pop().click());
+    await sleep(600);
+    expect(JSON.stringify(sent.map(x => x[0])) === JSON.stringify([a, a]), `the rename and its undo went to ${JSON.stringify(sent)} (A ${a}, B ${b})`);
+    expect(await page.evaluate(id => state.activeMeeting.id === id, b), 'the undo put recording A in place of the open B');
+  } finally {
+    await page.unroute(speakers);
+    await page.unroute('**/api/people/directory');
+    await page.evaluate(() => document.querySelectorAll('.toast').forEach(t => t.remove()));
+  }
+});
+
 await step('replace person names in alphabetical order', async () => {
   const r = await page.evaluate(async () => {
     switchAppView('library'); await openMeeting(1);
@@ -4549,6 +4594,37 @@ await step('analysis language chip', async () => {
       await fetch('/api/meetings/1/analysis-lang', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang: '' }) });
       Object.assign(state.activeMeeting, { analysis_lang: '', summary_lang: 'ru' });
     });
+  }
+});
+
+// A section made while the list refreshes the recording (its status changes as the section is made: a new copy of it
+// is put in place): the answer goes into the copy open now and is drawn (found in a review: it went into the old copy)
+await step('section made during a refresh is shown', async () => {
+  await page.evaluate(() => { switchAppView('library'); openMeeting(1); });
+  await until(() => state.activeMeeting && state.activeMeeting.id === 1 && (state.activeMeeting.segments || []).length > 0, 'the recording did not open', 8000);
+  await page.evaluate(() => { switchWorkspaceTab('summary'); selectSummaryTab('protocol'); });
+  const sums = await page.evaluate(() => state.activeMeeting.summaries);
+  const fresh = 'Протокол, сделанный заново для проверки обновления.';
+  let release;
+  const held = new Promise(r => { release = r; });
+  const route = '**/api/meetings/1/summary';
+  await page.route(route, async r => {
+    await held;
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ key: 'protocol', summaries: { ...sums, protocol: fresh } }) });
+  });
+  await page.evaluate(() => { window.__aiAvailable = aiAvailable; window.aiAvailable = () => true; });
+  try {
+    await page.evaluate(() => { createAnalysisSection('protocol'); });
+    await until(() => state.anBusy && state.anBusy.has('1:protocol'), 'the section did not start');
+    // the list's refresh: a new copy of the same recording in place
+    await page.evaluate(() => { state.activeMeeting = JSON.parse(JSON.stringify(state.activeMeeting)); });
+    release();
+    await until(x => (state.activeMeeting.summaries || {}).protocol === x, 'the answer did not reach the recording open now', 5000, fresh);
+    await until(x => (document.getElementById('summary-content')?.textContent || document.body.textContent).includes(x), 'the new section is not drawn', 5000, fresh);
+  } finally {
+    release();
+    await page.unroute(route);
+    await page.evaluate(m => { window.aiAvailable = window.__aiAvailable; state.activeMeeting.summaries = m; renderSummaryPanel(); }, sums);
   }
 });
 

@@ -1939,7 +1939,9 @@ async function dismissVoiceSuggestion(speakerId) {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ speaker_id: speakerId, name: s.name, dismiss_suggestion: true }),
   });
-  if (res.ok) { state.activeMeeting = await readJson(res); renderSpeakersPanel(); }
+  const data = await readJson(res);
+  // another recording opened meanwhile: the answer is not put in its place
+  if (res.ok && state.activeMeeting && state.activeMeeting.id === m.id) { state.activeMeeting = data; renderSpeakersPanel(); }
 }
 
 function previewSpeakerVoice(startSec, endSec) {
@@ -2006,7 +2008,7 @@ async function renameSpeaker(spkId, value) {
   const name = String(value || '').trim();
   if (!s || !name || name === s.name) return;
   const old = s.name || spkId;
-  await updateSpeaker(spkId, name, null);
+  await updateSpeaker(spkId, name, null, m.id);
   const now = state.activeMeeting;  // updateSpeaker puts the saved recording in its place
   if (!now || now.id !== m.id || ((now.speakers || {})[spkId] || {}).name !== name) return;
   const elsewhere = await fetch('/api/people/directory').then(r => r.ok ? r.json() : []).catch(() => [])
@@ -2021,16 +2023,22 @@ async function renameSpeaker(spkId, value) {
       if (typeof spCtx !== 'undefined') spCtx.data = null;
     }
   }
-  showToast(t('spRenamed').replace('{name}', () => name), { label: t('spUndo'), onClick: () => updateSpeaker(spkId, old, null) });
+  showToast(t('spRenamed').replace('{name}', () => name), { label: t('spUndo'), onClick: () => updateSpeaker(spkId, old, null, m.id) });
 }
 
-async function updateSpeaker(speakerId, newName, newColor) {
-  if (!state.activeMeeting || spOfferNamesList()) return;
-  const current = state.activeMeeting.speakers[speakerId] || {};
+// meetingId: the recording the change belongs to (an undo pressed after another recording was opened, an
+// answer arriving after a switch): its answer is drawn only while that recording is still the open one
+async function updateSpeaker(speakerId, newName, newColor, meetingId = null) {
+  const open = state.activeMeeting;
+  const id = meetingId ?? (open && open.id);
+  if (!id) return;
+  const here = !!open && open.id === id;
+  if (here && spOfferNamesList()) return;
+  const current = here ? (open.speakers[speakerId] || {}) : {};
   const nameToSave = newName !== null ? newName.trim() : current.name;
   const colorToSave = newColor !== null ? newColor : current.color;
 
-  const res = await fetch(`/api/meetings/${state.activeMeeting.id}/speakers`, {
+  const res = await fetch(`/api/meetings/${id}/speakers`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -2040,13 +2048,15 @@ async function updateSpeaker(speakerId, newName, newColor) {
     })
   });
   const data = await readJson(res);
+  const still = state.activeMeeting && state.activeMeeting.id === id;
   // the recognition began meanwhile (app/main._ensure_not_transcribing): the list of names instead
-  if (res.status === 409 && /^Запись распознаётся/.test(String(data.detail || '')) && state.activeMeeting) {
+  if (res.status === 409 && /^Запись распознаётся/.test(String(data.detail || '')) && still) {
     state.activeMeeting.transcribing = true;
     spOfferNamesList();
     return;
   }
-  if (!res.ok) { showToast(errorText(data, res)); renderSpeakersPanel(); return; }
+  if (!res.ok) { showToast(errorText(data, res)); if (still) renderSpeakersPanel(); return; }
+  if (!still) return;  // saved; another recording is open now
   state.activeMeeting = data;
   renderSpeakerPillsBar();
   renderSpeakersPanel();
@@ -2579,10 +2589,13 @@ async function mergeSegmentWithPrevious(segId) {
     method: 'POST'
   });
   if (!res.ok) { showToast(errorText(await readJson(res), res)); return; }
-  state.activeMeeting = await readJson(res);
-  renderSpeakerPillsBar();
-  renderSpeakersPanel();
-  renderTranscript();
+  const data = await readJson(res);
+  if (state.activeMeeting && state.activeMeeting.id === m.id) {  // not put in place of another recording opened meanwhile
+    state.activeMeeting = data;
+    renderSpeakerPillsBar();
+    renderSpeakersPanel();
+    renderTranscript();
+  }
   showToast(t('uiSegmentsMerged'), pair ? { label: t('spUndo'), onClick: () => unmergeSegments(m.id, pair) } : undefined);
 }
 
