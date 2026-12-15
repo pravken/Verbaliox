@@ -12,6 +12,12 @@ except ImportError:  # app dependencies are not installed (e.g. in the release C
 
 @unittest.skipIf(transcriber is None, "app dependencies not installed")
 class CancelWaitingTest(unittest.TestCase):
+    def setUp(self):
+        import tests
+
+        database.init_db()
+        tests.idle_queue()  # the jobs other tests left in the queue: these count on an empty one
+
     def test_a_waiting_job_leaves_the_queue_at_once_and_never_runs(self):
         database.init_db()
         a = database.create_meeting("Первая", "a.wav", "a.wav")["id"]
