@@ -120,6 +120,7 @@ class DraftTimeoutTest(unittest.TestCase):
 
         def slow(tr, text, lang, timeout=30.0, target=None):
             asked.append(text)
+            threading.Event().wait(0.05)  # some time passes (Windows' clock moves by 15 ms: none measured, it ran twice on CI)
             raise live_translate.httpx.ReadTimeout("timed out")
 
         with mock.patch.object(LiveTranslator, "_ensure_ready", ready), \
