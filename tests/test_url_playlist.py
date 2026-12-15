@@ -88,6 +88,17 @@ class PlaylistTest(unittest.TestCase):
         self.assertEqual(get_folder(got[0]["folder_id"])["name"], "Курс")
         self.assertEqual(ids[0], m["id"])
 
+    def test_a_long_link_is_kept_whole_for_a_retry(self):
+        """Found in a review: the link was kept cut to 300 characters, and «Повторить» downloaded the cut link (a signed
+        link of a cloud storage: a 403 or another file)."""
+        init_db()
+        long = "https://storage.example.com/a/meeting.mp4?X-Amz-Signature=" + "a1b2c3d4" * 60
+        with mock.patch.object(url_import, "threading", types.SimpleNamespace(
+                Thread=lambda **kw: types.SimpleNamespace(start=lambda: None), Event=threading.Event, Lock=threading.Lock)):
+            m = url_import.start(long, "large-v3-turbo", "auto", 0)
+        self.assertEqual(get_meeting(m["id"])["filename"], long)
+        self.assertFalse(url_import.valid_url("https://example.com/?" + "x" * url_import.MAX_URL))
+
     def test_without_the_choice_only_the_first_video(self):
         init_db()
         _m, enq = self._start(False)

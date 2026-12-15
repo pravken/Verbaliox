@@ -77,9 +77,14 @@ def _is_own_download(path: Path, stem: str) -> bool:
     return p.parent == UPLOADS_DIR.resolve() and p.name.startswith(f"{stem}_") and p.suffix.lower() in MEDIA_EXTENSIONS
 
 
+# The link is kept whole (in the recording's filename) for «Повторить»: cut to 300 characters, a signed link of a
+# cloud storage or a long tracking link was downloaded again cut, a 403 or another file (found in a review)
+MAX_URL = 4000
+
+
 def valid_url(url: str) -> bool:
     u = urlparse((url or "").strip())
-    return u.scheme in ("http", "https") and bool(u.netloc)
+    return u.scheme in ("http", "https") and bool(u.netloc) and len(url.strip()) <= MAX_URL
 
 
 def start(url: str, model_name: str, language: str, num_speakers: int, folder_id: Optional[int] = None,
@@ -93,7 +98,7 @@ def start(url: str, model_name: str, language: str, num_speakers: int, folder_id
     if not valid_url(url):
         raise ValueError("Нужна ссылка вида https://…")
     host = urlparse(url).netloc.removeprefix("www.")
-    m = create_meeting(title=host, filename=url[:300], media_path="", language=language, model_name=model_name,
+    m = create_meeting(title=host, filename=url, media_path="", language=language, model_name=model_name,
                        num_speakers_hint=num_speakers, source="import", folder_id=folder_id, owns_media=True,
                        title_is_default=True)
     update_meeting_progress(m["id"], status="downloading", progress=1, stage_text="Скачивание по ссылке…")
@@ -220,7 +225,7 @@ def _make_playlist(meeting_id: int, items: Dict[str, Any], stop: threading.Event
     if entries[0][1]:
         update_meeting_fields(meeting_id, title=entries[0][1], title_is_default=False)
     for n, (entry_url, title) in enumerate(entries[1:], start=2):
-        m = create_meeting(title=title or f"{items['title'] or 'Видео'} {n}", filename=entry_url[:300], media_path="",
+        m = create_meeting(title=title or f"{items['title'] or 'Видео'} {n}", filename=entry_url, media_path="",
                            language=first.get("language") or "auto", model_name=first.get("model_name") or "",
                            num_speakers_hint=int(first.get("num_speakers_hint") or 0), source="import",
                            folder_id=folder["id"], owns_media=True, title_is_default=not title)
