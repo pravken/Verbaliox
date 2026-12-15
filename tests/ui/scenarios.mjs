@@ -3983,6 +3983,32 @@ await step('a microphone lost while recording is said', async () => {
   expect(r.checking === 0 && r.recording.length === 1 && /Микрофон отключился/.test(r.recording[0]), `the warnings: ${JSON.stringify(r)}`);
 });
 
+// Notes typed during a recording that did not finish are saved with it by the server: the next recording does not get them
+// too (found in a review); notes typed with no recording going on are kept for the next one
+await step('notes of an unfinished recording stay with it', async () => {
+  const r = await page.evaluate(() => {
+    const keep = window.isRecording, ta = document.getElementById('studio-notes-input'), was = ta.value;
+    try {
+      ta.value = 'Заметка встречи А';
+      window.isRecording = () => true;
+      saveStudioNotesDraft();
+      const during = studioNotesDraft();
+      window.isRecording = () => false;
+      ta.value = 'Подготовка к встрече';
+      saveStudioNotesDraft();
+      const before = studioNotesDraft();
+      localStorage.setItem('verbaliox_studio_notes', 'Старый черновик');
+      const plain = studioNotesDraft();
+      return { during, before, plain };
+    } finally {
+      window.isRecording = keep;
+      ta.value = was;
+      localStorage.removeItem('verbaliox_studio_notes');
+    }
+  });
+  expect(r.during === '' && r.before === 'Подготовка к встрече' && r.plain === 'Старый черновик', `the drafts: ${JSON.stringify(r)}`);
+});
+
 // The undo of a rename changes the recording it was made in (found in a review: «Отменить» pressed after another
 // recording was opened renamed SPEAKER_00 there), and an answer arriving after a switch is not drawn as the open one
 await step('rename undo stays with its recording', async () => {

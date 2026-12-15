@@ -792,8 +792,23 @@ function studioNotesKey(e) {
   }
 }
 
+// The draft says whether it was typed during a recording: those notes go to the server every 10 s and its watchdog saves
+// them with that recording if the window is closed; they are not put into the next recording too (found in a review:
+// the notes of meeting A were saved and analysed again with meeting B)
 function saveStudioNotesDraft() {
-  try { localStorage.setItem('verbaliox_studio_notes', document.getElementById('studio-notes-input').value); } catch (e) {}
+  const notes = document.getElementById('studio-notes-input').value;
+  try { localStorage.setItem('verbaliox_studio_notes', JSON.stringify({ notes, recording: isRecording() })); } catch (e) {}
+}
+
+function studioNotesDraft() {
+  let raw = null;
+  try { raw = localStorage.getItem('verbaliox_studio_notes'); } catch (e) { return ''; }
+  if (!raw) return '';
+  try {
+    const d = JSON.parse(raw);
+    if (d && typeof d === 'object') return d.recording ? '' : String(d.notes || '');
+  } catch (e) { /* a draft kept as plain text by an earlier version */ }
+  return raw;
 }
 
 function takeStudioNotes() {
@@ -2837,12 +2852,11 @@ async function startLiveRecording() {
     _recStartTime = Date.now();
     stPeople.marks = [];  // «Сейчас говорит» of this recording
     stTeamsStart();
-    // Notes left from a recording that did not finish (the window was closed) are kept
-    try {
-      const draft = localStorage.getItem('verbaliox_studio_notes');
-      const ta = document.getElementById('studio-notes-input');
-      if (ta && draft && !ta.value) ta.value = draft;
-    } catch (e) {}
+    // Notes typed before a recording and left when the window was closed are kept (those of a recording are saved
+    // with it by the server's watchdog: studioNotesDraft)
+    const draft = studioNotesDraft();
+    const notesBox = document.getElementById('studio-notes-input');
+    if (notesBox && draft && !notesBox.value) notesBox.value = draft;
     renderStudioState();
     clearInterval(_recDiskTimer);
     _recDiskTimer = setInterval(checkRecordingDisk, 15000);
