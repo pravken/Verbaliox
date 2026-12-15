@@ -5778,8 +5778,11 @@ await step('dashboard widgets keep their height across views', async () => {
     const kinds = await page.evaluate(() => DB_CHART_KINDS.map(k => k[0]));
     const hs = [];
     for (const k of kinds) {
-      await page.click(`.db-w-${id} .db-chmore`);
-      await sleep(150);
+      // the same «⋯» pressed again within 0.6 s of its menu closing only closes it (openTextMenuAt): pressed until it opens
+      for (let i = 0; i < 4 && !(await page.$('#text-menu')); i++) {
+        await page.click(`.db-w-${id} .db-chmore`);
+        await until(() => !!document.getElementById('text-menu'), 'the menu of the look did not open', 900).catch(() => {});
+      }
       await page.click(`#text-menu .macos-menu-item >> nth=${kinds.indexOf(k)}`);
       await until(([id, k]) => dbChartKind(id) === k && document.querySelector(`.db-w-${id} .db-chmore`), `the look ${k} of ${id} was not chosen`, 5000, [id, k]);
       hs.push(await page.evaluate((id) => Math.round(document.querySelector(`.db-w-${id} .db-c`).getBoundingClientRect().height), id));
