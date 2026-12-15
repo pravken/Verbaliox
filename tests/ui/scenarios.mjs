@@ -1423,6 +1423,12 @@ const openFilters = async (btn, pop) => {
   expect(!!(await page.$(pop)), `${btn} did not open ${pop}`);
 };
 
+// What the page knows of the queue, for a failure's message (what holds it, what fills the drawer)
+const queueState = () => page.evaluate(() => JSON.stringify({ open: typeof qd !== 'undefined' && qd.open, queue: (state.queue || []).length,
+  paused: state.queuePaused, meeting: state.queueMeeting, hold: state.queueHold, window: state.queueWindow,
+  economy: typeof economyOn === 'function' && economyOn(), models: typeof modelDownloadsNow === 'function' ? modelDownloadsNow() : null,
+  imports: typeof qd !== 'undefined' ? qd.imports.length : null, text: (document.getElementById('q-pop')?.textContent || '').slice(0, 200) })).catch(e => String(e));
+
 // «Задачи»: a choice in the panel of «Фильтры» (it stays open after a choice: Esc closes it, so the list is not covered)
 const tkPick = async (k, v) => {
   await openFilters('#tk-filter-btn', '#tk-flt-pop');
@@ -3998,7 +4004,7 @@ const queueChipStep = async () => {
   // «Готово» stays 2.6 s (queue.js doneTimer): up to 5 s on a slow runner
   await until(() => document.getElementById('q-btn').classList.contains('q-idle'), 'the chip stayed at «Готово»', 5000);
   expect(await page.isVisible('#q-btn'), 'no chip with nothing in work');
-  expect(await page.isVisible('#q-pop .qd-empty'), 'the drawer does not say the queue is empty');
+  expect(await page.isVisible('#q-pop .qd-empty'), `the drawer does not say the queue is empty: ${await queueState()}`);
   const idle = await page.evaluate(() => ({ chip: document.querySelector('#q-btn .q-long').textContent.trim(),
     empty: document.querySelector('#q-pop .qd-empty b').textContent.trim(), pause: !!document.querySelector('#q-pop #qd-pause') }));
   expect(idle.chip === 'Очередь пуста' && idle.empty === 'Ничего нет в работе' && idle.pause, `nothing in work: ${JSON.stringify(idle)}`);
@@ -4083,7 +4089,7 @@ await step('queue window meeting states', async () => {
     hold = { kind: 'pause', reason: 'recording', until: Date.now() / 1000 + 100, left: 100 };
     await page.evaluate(() => loadQueue());
     sub = await page.textContent('#q-pop .qd-hold');
-    expect(/^Пауза после встречи · 1:(40|39)/.test(sub), `the window during the pause: ${sub}`);
+    expect(/^Пауза после встречи · 1:(40|39)/.test(sub), `the window during the pause: ${sub} / ${await queueState()}`);
     expect(/^Пауза после встречи 1:(40|39)/.test((await page.textContent('#q-btn .q-long')).trim()), 'the chip does not count the pause');
     expect(/начнётся через 1:(40|39)/.test(await page.textContent('#q-pop .qd-next .qd-row')), 'the item does not count the pause');
     await sleep(2100);
