@@ -281,6 +281,24 @@ class ProcessMeetingJobTest(unittest.TestCase):
                 self._run(transcribe)
         self.assertEqual(transcriber._resume.get(self.mid), kept)
 
+    def test_a_database_error_is_no_failure_of_the_video_card(self):
+        """Found in a review: a database error of the partial save (a full disk) was taken for a failure of the video
+        card: the model was released and the whole job run again on the processor."""
+        import sqlite3
+
+        self.gpu.return_value = True
+        self.addCleanup(transcriber._gpu_failed.discard, self.mid)
+        calls = []
+
+        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
+            calls.append(gpu)
+            raise sqlite3.OperationalError("database or disk is full")
+
+        m = self._run(transcribe)
+        self.assertEqual(calls, [True])  # not done again on the processor
+        self.assertNotIn(self.mid, transcriber._gpu_failed)
+        self.assertEqual(m["status"], "failed")
+
     def test_the_job_that_waits_for_captions_is_queued_again(self):
         def job(mid):
             transcriber._gpu_failed.add(mid)

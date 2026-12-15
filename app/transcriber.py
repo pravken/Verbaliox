@@ -2,6 +2,7 @@ from __future__ import annotations  # type hints name WhisperModel, which is imp
 
 import json
 import re
+import sqlite3
 import threading
 import time
 import traceback
@@ -3025,7 +3026,7 @@ def _process_meeting_job(meeting_id: int) -> None:
                     raw_segments = asr_onnx.transcribe(model_name, wav_path, total_dur, _onnx_progress_and_partial,
                                                        lambda: _check_cancel(meeting_id), out=onnx_done, gpu=use_gpu,
                                                        leveling=processing.get("leveling", True), offset=offset)
-                except JobCancelled:
+                except (JobCancelled, sqlite3.Error):  # a database error is no failure of the video card (see above)
                     raise
                 except Exception:
                     if not use_gpu:
@@ -3115,7 +3116,9 @@ def _process_meeting_job(meeting_id: int) -> None:
                     segments_iter, info = _start_transcription(whisper_model, asr_wav, batch_size=batch_size, **decode)
                     _check_cancel(meeting_id)
                     raw_segments = _collect_segments(meeting_id, segments_iter, total_dur, out=whisper_done, offset=offset)
-                except JobCancelled:
+                except (JobCancelled, sqlite3.Error):
+                    # a database error of the progress or the partial save (a full disk): no failure of the batches —
+                    # all recognized so far was thrown away and done again the slow way (found in a review)
                     raise
                 except Exception as batch_err:
                     if not batch_size:
