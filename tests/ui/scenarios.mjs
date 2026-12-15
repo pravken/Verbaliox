@@ -3957,6 +3957,32 @@ await step('server errors in the interface language', async () => {
     `the messages shown: ${JSON.stringify(r)}`);
 });
 
+// The microphone gone while recording (a headset dropped) is said at once: the recording went on with silence and the user
+// found out after «Стоп» (found in a review); a check of the sound (not a recording) says nothing
+await step('a microphone lost while recording is said', async () => {
+  const r = await page.evaluate(async () => {
+    const md = navigator.mediaDevices, keep = [md.getUserMedia, window.isRecording];
+    md.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream;
+    const said = () => [...document.querySelectorAll('#toast .toast-error .toast-text')].map(x => x.textContent);
+    try {
+      const got = await buildCaptureStream('mic', '');
+      const track = got.acquiredStreams[0].getAudioTracks()[0];
+      window.isRecording = () => false;
+      track.dispatchEvent(new Event('ended'));
+      const checking = said().length;
+      window.isRecording = () => true;
+      track.dispatchEvent(new Event('ended'));
+      got.acquiredStreams.forEach(s => s.getTracks().forEach(tr => tr.stop()));
+      got.ctx.close();
+      return { checking, recording: said() };
+    } finally {
+      [md.getUserMedia, window.isRecording] = keep;
+      document.querySelectorAll('#toast .toast').forEach(t => t.remove());
+    }
+  });
+  expect(r.checking === 0 && r.recording.length === 1 && /Микрофон отключился/.test(r.recording[0]), `the warnings: ${JSON.stringify(r)}`);
+});
+
 // The undo of a rename changes the recording it was made in (found in a review: «Отменить» pressed after another
 // recording was opened renamed SPEAKER_00 there), and an answer arriving after a switch is not drawn as the open one
 await step('rename undo stays with its recording', async () => {

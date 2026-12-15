@@ -110,6 +110,11 @@ async function captureInto(ctx, dest, acquiredStreams, sources, needMic, needSys
     };
     const micStream = await navigator.mediaDevices.getUserMedia(micConstraints);
     acquiredStreams.push(micStream);
+    // the microphone gone while recording (a Bluetooth or USB headset dropped): said at once, not found after «Стоп» —
+    // the recording went on with silence (found in a review). A track stopped by the page fires no «ended»
+    micStream.getAudioTracks().forEach(tr => tr.addEventListener('ended', () => {
+      if (isRecording()) showError(t('recMicLost'));
+    }));
     const micNode = ctx.createMediaStreamSource(micStream);
     micNode.connect(dest);
     sources.mic = recSourceMeter(ctx, micNode);
