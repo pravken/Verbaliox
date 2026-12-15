@@ -1045,6 +1045,10 @@ def _run_job(meeting_id: int, token: Optional[int] = None) -> None:
                 token = _queue_add(meeting_id, "transcribe")
                 if analysis:
                     _add_follow(meeting_id, token)
+                if paused:
+                    # written under the lock the entry was added by: a cancel of it (cancel_waiting) comes after and
+                    # its «cancelled» stays (found in a review: written after, «queued» came back with no job)
+                    set_progress(meeting_id, status="queued", stage_text=PAUSED_STAGE)
             else:
                 _active_jobs.discard(meeting_id)
                 _forced.discard(meeting_id)
@@ -1065,7 +1069,6 @@ def _run_job(meeting_id: int, token: Optional[int] = None) -> None:
 
             if paused:
                 print(f"[queue] meeting {meeting_id}: paused; back in the queue, goes on from where it was", flush=True)
-                update_meeting_progress(meeting_id, status="queued", stage_text=PAUSED_STAGE)
                 _let_models_go()
             else:
                 print(f"[queue] meeting {meeting_id}: the video card failed; queued again to wait for the live captions "
@@ -1125,9 +1128,10 @@ def enqueue_dub_job(meeting_id: int, target_lang: str) -> bool:
         _active_jobs.add(meeting_id)
         _cancel_requested.discard(meeting_id)
         token = _queue_add(meeting_id, "dub", target_lang, back)
-    update_meeting_progress(
-        meeting_id, status="dubbing", progress=0, stage_text="Дубляж в очереди...", error_message="", return_status=back
-    )
+        # under the lock the entry was added by: a cancel of it comes after, and its status stays (see _run_job)
+        update_meeting_progress(
+            meeting_id, status="dubbing", progress=0, stage_text="Дубляж в очереди...", error_message="", return_status=back
+        )
     _submit_job(token, _run_dub_job, meeting_id, target_lang, back)
     _publish_queue_changed()
     return True
@@ -1195,7 +1199,8 @@ def _enqueue_side_job(meeting_id: int, kind: str, lang: str, status: str, queued
         token = _queue_add(meeting_id, kind, lang, back)
         if auto:
             _queue[-1]["auto"] = True  # «Фоновая обработка» holds it (_waits_for_window)
-    update_meeting_progress(meeting_id, status=status, progress=0, stage_text=queued_text, error_message="", return_status=back)
+        # under the lock the entry was added by: a cancel of it comes after, and its status stays (see _run_job)
+        update_meeting_progress(meeting_id, status=status, progress=0, stage_text=queued_text, error_message="", return_status=back)
     _submit_job(token, _run_side_job, meeting_id, back, runner, *args)
     _publish_queue_changed()
     return True
