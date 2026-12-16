@@ -1246,6 +1246,27 @@ _update_launched = False
 _update_lock = threading.Lock()
 
 
+WEBVIEW2_ARGS_ENV = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
+WEBVIEW2_RU = "--lang=ru"
+
+
+def set_webview_language(env=os.environ) -> None:
+    """WebView2 in the language of the interface. It takes the language of Windows, and with an English one the
+    time fields of the Russian interface were 12-hour: «0930» came out as 21:30 (found on a PC). The English
+    interface keeps the language of Windows with its time format. Read when the window is made: a switch of the
+    language applies at the next start."""
+    from app.ui_lang import is_en
+
+    # ours is taken out first: a program started again by this one inherits the variable
+    args = [a for a in env.get(WEBVIEW2_ARGS_ENV, "").split() if a != WEBVIEW2_RU]
+    if not is_en():
+        args.append(WEBVIEW2_RU)
+    if args:
+        env[WEBVIEW2_ARGS_ENV] = " ".join(args)
+    else:
+        env.pop(WEBVIEW2_ARGS_ENV, None)
+
+
 WEBVIEW2_CLIENT = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
 
@@ -1495,6 +1516,7 @@ def main() -> None:
                         server_thread = start_server_in_thread(args.host, args.port)
 
             webview.settings["ALLOW_DOWNLOADS"] = True
+            set_webview_language()
             # The app's page once the server answers; until then a loading screen (see open_app_when_ready)
             window = webview.create_window(
                 title=WINDOW_TITLE,
