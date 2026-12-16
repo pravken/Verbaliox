@@ -497,7 +497,8 @@ await step('talk analytics wait for their tab', async () => {
 // «Сведения»: four cards of «key — value» rows, the actions of each under a line (only the program's own)
 await step('recording details', async () => {
   await page.evaluate(() => openRecordTab('info'));
-  await sleep(1200);
+  // by its state, not by a time: on a busy PC the cards came later than 1.2 s
+  await until(() => document.querySelectorAll('#info-content [data-info]').length >= 4, 'the cards of the details are not drawn', 15000);
   const cards = await page.$$eval('#info-content [data-info]', els => els.map(e => e.dataset.info));
   expect(cards.join() === 'file,transcript,analysis,storage', `the cards: ${cards}`);
   const acts = await page.$$eval('#info-content .kv-acts button', els => els.map(e => e.dataset.click));
@@ -3902,6 +3903,7 @@ await step('a failed capture start frees the microphone', async () => {
         const dlg = [...document.querySelectorAll('[role="dialog"]')].filter(d => d.innerText.includes(t('recErrTitle'))).pop();
         said = dlg ? dlg.innerText : '';
         [...(dlg ? dlg.querySelectorAll('button') : [])].find(x => x.textContent.trim() === t('close'))?.click();
+        for (let i = 0; i < 30 && dlg && dlg.isConnected; i++) await new Promise(r => setTimeout(r, 100));  // it leaves with a transition
       }
       const live = opened.flatMap(s => s.getTracks()).filter(tr => tr.readyState === 'live').length;
       // the check of the sound with the default preset («Звонок»: both sources)
