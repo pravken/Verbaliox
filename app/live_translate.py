@@ -30,7 +30,7 @@ LIVE_CPU_THREADS = 2      # options.num_thread of the captions' requests to a mo
 MAX_ATTEMPTS = 4
 # A sentence said with pauses comes as several lines (a pause ends a line); each is translated at once, then the whole
 # sentence once it ends: translated as fragments it lost 2.7 chrF on FLEURS en->ru with Hy-MT3 1.8B (55.3 whole, 52.6 in
-# fragments; the line before given as context did not help: 51.1 alone, 52.9 with its translation -
+# fragments; the lines before given as context did not make it up: 51.1-53.8, the best 1.7 times slower -
 # bench-report/live-translation-2026-12.md). The whole sentence goes on its last line, the fragments' translations go
 SENTENCE_MAX_LINES = 4
 SENTENCE_MAX_CHARS = 600
