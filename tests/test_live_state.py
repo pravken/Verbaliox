@@ -45,6 +45,15 @@ class StateVersionTest(unittest.TestCase):
         self.assertEqual([ln["id"] for ln in s.state(version=v)["lines"]], [50, 101])
         self.assertEqual(s.state(version=got["version"])["lines"], [])
 
+    def test_a_translation_taken_by_the_whole_sentence_is_sent_empty(self):
+        # the fragment's own translation went to the whole sentence on its last line: the page is told it has none now
+        s = self.s
+        s._add_lines([_line(1, "Это закрытие"), _line(2, "одной главы.")])
+        v = s.state(version=0)["version"]
+        s.lines[0]["translation"], s.lines[1]["translation"] = "", "Это закрытие одной главы."
+        got = s.state(version=v)
+        self.assertEqual(got["translations"], {1: "", 2: "Это закрытие одной главы."})
+
     def test_without_a_version_the_answer_is_as_before(self):
         s = self.s
         s._add_lines([_line(1, "One"), _line(2)])

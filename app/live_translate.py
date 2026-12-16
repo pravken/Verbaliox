@@ -28,6 +28,13 @@ DRAFT_MIN_INTERVAL_SEC = 0.5  # with a fast model (Hy-MT3 1.8B: ~0.15 s a phrase
 DRAFT_OFF_ON_CPU_SEC = 1.5  # on the processor: a draft that takes longer is not translated (final lines still are)
 LIVE_CPU_THREADS = 2      # options.num_thread of the captions' requests to a model running without a video card
 MAX_ATTEMPTS = 4
+# A sentence said with pauses comes as several lines (a pause ends a line); each is translated at once, then the whole
+# sentence once it ends: translated as fragments it lost 2.7 chrF on FLEURS en->ru with Hy-MT3 1.8B (55.3 whole, 52.6 in
+# fragments; the line before given as context did not help: 51.1 alone, 52.9 with its translation -
+# bench-report/live-translation-2026-12.md). The whole sentence goes on its last line, the fragments' translations go
+SENTENCE_MAX_LINES = 4
+SENTENCE_MAX_CHARS = 600
+_SENTENCE_END = (".", "?", "!", "…", "。", "？", "！")
 
 _CJK_RUN = re.compile(r"[\u3000-\u303f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]+")
 
@@ -377,6 +384,8 @@ class LiveTranslator:
         self._loaded: Optional[str] = None  # the model last loaded: unloaded when another one replaces it
         self.model_override: Optional[str] = None  # chosen by hand in the studio; None: by speed
         self._context: List[str] = []  # last final lines, given to the model as context
+        self._open: List[Dict[str, Any]] = []  # the lines of a sentence not ended yet (translated one by one so far)
+        self._sentences: List[tuple] = []  # whole sentences to translate once the final lines are done
         threading.Thread(target=self._run, daemon=True, name="live_translate").start()
 
     # ---- from the caption session
@@ -420,6 +429,7 @@ class LiveTranslator:
                 self.ready = False
             self._draft_done_for = ""
             self.draft_translation = ""
+            self._open, self._sentences = [], []  # a sentence begun in the other language or target is not joined
             if retranslate:
                 for ln in retranslate:
                     ln["translation"] = None
@@ -627,12 +637,14 @@ class LiveTranslator:
             self.error = f"Перевод: {str(e)[:160]}"
         while True:
             with self._cond:
-                while not self._stop and not self._pending and not self._draft_due():
+                while not self._stop and not self._pending and not self._sentences and not self._draft_due():
                     self._cond.wait(0.3)
                 if self._stop:
                     return
                 line = self._pending.pop(0) if self._pending else None
-                draft = self._draft_text if line is None else ""
+                # a whole sentence after the final lines, before the draft: the lines on screen get their best
+                sentence = self._sentences.pop(0) if line is None and self._sentences else None
+                draft = self._draft_text if line is None and sentence is None else ""
             started = time.time()
             try:
                 self._ensure_ready()
@@ -647,6 +659,9 @@ class LiveTranslator:
                     self._context.append(line["text"])
                     self._context = self._context[-4:]
                     self.error = ""
+                    self._whole_sentence(line, lang, target)
+                elif sentence is not None:
+                    self._translate_sentence(*sentence)
                 elif draft:
                     self._last_draft_at = time.time()
                     src = phrase_language(draft) or self._source_lang()
@@ -684,6 +699,42 @@ class LiveTranslator:
                     else:
                         line["translation"] = ""
                 time.sleep(1.0)
+
+    def _whole_sentence(self, line: Dict[str, Any], lang: Optional[str], target: str) -> None:
+        """The line ends a sentence begun on lines before it: the whole sentence is queued to be translated once more and
+        put on this line (_translate_sentence), after the final lines waiting. Not for a sentence in the target
+        language; at most SENTENCE_MAX_LINES lines."""
+        open_ = [ln for ln in self._open if ln.get("target") == target]
+        text = (line.get("text") or "").strip()
+        same = bool(lang) and _base(lang) == _base(target)
+        if not text.endswith(_SENTENCE_END):
+            self._open = [] if same else (open_ + [line])[-SENTENCE_MAX_LINES:]
+            return
+        self._open = []
+        if not open_ or same:
+            return
+        whole = " ".join([(ln.get("text") or "").strip() for ln in open_] + [text])
+        if len(whole) <= SENTENCE_MAX_CHARS:
+            with self._cond:
+                self._sentences = (self._sentences + [(open_, line, whole, lang, target)])[-3:]  # the latest ones
+                self._cond.notify()
+
+    def _translate_sentence(self, open_: List[Dict[str, Any]], line: Dict[str, Any], whole: str, lang: Optional[str],
+                            target: str) -> None:
+        """The whole sentence on its last line, the lines before it without their own; a failure (or a line
+        translated again meanwhile: another target) keeps the translations line by line."""
+        try:
+            tr = self._translate_clean(whole, lang, target=target)
+        except _Stopped:
+            raise
+        except Exception as e:
+            print(f"[live_translate] the whole sentence was not translated: {str(e)[:120]}", flush=True)
+            return
+        if not tr or any(ln.get("target") != target for ln in open_ + [line]):
+            return
+        for ln in open_:
+            ln["translation"] = ""
+        line["translation"] = tr
 
     def draft_interval(self) -> float:
         """How often the draft is translated: three times as seldom as one translation takes, so the translator is

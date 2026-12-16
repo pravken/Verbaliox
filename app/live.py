@@ -759,7 +759,9 @@ class LiveSession:
             now = self._version
             if version is not None:
                 lines = [ln for ln in self.lines[-RECENT_LINES:] if self._changed.get(ln["id"], 0) > version]
-                translations = {ln["id"]: ln["translation"] for ln in lines if ln["translation"]}
+                # an empty one too: a line whose own translation went to the whole sentence on a later line
+                # (live_translate._whole_sentence) shows none
+                translations = {ln["id"]: ln["translation"] for ln in lines if ln["translation"] is not None}
                 targets = {ln["id"]: ln.get("target") for ln in lines if ln.get("target")}
             else:
                 recent = self.lines[-RECENT_LINES:]
