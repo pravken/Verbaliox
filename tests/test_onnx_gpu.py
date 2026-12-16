@@ -51,6 +51,8 @@ class OnnxGpuTest(unittest.TestCase):
         calls = []
 
         def flaky(src, dst):
+            if src != new:  # a background thread of another test renaming its own file
+                return real(src, dst)
             calls.append(src)
             if len(calls) < 3:
                 raise PermissionError(5, "Access is denied")
