@@ -1,5 +1,6 @@
 """Tasks of a meeting: an action of the meeting itself is not a task, and a task the user deleted does
 not come back (app/commitments.py)."""
+import json
 import tests  # noqa: F401 - keeps the real user data out of reach (see tests/__init__.py)
 import unittest
 from unittest import mock
@@ -230,6 +231,15 @@ class DirectoryNamesTest(unittest.TestCase):
 
 @unittest.skipIf(commitments is None, "app dependencies not installed")
 class KindAsNameTest(unittest.TestCase):
+    def test_the_word_empty_is_an_empty_field(self):
+        # gemma4:e2b and Bolt answered «пусто» and «empty» where the prompt says «или пусто»
+        for word in ("пусто", "Пусто", "empty", "[empty]", "(пусто)", "—", "null"):
+            item = commitments.parse_answer(json.dumps(
+                {"who": word, "kind": "part", "to": word, "what": "посчитать смету", "due": word}, ensure_ascii=False))[0]
+            self.assertEqual((item["who"], item["kind"], item["to"], item["due"]), ("", "none", "", ""), word)
+        item = commitments.parse_answer('{"who": "Ольга", "to": "юристы", "what": "прислать договор", "due": "к пятнице"}')[0]
+        self.assertEqual((item["who"], item["to"], item["due"]), ("Ольга", "юристы", "к пятнице"))
+
     def test_a_kind_code_in_place_of_the_name_is_nobody(self):
         """The Tasks page grouped tasks under «team» and «none»: the model wrote the kind as the person."""
         items = commitments.parse_answer('{"who": "team", "kind": "team", "what": "подготовить рекламу"}\n'

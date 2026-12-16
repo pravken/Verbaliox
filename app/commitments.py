@@ -475,6 +475,15 @@ def _seconds(text: str) -> Optional[float]:
     return int(a) * 3600 + int(b) * 60 + int(c) if c else int(a) * 60 + int(b)
 
 
+# «или пусто» of the prompt written out as a word: a field left empty, not a name or a due date
+_EMPTY_WORDS = frozenset(("пусто", "пустая строка", "empty", "empty string", "null", "none", "n/a", "-", "—"))
+
+
+def _field(value: Any) -> str:
+    text = str(value or "").strip()
+    return "" if text.strip("[]()<>\"'«». ").casefold() in _EMPTY_WORDS or text in _EMPTY_WORDS else text
+
+
 def parse_answer(answer: str) -> List[Dict[str, Any]]:
     """JSON objects of the model's answer (one per line; a list or code fences are tolerated)."""
     text = re.sub(r"```(?:json)?", "", answer or "")
@@ -488,16 +497,16 @@ def parse_answer(answer: str) -> List[Dict[str, Any]]:
         what = str(obj.get("what") or "").strip()
         if not what:
             continue
-        who = str(obj.get("who") or "").strip()[:80]
+        who = _field(obj.get("who"))[:80]
         # a small model sometimes writes the kind's code («team», «none») where the name goes: nobody named
         if who.casefold() in ("team", "none", "part", "ext", "org", "null", "nobody", "unknown", "n/a", "-", "—"):
             who = ""
         found.append({
             "who": who,
             "kind": norm_kind(obj.get("kind")) if who else "none",
-            "to": str(obj.get("to") or "").strip()[:80],
+            "to": _field(obj.get("to"))[:80],
             "what": what[:300],
-            "due": str(obj.get("due") or "").strip()[:80],
+            "due": _field(obj.get("due"))[:80],
             "at": _seconds(str(obj.get("time") or "")),
             "quote": str(obj.get("quote") or "").strip().strip("«»\"")[:300],
         })
