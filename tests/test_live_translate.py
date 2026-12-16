@@ -102,6 +102,49 @@ class DraftIntervalTest(unittest.TestCase):
         self.assertTrue(tr._draft_due())
 
 
+class DraftTimeoutTest(unittest.TestCase):
+    def test_a_draft_that_times_out_turns_the_drafts_off_on_the_processor(self):
+        """Found in a review: a draft not translated in 10 s left its cost unknown, so the drafts never went off; each
+        was asked again at once, kept Ollama busy before the final lines and reloaded the model."""
+        import threading
+        from unittest import mock
+
+        from app import live_translate
+        from app.live_translate import LiveTranslator
+
+        asked, readied = [], []
+
+        def ready(tr):
+            readied.append(1)
+            tr._model, tr.ready, tr.on_cpu = "hy-mt3-7b", True, True
+
+        def slow(tr, text, lang, timeout=30.0, target=None):
+            asked.append(text)
+            threading.Event().wait(0.05)  # some time passes (Windows' clock moves by 15 ms: none measured, it ran twice on CI)
+            raise live_translate.httpx.ReadTimeout("timed out")
+
+        with mock.patch.object(LiveTranslator, "_ensure_ready", ready), \
+                mock.patch.object(LiveTranslator, "_translate_clean", slow), \
+                mock.patch.object(live_translate, "DRAFT_OFF_ON_CPU_SEC", 0.0), \
+                mock.patch.object(live_translate.time, "sleep"):
+            tr = LiveTranslator(lambda: "en", "ru")
+            try:
+                tr.set_draft("we will move the meeting")
+                wait = threading.Event().wait  # time.sleep is the worker's pause, patched away
+                for _ in range(40):
+                    if asked:
+                        break
+                    wait(0.05)
+                tr.set_draft("we will move the meeting to")
+                wait(0.6)
+                self.assertEqual(len(asked), 1)  # off after the first one
+                self.assertTrue(tr.drafts_off())
+                self.assertEqual(tr.error, "")
+                self.assertTrue(tr.ready)
+            finally:
+                tr.stop()
+
+
 class ShortReplyTest(unittest.TestCase):
     """A line of one short word is translated without the model: a translator answered «No.» with «No.», and the
     page hid the translation as the same text."""
@@ -319,3 +362,71 @@ class ProcessorThreadsTest(unittest.TestCase):
         with mock.patch.object(live_translate, "translator_chat", return_value="Привет") as chat:
             tr._chat("Hello", src_lang="en", target="ru")
         self.assertEqual(chat.call_args.kwargs["extra_options"], {"num_thread": 2})
+
+
+class WholeSentenceTest(unittest.TestCase):
+    """A sentence said with pauses comes as several lines: each is translated at once, then the whole sentence once it
+    ends, on its last line (bench-report/live-translation-2026-12.md: 55.3 chrF whole against 52.6 in fragments)."""
+
+    def _tr(self, answers):
+        from app.live_translate import LiveTranslator
+
+        tr = LiveTranslator.__new__(LiveTranslator)  # no worker thread, no Ollama
+        import threading
+
+        tr._cond, tr._pending, tr._open, tr._sentences, tr.asked = threading.Condition(), [], [], [], []
+
+        def clean(text, lang, timeout=30.0, target=None):
+            tr.asked.append(text)
+            answer = answers.get(text, "?")
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        tr._translate_clean = clean
+        return tr
+
+    def _say(self, tr, *texts):
+        lines = []
+        for t in texts:
+            ln = {"text": t, "target": "ru", "translation": tr._translate_clean(t, "en", target="ru")}
+            tr._whole_sentence(ln, "en", "ru")
+            lines.append(ln)
+        while tr._sentences:  # as the worker does once no line waits
+            tr._translate_sentence(*tr._sentences.pop(0))
+        return lines
+
+    def test_the_whole_sentence_goes_on_its_last_line(self):
+        tr = self._tr({"This is not going to be goodbye. This is the closing": "Это не прощание. Это закрытие",
+                       "of one chapter and the opening of a new one.": "одной главы и открытие новой.",
+                       "This is not going to be goodbye. This is the closing of one chapter and the opening of a new one.":
+                           "Это не прощание. Это закрытие одной главы и открытие новой."})
+        a, b = self._say(tr, "This is not going to be goodbye. This is the closing",
+                         "of one chapter and the opening of a new one.")
+        self.assertEqual(a["translation"], "")
+        self.assertEqual(b["translation"], "Это не прощание. Это закрытие одной главы и открытие новой.")
+
+    def test_a_sentence_on_one_line_is_translated_once(self):
+        tr = self._tr({"We will move the meeting to Friday.": "Перенесём встречу на пятницу."})
+        (ln,) = self._say(tr, "We will move the meeting to Friday.")
+        self.assertEqual(ln["translation"], "Перенесём встречу на пятницу.")
+        self.assertEqual(tr.asked, ["We will move the meeting to Friday."])
+
+    def test_a_failure_keeps_the_lines_translations(self):
+        tr = self._tr({"so the budget": "итак, бюджет", "is approved.": "утверждён.",
+                       "so the budget is approved.": RuntimeError("timed out")})
+        a, b = self._say(tr, "so the budget", "is approved.")
+        self.assertEqual((a["translation"], b["translation"]), ("итак, бюджет", "утверждён."))
+
+    def test_lines_waiting_come_first(self):
+        # the whole sentence waits for the worker: it is no request of its own in the middle of the final lines
+        tr = self._tr({"so the budget": "итак, бюджет", "is approved.": "утверждён."})
+        first = {"text": "so the budget", "target": "ru", "translation": "итак, бюджет"}
+        tr._whole_sentence(first, "en", "ru")
+        last = {"text": "is approved.", "target": "ru", "translation": "утверждён."}
+        tr._whole_sentence(last, "en", "ru")
+        self.assertEqual(tr.asked, [])
+        self.assertEqual([x[2] for x in tr._sentences], ["so the budget is approved."])
+        last["target"] = "en"  # translated again into another language meanwhile: the old sentence is not put on it
+        tr._translate_sentence(*tr._sentences.pop(0))
+        self.assertEqual((first["translation"], last["translation"]), ("итак, бюджет", "утверждён."))

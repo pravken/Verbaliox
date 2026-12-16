@@ -49,6 +49,11 @@ class DueWordsTest(unittest.TestCase):
             ("сегодня, в среду", wednesday, "2026-10-21"),
             ("до среды", date(2026, 10, 19), "2026-10-21"),  # said on Monday: this week's
             ("by Wednesday", date(2026, 10, 19), "2026-10-21"),
+            # a weekday of the next week: that day, not its Monday (a review)
+            ("в пятницу на следующей неделе", date(2026, 12, 15), "2026-12-25"),
+            ("на следующей неделе в среду", date(2026, 12, 15), "2026-12-23"),
+            ("next week on Thursday", date(2026, 12, 15), "2026-12-24"),
+            ("на следующей неделе", date(2026, 12, 15), "2026-12-21"),
         ]
         for words, base, want in cases:
             got = parse_due(words, base)
@@ -110,6 +115,14 @@ class TasksTest(unittest.TestCase):
         self.assertEqual(anna["due_date"], "2026-10-23")  # "к пятнице" said on Thursday 22 October
         self.assertEqual(acc["due_date"], "2026-10-28")
         self.assertIn("презентацию", anna["quote"])
+
+    def test_an_empty_answer_keeps_the_tasks_found_before(self):
+        # the model wrote nothing (cut while reasoning, the runner stopped): «no tasks» wiped the list (a review)
+        self.assertEqual(len(self._extract(self.ANSWER)), 2)
+        self.assertEqual(len(self._extract("")), 2)
+        self.assertEqual(len(self._extract("   ")), 2)
+        # an empty list is the model's answer: no tasks this time
+        self.assertEqual(len(self._extract("[]")), 0)
 
     def test_changes_by_hand_survive_a_new_extraction(self):
         from app import commitments

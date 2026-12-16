@@ -100,6 +100,9 @@ def _url(value: str, key: str, plain_http: str) -> str:
 
 
 def _folder(value: str, key: str) -> str:
+    # a control character (NUL) passed and broke /api/system, which the Settings page reads (found in a review)
+    if re.search(r"[\x00-\x1f]", value):
+        raise ValueError(f"{key}: в пути к папке недопустимые символы")
     if not (Path(value).is_absolute() or PureWindowsPath(value).is_absolute()):
         raise ValueError(f"{key}: нужен полный путь к папке")
     return value

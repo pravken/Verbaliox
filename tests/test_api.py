@@ -108,7 +108,20 @@ class SessionAndSearchApiTest(unittest.TestCase):
             for bad in ('mailto:?subject=a"b', "mailto:?subject=a\r\nbcc:x@example.com", "mailto:?body=<x>"):
                 self.assertEqual(c.post("/api/open-url", json={"url": bad}).status_code, 400, bad)
             self.assertEqual(c.post("/api/open-url", json={"url": "mailto:?subject=%D0%90&body=a%0Ab"}).status_code, 200)
+            # a malformed address is refused, not a 500 (found in a review)
+            self.assertEqual(c.post("/api/open-url", json={"url": "http://[::1"}).status_code, 400)
         self.assertEqual(web.call_count + start.call_count, 1)
+
+    def test_a_folder_setting_with_a_control_character_is_refused(self):
+        """Found in a review: a NUL in the recordings folder was saved and /api/system (read by Settings) gave 500."""
+        with self._client(8790) as c:
+            c.get(f"/?token={main.SESSION_TOKEN}")
+            r = c.post("/api/settings", json={"settings": {"recordings_dir": "/tmp/x\u0000y"}})
+            self.assertEqual(r.status_code, 400, r.text)
+            self.assertEqual(c.get("/api/system").status_code, 200)
+        from app.paths import DEFAULT_RECORDINGS_DIR, recordings_dir
+
+        self.assertEqual(recordings_dir("/tmp/x\x00y"), DEFAULT_RECORDINGS_DIR)  # one saved before: the default folder
 
     def test_settings_the_program_writes_itself_are_not_taken_from_the_page(self):
         from app.database import get_all_settings

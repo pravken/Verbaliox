@@ -2,6 +2,7 @@ from __future__ import annotations  # type hints name WhisperModel, which is imp
 
 import json
 import re
+import sqlite3
 import threading
 import time
 import traceback
@@ -1011,6 +1012,11 @@ def _run_job(meeting_id: int, token: Optional[int] = None) -> None:
     if _skip_dropped(meeting_id, token):  # cancelled while it waited
         return
     _queue_start(meeting_id)
+    # a transcription's own analysis («summarizing» after it) has no status to give back: one left by a side job
+    # before would be restored by a restart over the new transcript (app/main._interrupted_to_resume)
+    from app.database import update_meeting_progress as set_progress  # the name is imported again below, in this function
+
+    set_progress(meeting_id, return_status="")
     again = False
     paused = False
     try:
@@ -1039,6 +1045,10 @@ def _run_job(meeting_id: int, token: Optional[int] = None) -> None:
                 token = _queue_add(meeting_id, "transcribe")
                 if analysis:
                     _add_follow(meeting_id, token)
+                if paused:
+                    # written under the lock the entry was added by: a cancel of it (cancel_waiting) comes after and
+                    # its «cancelled» stays (found in a review: written after, «queued» came back with no job)
+                    set_progress(meeting_id, status="queued", stage_text=PAUSED_STAGE)
             else:
                 _active_jobs.discard(meeting_id)
                 _forced.discard(meeting_id)
@@ -1059,7 +1069,6 @@ def _run_job(meeting_id: int, token: Optional[int] = None) -> None:
 
             if paused:
                 print(f"[queue] meeting {meeting_id}: paused; back in the queue, goes on from where it was", flush=True)
-                update_meeting_progress(meeting_id, status="queued", stage_text=PAUSED_STAGE)
                 _let_models_go()
             else:
                 print(f"[queue] meeting {meeting_id}: the video card failed; queued again to wait for the live captions "
@@ -1119,9 +1128,10 @@ def enqueue_dub_job(meeting_id: int, target_lang: str) -> bool:
         _active_jobs.add(meeting_id)
         _cancel_requested.discard(meeting_id)
         token = _queue_add(meeting_id, "dub", target_lang, back)
-    update_meeting_progress(
-        meeting_id, status="dubbing", progress=0, stage_text="Дубляж в очереди...", error_message="", return_status=back
-    )
+        # under the lock the entry was added by: a cancel of it comes after, and its status stays (see _run_job)
+        update_meeting_progress(
+            meeting_id, status="dubbing", progress=0, stage_text="Дубляж в очереди...", error_message="", return_status=back
+        )
     _submit_job(token, _run_dub_job, meeting_id, target_lang, back)
     _publish_queue_changed()
     return True
@@ -1189,7 +1199,8 @@ def _enqueue_side_job(meeting_id: int, kind: str, lang: str, status: str, queued
         token = _queue_add(meeting_id, kind, lang, back)
         if auto:
             _queue[-1]["auto"] = True  # «Фоновая обработка» holds it (_waits_for_window)
-    update_meeting_progress(meeting_id, status=status, progress=0, stage_text=queued_text, error_message="", return_status=back)
+        # under the lock the entry was added by: a cancel of it comes after, and its status stays (see _run_job)
+        update_meeting_progress(meeting_id, status=status, progress=0, stage_text=queued_text, error_message="", return_status=back)
     _submit_job(token, _run_side_job, meeting_id, back, runner, *args)
     _publish_queue_changed()
     return True
@@ -1206,6 +1217,10 @@ def _run_side_job(meeting_id: int, back: str, runner, *args, token: Optional[int
     # request's error took their place)
     before = args[-1].get("before") if runner is _section_runner and args and isinstance(args[-1], dict) else None
     try:
+        # cancelled while it waited without leaving the queue («Остановить и выгрузить всё»: stop_all_jobs): an
+        # analysis checks only after its work, so it loaded the model and ran through (found in a review)
+        if _cancel_wanted(meeting_id):
+            raise JobCancelled()
         done_text = runner(meeting_id, *args)
         if before is not None:
             update_meeting_progress(meeting_id, status=back, **before)
@@ -1528,6 +1543,13 @@ def _analysis_runner(meeting_id: int, asked: bool = False) -> str:
                 meeting_guard.defer(meeting_id, asked=True)
             meeting_guard.came_back(meeting_id, no_model=True)
             return "Анализ ждёт модель анализа: она недоступна"
+        # «Пауза» pressed while it got ready (the calendar read, Ollama asked: seconds): the pause breaks off only an
+        # analysis inside guard(), and this one ran through the pause (found in a review)
+        if _paused[0]:
+            if asked:
+                meeting_guard.defer(meeting_id, asked=True)
+            meeting_guard.came_back(meeting_id)
+            return "Анализ — после паузы"
         with meeting_guard.guard(meeting_id):
             _auto_analysis(meeting_id, settings, segments, speakers, lang)
     if _cancel_wanted(meeting_id):
@@ -1574,6 +1596,8 @@ def _complete_runner(meeting_id: int) -> str:
         return "Нет расшифровки для анализа"
     lang = m.get("language") or "ru"
     missing = obsidian.missing_parts(m, settings)
+    if _paused[0] and ("protocol" in missing or "chapters" in missing):  # not run through «Пауза» (see _analysis_runner)
+        return "Дополнение — после паузы: запустите реэкспорт ещё раз"
     if "protocol" in missing:
         with meeting_guard.guard(meeting_id):
             _auto_analysis(meeting_id, settings, segments, speakers, lang)  # the chapters of a long one with it
@@ -2136,12 +2160,18 @@ def _rest_of_sound(wav_path: Path, offset: float) -> Path:
     import soundfile as sf
 
     rest = wav_path.with_name(wav_path.stem + "_rest.wav")
-    with sf.SoundFile(str(wav_path)) as src:
-        src.seek(min(src.frames, int(offset * src.samplerate)))
-        # in blocks of a minute: the rest of a long recording read at once took hundreds of megabytes
-        with sf.SoundFile(str(rest), "w", samplerate=src.samplerate, channels=src.channels, subtype="PCM_16") as dst:
-            for block in src.blocks(blocksize=src.samplerate * 60, dtype="int16"):
-                dst.write(block)
+    try:
+        with sf.SoundFile(str(wav_path)) as src:
+            src.seek(min(src.frames, int(offset * src.samplerate)))
+            # in blocks of a minute: the rest of a long recording read at once took hundreds of megabytes
+            with sf.SoundFile(str(rest), "w", samplerate=src.samplerate, channels=src.channels, subtype="PCM_16") as dst:
+                for block in src.blocks(blocksize=src.samplerate * 60, dtype="int16"):
+                    dst.write(block)
+    except BaseException:
+        # a disk full or a cancel half way: the part written goes (its name, «meeting_12_rest.wav», is never taken
+        # for an orphan by database.orphan_files: it stayed for good — found in a review)
+        rest.unlink(missing_ok=True)
+        raise
     return rest
 
 
@@ -3001,7 +3031,7 @@ def _process_meeting_job(meeting_id: int) -> None:
                     raw_segments = asr_onnx.transcribe(model_name, wav_path, total_dur, _onnx_progress_and_partial,
                                                        lambda: _check_cancel(meeting_id), out=onnx_done, gpu=use_gpu,
                                                        leveling=processing.get("leveling", True), offset=offset)
-                except JobCancelled:
+                except (JobCancelled, sqlite3.Error):  # a database error is no failure of the video card (see above)
                     raise
                 except Exception:
                     if not use_gpu:
@@ -3017,6 +3047,10 @@ def _process_meeting_job(meeting_id: int) -> None:
                         # the two): back to the queue, which starts it once the captions end
                         update_meeting_progress(meeting_id, status="queued", progress=0,
                                                 stage_text="В очереди на распознавание")
+                        # what a pause before kept is kept for the next run too (found in a review: it was taken out
+                        # of _resume above, and the whole recording was recognized again from its start)
+                        if resumed_from:
+                            _resume[meeting_id] = resumed_from
                         raise _WaitsForCaptions()
                     del onnx_done[len(prev["segments"]) if prev else 0:]  # what was before a pause stays
                     where["gpu"] = " на процессоре"
@@ -3087,7 +3121,9 @@ def _process_meeting_job(meeting_id: int) -> None:
                     segments_iter, info = _start_transcription(whisper_model, asr_wav, batch_size=batch_size, **decode)
                     _check_cancel(meeting_id)
                     raw_segments = _collect_segments(meeting_id, segments_iter, total_dur, out=whisper_done, offset=offset)
-                except JobCancelled:
+                except (JobCancelled, sqlite3.Error):
+                    # a database error of the progress or the partial save (a full disk): no failure of the batches —
+                    # all recognized so far was thrown away and done again the slow way (found in a review)
                     raise
                 except Exception as batch_err:
                     if not batch_size:
@@ -3284,13 +3320,18 @@ def _process_meeting_job(meeting_id: int) -> None:
             progress=100,
             stage_text=f"Готово. Участников: {len(speakers_meta)}, реплик: {len(merged_segments)}" + "".join(f"; {n}" for n in notes),
         )
-        if settings.get("delete_media_after", "false").lower() == "true":
-            # Privacy setting: the transcript stays, the sound goes
-            from app.database import remove_media
+        # The recording is done: what is tidied after it never makes it «failed» (found in a review: a thumbnail held
+        # by the page, WinError 32, wrote «failed» over a saved transcript and analysis)
+        try:
+            if settings.get("delete_media_after", "false").lower() == "true":
+                # Privacy setting: the transcript stays, the sound goes
+                from app.database import remove_media
 
-            remove_media(meeting_id)
-        else:
-            _drop_work_audio(meeting_id, wav_path)
+                remove_media(meeting_id)
+            else:
+                _drop_work_audio(meeting_id, wav_path)
+        except Exception:
+            traceback.print_exc()
 
     except _WaitsForCaptions:
         raise

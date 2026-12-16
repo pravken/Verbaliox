@@ -129,7 +129,7 @@ def _tasks(m: Dict[str, Any], mid: str) -> Dict[str, Any]:
     from app.llm import target
     from app.ollama_client import build_transcript_lines
 
-    llm = target(mid, local_only=True)
+    llm = target(mid)
     lines = build_transcript_lines(m["segments"], m.get("speakers") or {})
     try:
         from app.people import fix_name_typos, meeting_roster
@@ -191,8 +191,10 @@ def _schema_check(m: Dict[str, Any], mid: str, base: str) -> Dict[str, Any]:
 def _reset_analysis(meeting_id: int) -> None:
     """The recording as just transcribed: no tasks and no protocol in the copy, so the tasks are not told
     an earlier protocol's decisions (once given as hints) and the protocol not earlier tasks."""
+    from app import commitments
     from app.database import get_connection
 
+    commitments._init()  # a new copy has no tasks table yet
     with get_connection() as conn:
         conn.execute("DELETE FROM commitments WHERE meeting_id = ?", (meeting_id,))
         conn.execute("UPDATE meetings SET summaries_json = '{}' WHERE id = ?", (meeting_id,))
@@ -252,7 +254,7 @@ def _app_analysis(m: Dict[str, Any], mid: str, chain: bool) -> Dict[str, Any]:
         protocol = generate_meeting_summary(
             segments=cur["segments"], speakers=cur.get("speakers") or {}, template_key="protocol", model_name=mid,
             user_notes=cur.get("user_notes") or "", mfu=cur.get("mfu") or "", features_note=features_note_for(cur),
-            context_note=note_for_summary(cur, "protocol"), answer_lang=lang, local_only=True, part_notes={},
+            context_note=note_for_summary(cur, "protocol"), answer_lang=lang, part_notes={},
             participants=roster)
     mark("end")
     steps = {a[0]: {"sec": round(b[1] - a[1], 1), "requests": b[2] - a[2]} for a, b in zip(marks[1:], marks[2:])}
@@ -330,7 +332,7 @@ def run(args) -> None:
                     raise _Done
                 t = time.perf_counter()
                 md = generate_meeting_summary(m["segments"], m.get("speakers") or {}, "protocol", model_name=mid,
-                                              answer_lang=bench._answer_lang(m), local_only=True)
+                                              answer_lang=bench._answer_lang(m))
                 rec["protocol_sec"] = round(time.perf_counter() - t, 1)
                 proto_calls = len(_calls)
                 ps_during = _ps(base)

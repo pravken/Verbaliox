@@ -33,7 +33,7 @@ function seekPlayer(seconds) {
   // Until the file's metadata is loaded (just opened, or the audio track was switched) a seek
   // can be dropped and playback starts from 0: apply it once the player knows the duration
   if (player.readyState < 1) {
-    player.addEventListener('loadedmetadata', () => { player.currentTime = target; player.play(); }, { once: true });
+    whenMediaReady(player, () => { player.currentTime = target; player.play(); });
     return;
   }
   player.currentTime = target;

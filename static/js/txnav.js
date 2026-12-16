@@ -267,7 +267,7 @@ function txNavJump(at) {
   const p = document.getElementById('media-player');
   if (p) {
     if (p.readyState >= 1) p.currentTime = at;
-    else p.addEventListener('loadedmetadata', () => { p.currentTime = at; }, { once: true });
+    else whenMediaReady(p, () => { p.currentTime = at; });
   }
   state.userScrollAt = 0;
   const i = txNavItemAt(at);

@@ -484,7 +484,7 @@ async function spMeta(id, body) {
   const data = await readJson(res);
   if (!res.ok) { showError(serverText(data.detail)); return null; }
   if (body.is_me !== undefined) await spRefreshSettings();
-  if (state.activeMeeting === m) {
+  if (state.activeMeeting && state.activeMeeting.id === m.id) {  // the same recording, even refreshed meanwhile
     state.activeMeeting = data;
     renderSpeakersPanel();
   }
@@ -559,7 +559,7 @@ async function spMerge(source, target, asked = false) {
 }
 
 function spAfterTranscriptEdit(m, data) {
-  if (state.activeMeeting !== m) return;
+  if (!state.activeMeeting || state.activeMeeting.id !== m.id) return;  // the same recording, even refreshed meanwhile
   state.activeMeeting = data;
   if (state.speakerFilter && !(data.speakers || {})[state.speakerFilter]) state.speakerFilter = null;
   renderSpeakerPillsBar();

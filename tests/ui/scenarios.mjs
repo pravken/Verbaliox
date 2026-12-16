@@ -497,7 +497,8 @@ await step('talk analytics wait for their tab', async () => {
 // «Сведения»: four cards of «key — value» rows, the actions of each under a line (only the program's own)
 await step('recording details', async () => {
   await page.evaluate(() => openRecordTab('info'));
-  await sleep(1200);
+  // by its state, not by a time: on a busy PC the cards came later than 1.2 s
+  await until(() => document.querySelectorAll('#info-content [data-info]').length >= 4, 'the cards of the details are not drawn', 15000);
   const cards = await page.$$eval('#info-content [data-info]', els => els.map(e => e.dataset.info));
   expect(cards.join() === 'file,transcript,analysis,storage', `the cards: ${cards}`);
   const acts = await page.$$eval('#info-content .kv-acts button', els => els.map(e => e.dataset.click));
@@ -1442,6 +1443,47 @@ const wizardDone = async () => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.evaluate(() => document.getElementById('first-run-wizard')?.remove()).catch(() => {});
 };
+
+// The check of the microphone in the wizard pressed twice while the microphone answers (or a microphone picked right after
+// «Проверить»): no stream is left in use once the wizard closes (found in a review)
+await step('first run wizard leaves no microphone open', async () => {
+  try {
+    await callsStatus(false);
+    await page.route('**/api/settings', r => (r.request().method() === 'POST' ? r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }) : r.continue()));
+    await page.evaluate(() => {
+      const md = navigator.mediaDevices;
+      window.__gum = md.getUserMedia;
+      window.__streams = [];
+      window.__wait = [];
+      md.getUserMedia = () => new Promise(res => window.__wait.push(() => {
+        const s = new AudioContext().createMediaStreamDestination().stream;
+        window.__streams.push(s);
+        res(s);
+      }));
+      openFirstRunWizard(state.system);
+    });
+    await page.click('#first-run-wizard button[data-pick="ai:none"]');
+    for (let i = 0; i < 6 && !(await page.isVisible('#first-run-wizard button[data-a="meter"]')); i++) {
+      await page.evaluate(() => window.__wait.splice(0).forEach(go => go()));  // the list of microphones asked on the way
+      await page.click('#first-run-wizard button[data-a="next"]');
+    }
+    expect(await page.isVisible('#first-run-wizard button[data-a="meter"]'), 'no check of the microphone in the wizard');
+    await page.evaluate(() => window.__wait.splice(0).forEach(go => go()));
+    await page.evaluate(() => { window.__streams = []; });
+    await page.click('#first-run-wizard button[data-a="meter"]');
+    await page.evaluate(() => document.querySelector('#first-run-wizard button[data-a="meter"]').click());  // pressed again while waiting
+    await page.evaluate(() => window.__wait.splice(0).forEach(go => go()));
+    await sleep(200);
+    // the check stopped: no microphone stream in use any more
+    await page.click('#first-run-wizard button[data-a="meter"]');
+    await sleep(200);
+    const live = await page.evaluate(() => window.__streams.flatMap(s => s.getTracks()).filter(tr => tr.readyState === 'live').length);
+    expect(live === 0, `microphone streams left in use after the check stopped: ${live}`);
+  } finally {
+    await page.evaluate(() => { if (window.__gum) navigator.mediaDevices.getUserMedia = window.__gum; });
+    await wizardDone();
+  }
+});
 
 // Windows: the step of the calls is counted in the head from the first step on, not added on the second
 await step('first run wizard counts the calls step', async () => {
@@ -2865,10 +2907,17 @@ await step('caption models not downloaded', async () => {
       studioNeedSeen.dismissed = {};
       studioTranslateModelsChanged();
     });
-    await until(() => !document.getElementById('st-need-hint').classList.contains('hidden'), 'the callout of the missing model is not shown');
-    const hint = await page.evaluate(() => [document.getElementById('st-need-hint-text').textContent,
-      !document.getElementById('st-models-need').classList.contains('hidden'), document.getElementById('st-models-pill').title]);
-    expect(hint[0].includes('Hy-MT3 1.8B') && hint[1] && hint[2].includes('Hy-MT3 1.8B'), `the callout or the chip's mark is wrong: ${hint}`);
+    // the callout, the chip's mark and its tooltip as they settle: the list of the models (routed above) may answer after
+    // the first drawing, which used the one read before (failed once on CI: the mark read in between)
+    const hintNow = () => page.evaluate(() => [document.getElementById('st-need-hint-text').textContent,
+      !document.getElementById('st-models-need').classList.contains('hidden'), document.getElementById('st-models-pill').title,
+      !document.getElementById('st-need-hint').classList.contains('hidden')]);
+    await until(() => !document.getElementById('st-need-hint').classList.contains('hidden')
+      && !document.getElementById('st-models-need').classList.contains('hidden')
+      && document.getElementById('st-models-pill').title.includes('Hy-MT3 1.8B'), 'the callout of the missing model is not shown')
+      .catch(async e => { throw new Error(`${e.message}: ${await hintNow()}`); });
+    const hint = await hintNow();
+    expect(hint[0].includes('Hy-MT3 1.8B') && hint[1] && hint[2].includes('Hy-MT3 1.8B') && hint[3], `the callout or the chip's mark is wrong: ${hint}`);
     await page.click('#st-need-hint .tb-rec-hint-x');
     await gone('#st-need-hint', '✕ did not hide the callout');
     expect(await page.isVisible('#st-models-need'), 'the mark went with the callout');
@@ -3835,6 +3884,236 @@ await step('today counts the time in meetings', async () => {
 
 // «Это другой человек» lists the names in alphabetical order (asked by the user): the speakers of the recording, then
 // the other contacts, without the default names
+// A capture that fails after the microphone was opened (the screen share cancelled) closes the microphone again, and
+// the check of the sound in Settings never asks for a screen share (found in a review: the microphone stayed in use)
+await step('a failed capture start frees the microphone', async () => {
+  const r = await page.evaluate(async () => {
+    const md = navigator.mediaDevices;
+    const keep = [md.getUserMedia, md.getDisplayMedia];
+    const opened = [];
+    let shared = 0;
+    md.getUserMedia = async () => {
+      const c = new AudioContext();
+      const s = c.createMediaStreamDestination().stream;
+      opened.push(s);
+      return s;
+    };
+    md.getDisplayMedia = async () => { shared++; throw new DOMException('cancelled', 'NotAllowedError'); };
+    try {
+      let failed = false;
+      let said = '';
+      try { await buildCaptureStream('both', ''); } catch (e) {
+        failed = true;
+        // the refusal is the screen's, not «no access to the microphone» (found on a PC)
+        showMediaError(e);
+        await new Promise(r => setTimeout(r, 300));
+        const dlg = [...document.querySelectorAll('[role="dialog"]')].filter(d => d.innerText.includes(t('recErrTitle'))).pop();
+        said = dlg ? dlg.innerText : '';
+        [...(dlg ? dlg.querySelectorAll('button') : [])].find(x => x.textContent.trim() === t('close'))?.click();
+        for (let i = 0; i < 30 && dlg && dlg.isConnected; i++) await new Promise(r => setTimeout(r, 100));  // it leaves with a transition
+      }
+      const live = opened.flatMap(s => s.getTracks()).filter(tr => tr.readyState === 'live').length;
+      // the check of the sound with the default preset («Звонок»: both sources)
+      const before = shared;
+      const got = await buildCaptureStream('both', '', true);
+      got.acquiredStreams.forEach(s => s.getTracks().forEach(tr => tr.stop()));
+      got.ctx.close();
+      return { failed, live, shared: shared - before, screen: said.includes(t('recErrScreenDenied')), said };
+    } finally {
+      [md.getUserMedia, md.getDisplayMedia] = keep;
+    }
+  });
+  expect(r.failed && r.live === 0, `the microphone after a failed start: ${JSON.stringify(r)}`);
+  expect(r.shared === 0, `a screen share was asked: ${JSON.stringify(r)}`);
+  expect(r.screen, `the refused screen share is told as: ${r.said}`);
+});
+
+// No new recording starts while the one before is still being saved (by any way: the studio, the bar, a call, the
+// calendar): it lost its notes to the old one's finish (found in a review)
+await step('no recording starts while the last one is saved', async () => {
+  const r = await page.evaluate(async () => {
+    state.recSaving = { title: 'Сохраняется' };
+    const md = navigator.mediaDevices, keep = md.getUserMedia;
+    let asked = 0;
+    md.getUserMedia = async () => { asked++; throw new DOMException('no', 'NotAllowedError'); };
+    try {
+      const busy = recordingBusy();
+      const bar = await shellRecordStart();
+      await startLiveRecording();
+      return { busy, bar, asked, recording: isRecording() };
+    } finally {
+      md.getUserMedia = keep;
+      state.recSaving = null;
+      document.querySelectorAll('.toast').forEach(t => t.remove());
+    }
+  });
+  expect(r.busy && !r.bar && r.asked === 0 && !r.recording, `a start while saving: ${JSON.stringify(r)}`);
+});
+
+// The title being typed stays when the open recording is drawn again (its status changes while it is processed or analysed:
+// found in a review, the input was reset and the rename lost)
+await step('the title being typed survives a refresh', async () => {
+  const r = await page.evaluate(async () => {
+    switchAppView('library');
+    await openMeeting(1);
+    const input = document.getElementById('meeting-title-input');
+    const old = input.value;
+    input.focus();
+    input.value = 'Новое название встречи';
+    await selectMeeting(1, false);  // as the list does when the status changed
+    const kept = input.value;
+    input.value = old;
+    input.blur();
+    return { kept };
+  });
+  expect(r.kept === 'Новое название встречи', `the title typed after a refresh: ${JSON.stringify(r)}`);
+});
+
+// A moment asked before the player knew its file (a chapter, a dub track switched) is not applied to the next recording
+// opened meanwhile: it started at the first one's moment and played by itself (found in a review)
+await step('a pending seek stays with its file', async () => {
+  const r = await page.evaluate(async () => {
+    const a = document.createElement('audio');  // a player of its own: the page's one is left as it is
+    const make = (sec) => { const ctx = new OfflineAudioContext(1, 8000 * sec, 8000); return ctx.startRendering(); };
+    const wav = (buf) => {
+      const d = buf.getChannelData(0), n = d.length, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+      const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+      w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+      v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+      w(36, 'data'); v.setUint32(40, n * 2, true);
+      return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+    };
+    const first = wav(await make(30)), second = wav(await make(30));
+    a.src = first;
+    whenMediaReady(a, () => { a.currentTime = 20; });  // asked for the first file
+    a.src = second;  // another opened before it loaded
+    await new Promise(res => a.addEventListener('loadedmetadata', res, { once: true }));
+    await new Promise(res => setTimeout(res, 200));
+    return { at: a.currentTime };
+  });
+  expect(r.at < 1, `the second file was moved to the first one's moment: ${JSON.stringify(r)}`);
+});
+
+// A server message is shown in the interface's language wherever it comes from (found in a review: answers read with
+// res.json() showed their Russian detail in the English interface), and a check's list of errors as its messages
+await step('server errors in the interface language', async () => {
+  const r = await page.evaluate(() => {
+    const keep = state.uiLang;
+    state.uiLang = 'en';
+    try {
+      const shown = [];
+      for (const msg of ['Запись уже обрабатывается', [{ msg: 'Field required' }], undefined]) {
+        showError(msg);
+        const texts = document.querySelectorAll('#toast .toast-error .toast-text');
+        shown.push(texts[texts.length - 1].textContent);
+      }
+      return shown;
+    } finally {
+      state.uiLang = keep;
+      document.querySelectorAll('#toast .toast').forEach(t => t.remove());
+    }
+  });
+  expect(r[0] === 'The recording is already being processed' && r[1] === 'Field required' && r[2].length > 0,
+    `the messages shown: ${JSON.stringify(r)}`);
+});
+
+// The microphone gone while recording (a headset dropped) is said at once: the recording went on with silence and the user
+// found out after «Стоп» (found in a review); a check of the sound (not a recording) says nothing
+await step('a microphone lost while recording is said', async () => {
+  const r = await page.evaluate(async () => {
+    const md = navigator.mediaDevices, keep = [md.getUserMedia, window.isRecording];
+    md.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream;
+    const said = () => [...document.querySelectorAll('#toast .toast-error .toast-text')].map(x => x.textContent);
+    try {
+      const got = await buildCaptureStream('mic', '');
+      const track = got.acquiredStreams[0].getAudioTracks()[0];
+      window.isRecording = () => false;
+      track.dispatchEvent(new Event('ended'));
+      const checking = said().length;
+      window.isRecording = () => true;
+      track.dispatchEvent(new Event('ended'));
+      got.acquiredStreams.forEach(s => s.getTracks().forEach(tr => tr.stop()));
+      got.ctx.close();
+      return { checking, recording: said() };
+    } finally {
+      [md.getUserMedia, window.isRecording] = keep;
+      document.querySelectorAll('#toast .toast').forEach(t => t.remove());
+    }
+  });
+  expect(r.checking === 0 && r.recording.length === 1 && /Микрофон отключился/.test(r.recording[0]), `the warnings: ${JSON.stringify(r)}`);
+});
+
+// Notes typed during a recording that did not finish are saved with it by the server: the next recording does not get them
+// too (found in a review); notes typed with no recording going on are kept for the next one
+await step('notes of an unfinished recording stay with it', async () => {
+  const r = await page.evaluate(() => {
+    const keep = window.isRecording, ta = document.getElementById('studio-notes-input'), was = ta.value;
+    try {
+      ta.value = 'Заметка встречи А';
+      window.isRecording = () => true;
+      saveStudioNotesDraft();
+      const during = studioNotesDraft();
+      window.isRecording = () => false;
+      ta.value = 'Подготовка к встрече';
+      saveStudioNotesDraft();
+      const before = studioNotesDraft();
+      localStorage.setItem('verbaliox_studio_notes', 'Старый черновик');
+      const plain = studioNotesDraft();
+      return { during, before, plain };
+    } finally {
+      window.isRecording = keep;
+      ta.value = was;
+      localStorage.removeItem('verbaliox_studio_notes');
+    }
+  });
+  expect(r.during === '' && r.before === 'Подготовка к встрече' && r.plain === 'Старый черновик', `the drafts: ${JSON.stringify(r)}`);
+});
+
+// The undo of a rename changes the recording it was made in (found in a review: «Отменить» pressed after another
+// recording was opened renamed SPEAKER_00 there), and an answer arriving after a switch is not drawn as the open one
+await step('rename undo stays with its recording', async () => {
+  const meetings = await page.evaluate(async () => {
+    const list = await fetch('/api/meetings').then(r => r.json());
+    const out = [];
+    for (const it of (list.items || list)) {
+      const m = await fetch(`/api/meetings/${it.id}`).then(r => r.json());
+      if ((m.speakers || {}).SPEAKER_00 && !m.transcribing) out.push(m);
+      if (out.length === 2) break;
+    }
+    return out;
+  });
+  expect(meetings.length === 2, `two recordings with SPEAKER_00 are needed: ${meetings.length}`);
+  const [a, b] = meetings.map(m => m.id);
+  const sent = [];
+  // the old name speaks in no other recording: no «the same person?» question
+  await page.route('**/api/people/directory', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  const speakers = /\/api\/meetings\/\d+\/speakers$/;
+  await page.route(speakers, r => {
+    const id = Number(r.request().url().match(/meetings\/(\d+)\//)[1]);
+    const name = r.request().postDataJSON().name;
+    sent.push([id, name]);
+    const m = meetings.find(x => x.id === id);
+    const body = { ...m, speakers: { ...m.speakers, SPEAKER_00: { ...m.speakers.SPEAKER_00, name } } };
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  try {
+    await page.evaluate(id => openMeeting(id), a);
+    await until(id => state.activeMeeting && state.activeMeeting.id === id, 'recording A did not open', 5000, a);
+    await page.evaluate(() => renameSpeaker('SPEAKER_00', 'Ника Тестова'));
+    await until(() => document.querySelectorAll('.toast .toast-action').length > 0, 'no undo after the rename');
+    await page.evaluate(id => openMeeting(id), b);
+    await until(id => state.activeMeeting && state.activeMeeting.id === id, 'recording B did not open', 5000, b);
+    await page.evaluate(() => [...document.querySelectorAll('.toast .toast-action')].pop().click());
+    await sleep(600);
+    expect(JSON.stringify(sent.map(x => x[0])) === JSON.stringify([a, a]), `the rename and its undo went to ${JSON.stringify(sent)} (A ${a}, B ${b})`);
+    expect(await page.evaluate(id => state.activeMeeting.id === id, b), 'the undo put recording A in place of the open B');
+  } finally {
+    await page.unroute(speakers);
+    await page.unroute('**/api/people/directory');
+    await page.evaluate(() => document.querySelectorAll('.toast').forEach(t => t.remove()));
+  }
+});
+
 await step('replace person names in alphabetical order', async () => {
   const r = await page.evaluate(async () => {
     switchAppView('library'); await openMeeting(1);
@@ -4549,6 +4828,37 @@ await step('analysis language chip', async () => {
       await fetch('/api/meetings/1/analysis-lang', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang: '' }) });
       Object.assign(state.activeMeeting, { analysis_lang: '', summary_lang: 'ru' });
     });
+  }
+});
+
+// A section made while the list refreshes the recording (its status changes as the section is made: a new copy of it
+// is put in place): the answer goes into the copy open now and is drawn (found in a review: it went into the old copy)
+await step('section made during a refresh is shown', async () => {
+  await page.evaluate(() => { switchAppView('library'); openMeeting(1); });
+  await until(() => state.activeMeeting && state.activeMeeting.id === 1 && (state.activeMeeting.segments || []).length > 0, 'the recording did not open', 8000);
+  await page.evaluate(() => { switchWorkspaceTab('summary'); selectSummaryTab('protocol'); });
+  const sums = await page.evaluate(() => state.activeMeeting.summaries);
+  const fresh = 'Протокол, сделанный заново для проверки обновления.';
+  let release;
+  const held = new Promise(r => { release = r; });
+  const route = '**/api/meetings/1/summary';
+  await page.route(route, async r => {
+    await held;
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ key: 'protocol', summaries: { ...sums, protocol: fresh } }) });
+  });
+  await page.evaluate(() => { window.__aiAvailable = aiAvailable; window.aiAvailable = () => true; });
+  try {
+    await page.evaluate(() => { createAnalysisSection('protocol'); });
+    await until(() => state.anBusy && state.anBusy.has('1:protocol'), 'the section did not start');
+    // the list's refresh: a new copy of the same recording in place
+    await page.evaluate(() => { state.activeMeeting = JSON.parse(JSON.stringify(state.activeMeeting)); });
+    release();
+    await until(x => (state.activeMeeting.summaries || {}).protocol === x, 'the answer did not reach the recording open now', 5000, fresh);
+    await until(x => (document.getElementById('summary-content')?.textContent || document.body.textContent).includes(x), 'the new section is not drawn', 5000, fresh);
+  } finally {
+    release();
+    await page.unroute(route);
+    await page.evaluate(m => { window.aiAvailable = window.__aiAvailable; state.activeMeeting.summaries = m; renderSummaryPanel(); }, sums);
   }
 });
 
@@ -5534,6 +5844,50 @@ await step('work modes: the editor keeps up with the server', async () => {
   });
   await page.unroute('**/api/work-modes/rec');
   expect(got.kept && got.typing && got.forced && got.both, `the editor: ${JSON.stringify(got)}`);
+});
+
+// A time typed in a rule of the schedule is saved as typed: Chromium fires «change» at each key (empty while the hour is half
+// typed) and the editor drawn again took the field; «0930» was saved «12:00» (found in a review)
+await step('work modes: a time typed in the schedule', async () => {
+  // a page of its own in Russian: the field has 24 hours there, as on the user's PC
+  const ctx = await browser.newContext({ locale: 'ru-RU' });
+  const ru = await ctx.newPage();
+  try {
+    await ru.goto(`${base}/?token=${token}`);
+    await ru.waitForFunction(() => typeof openModesEditor === 'function' && typeof wmMode === 'function', null, { timeout: 15000 });
+    await ru.evaluate(async () => {
+      document.getElementById('first-run-wizard')?.remove();
+      await wmLoad(); openModesEditor('rec'); await new Promise(r => setTimeout(r, 300)); await wmAddSchedule();
+    });
+    await ru.waitForFunction(() => document.querySelectorAll('#modal-modes .wm-time').length >= 2, null, { timeout: 5000 });
+    // the hour first; headless Chromium keeps a 12-hour field whatever the locale: «A» sets the morning (no key in 24 hours)
+    await ru.locator('#modal-modes .wm-time').first().focus();
+    await ru.keyboard.type('0930A');
+    await ru.locator('#modal-modes .wm-time').nth(1).focus();  // the field left
+    const ok = await ru.waitForFunction(() => (wmMode('rec').rules.schedule[0] || {}).from === '09:30', null, { timeout: 5000 }).then(() => true, () => false);
+    expect(ok, `the time typed was not saved as typed: ${JSON.stringify(await ru.evaluate(() => wmMode('rec').rules.schedule))}`);
+    const saved = await ru.evaluate(() => fetch('/api/work-modes').then(r => r.json()).then(d => d.modes.find(m => m.id === 'rec').rules.schedule[0]));
+    expect(saved && saved.from === '09:30', `the server keeps: ${JSON.stringify(saved)}`);
+    // the answer to the first field's save comes while the second is typed in: the editor drawn again took that field and
+    // saved it half typed («01:00» of «1745»; found on a PC)
+    await ru.route('**/api/work-modes/rec', async r => { await new Promise(x => setTimeout(x, 400)); await r.continue(); });
+    await ru.locator('#modal-modes .wm-time').first().focus();
+    await ru.keyboard.type('0815A');
+    await ru.locator('#modal-modes .wm-time').nth(1).focus();
+    await ru.keyboard.type('05', { delay: 50 });
+    await ru.waitForTimeout(900);
+    await ru.keyboard.type('45P', { delay: 50 });
+    const second = await ru.locator('#modal-modes .wm-time').nth(1).evaluate(e => e.value);
+    await ru.evaluate(() => document.activeElement.blur());
+    const both = await ru.waitForFunction(() => { const x = wmMode('rec').rules.schedule[0] || {}; return x.from === '08:15' && x.to === '17:45'; },
+      null, { timeout: 5000 }).then(() => true, () => false);
+    expect(second === '17:45' && both, `the second time, typed while the first was saved: ${second}, ${JSON.stringify(await ru.evaluate(() => wmMode('rec').rules.schedule))}`);
+    await ru.unroute('**/api/work-modes/rec');
+  } finally {
+    await ru.evaluate(async () => { document.activeElement && document.activeElement.blur(); await new Promise(r => setTimeout(r, 200));
+      await wmSave({ rules: { schedule: [], title: [], people: [] } }); }).catch(() => {});
+    await ctx.close();
+  }
 });
 
 // The mode in force by a schedule clicked in the switch becomes the mode picked by hand, kept once the schedule ends

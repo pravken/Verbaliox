@@ -33,6 +33,23 @@ class UiLangTest(unittest.TestCase):
         self.assertEqual(ui_lang.current(), "ru")
         self.assertEqual(ui_lang.tr("Готово", "Ready"), "Готово")
 
+    def test_the_window_takes_the_language_of_the_interface(self):
+        import run
+
+        key = run.WEBVIEW2_ARGS_ENV
+        env = {}
+        set_lang("ru")
+        run.set_webview_language(env)
+        run.set_webview_language(env)  # inherited by the program started again: not added twice
+        self.assertEqual(env, {key: "--lang=ru"})
+        set_lang("en")  # the format of Windows
+        run.set_webview_language(env)
+        self.assertEqual(env, {})
+        env = {key: "--foo=1"}  # somebody's own arguments stay
+        set_lang("ru")
+        run.set_webview_language(env)
+        self.assertEqual(env, {key: "--foo=1 --lang=ru"})
+
     def test_the_page_switches_it_and_the_next_text_follows(self):
         self.assertEqual(set_lang("en"), "en")
         self.assertEqual((paths.DATA_DIR / "ui-lang.txt").read_text(encoding="utf-8"), "en")

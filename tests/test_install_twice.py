@@ -20,7 +20,7 @@ class InstallTwiceTest(unittest.TestCase):
         t = threading.Thread(target=lambda: out.update(st=module.install_async()), daemon=True)
         with mock.patch.dict(module._state, {"installing": True}):
             t.start()
-            t.join(timeout=5)
+            t.join(timeout=60)  # the first status() imports the model's library: over 5 s on a busy PC; a hang never ends
             acquired = module._lock.acquire(timeout=1)
             if acquired:
                 module._lock.release()

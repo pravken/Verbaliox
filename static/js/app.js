@@ -1005,7 +1005,11 @@ async function createAnalysisSection(key, ev) {
   if (state.anBusy.has(busy)) return;
   state.anBusy.add(busy);
   syncAnalysisMark();
-  if (state.activeMeeting === m) renderSummaryPanel();
+  // the recording as open now: a refresh of the list (its status changed while the section is made) puts a new
+  // copy of it in place, and the answer goes there (it was put in the old copy and not drawn: a review)
+  const here = () => (state.activeMeeting && state.activeMeeting.id === m.id ? state.activeMeeting : null);
+  const take = (summaries) => { m.summaries = summaries; if (here()) here().summaries = summaries; };
+  if (here()) renderSummaryPanel();
   const { chosenModel } = summaryModelChoice();
   try {
     let res;
@@ -1018,21 +1022,22 @@ async function createAnalysisSection(key, ev) {
     }
     const data = await readJson(res);
     if (!res.ok) throw new Error(data.detail || t('errorGeneric'));
-    if (data.summaries) m.summaries = data.summaries;
+    if (data.summaries) take(data.summaries);
     anLangTake(m, data);
+    if (here() && here() !== m) anLangTake(here(), data);
     if (key === 'commitments') {
       state.anCommit = { id: m.id, n: Array.isArray(data) ? data.length : (data.items || []).length || 0 };
       // a task found now was added to the overview's «Следующие шаги» (app/analysis_chain.sync_next_steps)
       const fresh = await fetch(`/api/meetings/${m.id}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
-      if (fresh && fresh.summaries) m.summaries = fresh.summaries;
+      if (fresh && fresh.summaries) take(fresh.summaries);
     }
-    if (key === 'chapters' && state.activeMeeting === m) renderChaptersBar();
+    if (key === 'chapters' && here()) renderChaptersBar();
   } catch (e) {
     showToast(`${anSectionInfo(key).label}: ${serverText(e.message)}`);
   } finally {
     state.anBusy.delete(busy);
     syncAnalysisMark();
-    if (state.activeMeeting === m) {
+    if (here()) {
       if (key === 'commitments' || key === 'protocol') await refreshCommitmentCount();  // the analysis in steps finds the tasks too
       renderSummaryPanel();
     }
@@ -2973,22 +2978,24 @@ async function openReplacePersonMenu(name, r) {
   openTextMenuAt(items, r.left, r.bottom + 4);
 }
 
-async function replacePersonInAnalysis(oldName, newName, undo = false) {
-  const m = state.activeMeeting;
-  if (!m) return;
-  const res = await fetch(`/api/meetings/${m.id}/analysis/rename-person`, {
+// meetingId: the recording the names are replaced in (the undo of a toast pressed after another one was opened)
+async function replacePersonInAnalysis(oldName, newName, undo = false, meetingId = null) {
+  const id = meetingId ?? state.activeMeeting?.id;
+  if (!id) return;
+  const res = await fetch(`/api/meetings/${id}/analysis/rename-person`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ old: oldName, new: newName }),
   });
   const data = await readJson(res);
   if (!res.ok) { showError(errorText(data, res)); return; }
-  if (state.activeMeeting !== m) return;
+  if (data.tasks && typeof loadTasks === 'function') loadTasks().then(() => { if (state.appView === 'tasks') renderTasks(); });
+  const m = state.activeMeeting;
+  if (!m || m.id !== id) return;
   m.summaries = data.summaries;
   renderSummaryPanel();
-  if (data.tasks && typeof loadTasks === 'function') loadTasks().then(() => { if (state.appView === 'tasks') renderTasks(); });
   if (undo) return;
   if (!data.changed.length && !data.tasks) { showToast(t('pnReplaceNone').replace('{name}', () => oldName)); return; }
   showToast(t('pnReplaced').replace('{name}', () => oldName).replace('{other}', () => newName),
-    { label: t('spUndo'), onClick: () => replacePersonInAnalysis(newName, oldName, true) });
+    { label: t('spUndo'), onClick: () => replacePersonInAnalysis(newName, oldName, true, id) });
 }
 
 // --- The names of speakers as buttons: the analysis of a recording and the assistant's answers ---
@@ -3130,10 +3137,10 @@ async function openSpeakerOtherMenu(sid, r) {
   const [first, others] = await namePickList(here, old);
   const put = async (name) => {
     if (!name || name === old || state.activeMeeting !== m) return;
-    await updateSpeaker(sid, name, null);
-    if (((state.activeMeeting?.speakers || {})[sid] || {}).name !== name) return;
+    await updateSpeaker(sid, name, null, m.id);
+    if (state.activeMeeting?.id !== m.id || ((state.activeMeeting.speakers || {})[sid] || {}).name !== name) return;
     showToast(t('nrSpeakerNow').replace('{old}', () => old).replace('{name}', () => name),
-      { label: t('spUndo'), onClick: () => updateSpeaker(sid, old, null) });
+      { label: t('spUndo'), onClick: () => updateSpeaker(sid, old, null, m.id) });
   };
   openTextMenuAt([{ info: true, label: t('nrOtherWho').replace('{name}', () => old) }, { sep: true },
     ...namePickItems(first, others, n => ({ label: n, run: () => put(n) })),

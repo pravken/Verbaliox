@@ -336,6 +336,21 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("Verbaliox-Installer-*.exe", wf)
         self.assertIn('$setup.FullName -Algorithm SHA256', wf)  # in SHA256SUMS.txt, so signed
 
+    def test_a_move_removes_the_old_folder_only_by_the_program_s_name(self):
+        """Found in a review: after a move the old folder chosen at the install («D:\\Tools», shared with other
+        programs) was deleted whole. As the uninstall does, only a folder named Verbaliox or VerbaScribe goes."""
+        import re
+        from pathlib import Path
+
+        iss = (Path(__file__).resolve().parent.parent / "installer" / "verbaliox.iss").read_text(encoding="utf-8")
+        step = iss[iss.index("procedure CurStepChanged"):iss.index("function InitializeUninstall")]
+        branches = re.split(r"\belse if\b", step)
+        removing = [b for b in branches if "DelTree(OldAppDir" in b]
+        self.assertEqual(len(removing), 1)
+        self.assertIn("not OwnFolder(OldAppDir)", step[:step.index("DelTree(OldAppDir")])
+        self.assertIn("ru.OldShared=", iss)
+        self.assertIn("en.OldShared=", iss)
+
     def test_the_signing_key_never_shares_a_runner_with_third_party_packages(self):
         """release.yml: packages from PyPI (hash-locked) only in the test job; build and sign-publish
         install nothing; the secret and the write token only in sign-publish, which runs only with a tag."""

@@ -274,6 +274,13 @@ for (const [native, type] of Object.entries(PAGE_OWN_EVENTS)) {
 
 // Both attributes for a template: pageCall('click', 'quickTranslate', [lang]) gives
 // data-click="quickTranslate" data-click-args='["en"]'. Any value is safe in the list.
+// fn once the player knows the length of the file it is loading now; not when another file took its place meanwhile
+// (another recording opened before: it started at the first one's moment and played by itself — found in a review)
+function whenMediaReady(player, fn) {
+  const src = player.src;
+  player.addEventListener('loadedmetadata', () => { if (player.src === src) fn(); }, { once: true });
+}
+
 function pageCall(type, fn, args = []) {
   return `data-${type}="${fn}"` + (args.length ? ` data-${type}-args='${escapeHtml(JSON.stringify(args))}'` : '');
 }
@@ -675,7 +682,7 @@ function mediaErrorText(err, what = 'mic') {
 
 // A recording that could not start: the reason and a way to the recording settings (one place for the
 // studio, the red button of the top bar and the microphone tests)
-async function showMediaError(err, what = 'mic') {
+async function showMediaError(err, what = (err && err.capture) || 'mic') {
   console.warn('media:', err);
   const go = await confirmDialog(t('recErrTitle'), mediaErrorText(err, what), t('recErrOpenSettings'), false, { cancel: t('close') });
   if (go) openModal('settings', 'record');
@@ -893,8 +900,15 @@ function deleteWithUndo({ message, hide, restore, commit }) {
     restore();
   } });
 }
-function showError(msg, action) { return showToast(msg || t('errorGeneric'), action, 'error'); }
-function showWarning(msg, action) { return showToast(msg, action, 'warning'); }
+// A message of the server in the interface's language wherever it is shown from (found in a review: many places read
+// the answer with res.json() and showed its detail in Russian in the English interface); a list of a check's errors
+// (FastAPI's 422) as its messages
+function serverMessage(msg) {
+  if (Array.isArray(msg)) msg = msg.map(x => (x && (x.msg || x.message)) || String(x)).join('; ');
+  return typeof msg === 'string' ? serverText(msg) : msg;
+}
+function showError(msg, action) { return showToast(serverMessage(msg) || t('errorGeneric'), action, 'error'); }
+function showWarning(msg, action) { return showToast(serverMessage(msg), action, 'warning'); }
 
 function formatTime(sec) {
   sec = Math.max(0, Number(sec) || 0);

@@ -54,8 +54,12 @@ def _unfold(text: str) -> List[str]:
     return out
 
 
+_ESCAPED = {"n": "\n", "N": "\n", ",": ",", ";": ";", "\\": "\\"}
+
+
 def _unescape(v: str) -> str:
-    return v.replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+    # in one pass: replaced one after another, «C:\\new» (an escaped backslash before n) became a line break (a review)
+    return re.sub(r"\\(.)", lambda m: _ESCAPED.get(m.group(1), m.group(0)), v)
 
 
 # Outlook names zones the Windows way («Russian Standard Time»); zoneinfo knows the IANA names only
@@ -378,6 +382,16 @@ def _month_rule(rule: Dict[str, str]):
         m = re.fullmatch(r"([+-]?\d{1,2})?(MO|TU|WE|TH|FR|SA|SU)", t)
         if m:
             parsed.append((int(m.group(1)) if m.group(1) else None, _DAYS[m.group(2)]))
+    # «BYMONTHDAY=1,15», «-1» the last day: those days of each month (found in a review: only the first meeting's
+    # day was taken, and a series on the last day skipped the short months)
+    month_days = sorted({int(x) for x in rule.get("BYMONTHDAY", "").split(",") if re.fullmatch(r"[+-]?\d{1,2}", x.strip() or "x")
+                         and 1 <= abs(int(x)) <= 31})
+    if month_days and not parsed:
+        def by_day_of_month(year: int, month: int) -> List[int]:
+            total = calendar.monthrange(year, month)[1]
+            return sorted({d if d > 0 else total + 1 + d for d in month_days if abs(d) <= total})
+
+        return by_day_of_month
     if not parsed:
         return None
     parsed = list(dict.fromkeys(parsed))  # «MO,MO,MO…» repeated thousands of times is one Monday
@@ -476,11 +490,27 @@ def _expand(ev: Dict[str, Any], start: datetime, end: datetime, out: List[Dict[s
                 cursor = ev["start"]
         else:
             cursor += skip * period
-    month_days = _month_rule(rule) if freq == "MONTHLY" else None
+    month_days = _month_rule(rule) if freq in ("MONTHLY", "YEARLY") else None
+    # «FREQ=YEARLY;BYMONTH=3;BYDAY=2SU»: those days of those months each year (it gave the first meeting's date again)
+    year_months = sorted({int(x) for x in rule.get("BYMONTH", "").split(",") if x.strip().isdigit() and 1 <= int(x) <= 12}) \
+        if freq == "YEARLY" else []
     for _ in range(5000):
         if cursor >= limit or (count is not None and n >= count):
             break
-        if month_days:  # «the first Monday», «the last Friday» of the month
+        if year_months:
+            for mo in year_months:
+                for d in (month_days(cursor.year, mo) if month_days else [ev["start"].day]):
+                    try:
+                        s = ev["start"].replace(year=cursor.year, month=mo, day=d)
+                    except ValueError:  # the 31st in a short month
+                        continue
+                    if s < ev["start"] or s >= limit or (count is not None and n >= count):
+                        continue
+                    n += 1
+                    add(s)
+            cursor = cursor.replace(year=cursor.year + step, month=1, day=1)
+            continue
+        if month_days and freq == "MONTHLY":  # «the first Monday», «the last Friday» of the month
             for d in month_days(cursor.year, cursor.month):
                 s = cursor.replace(day=d)
                 if s < ev["start"] or s >= limit or (count is not None and n >= count):
@@ -502,7 +532,10 @@ def _expand(ev: Dict[str, Any], start: datetime, end: datetime, out: List[Dict[s
             cursor = week_start + timedelta(weeks=step)
             cursor = cursor.replace(hour=ev["start"].hour, minute=ev["start"].minute, second=ev["start"].second)
             continue
-        if freq != "MONTHLY" or cursor.day == ev["start"].day:  # no 31st this month: none that month
+        # «FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR» (every weekday, as Thunderbird and Apple write it): the other days are
+        # no meetings (found in a review: the meeting was on Saturdays and Sundays too)
+        weekday_off = freq == "DAILY" and days and cursor.weekday() not in days
+        if (freq != "MONTHLY" or cursor.day == ev["start"].day) and not weekday_off:  # no 31st this month: none
             n += 1
             add(cursor)
         if freq == "DAILY":
@@ -711,7 +744,8 @@ def upcoming(hours: int = 36, limit: int = 8) -> List[Dict[str, Any]]:
     now = datetime.now()
     return [{"title": e["title"], "start": e["start"].isoformat(timespec="minutes"), "end": e["end"].isoformat(timespec="minutes"),
              "attendees": e["attendees"][:20], "join": e.get("join", "")}
-            for e in [e for e in window(now - timedelta(minutes=30), now + timedelta(hours=hours)) if is_meeting(e)][:limit] if e["end"] > now]
+            # the ones over already go before the limit is taken (found in a review: two just over hid two to come)
+            for e in [e for e in window(now - timedelta(minutes=30), now + timedelta(hours=hours)) if e["end"] > now and is_meeting(e)][:limit]]
 
 
 # A calendar block this long or longer (a night, a day off, a reminder) is no meeting

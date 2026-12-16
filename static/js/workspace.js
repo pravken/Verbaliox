@@ -58,7 +58,10 @@ async function selectMeeting(id, reloadPlayer = true) {
   document.getElementById('workspace-content').classList.remove('hidden');
   renderTopbar();
 
-  document.getElementById('meeting-title-input').value = m.title;
+  // the same recording drawn again (its status changed): the title being typed stays (found in a review: the input
+  // was reset and the rename lost)
+  const titleInput = document.getElementById('meeting-title-input');
+  if (!(prevId === m.id && document.activeElement === titleInput)) titleInput.value = m.title;
   document.getElementById('meeting-meta-badge').textContent =
     `${formatTime(m.duration)} · ${(m.language || 'ru').toUpperCase()} · ${formatModelName(m.transcript_model || m.model_name)}${m.media_removed ? ' · ' + t('mediaRemovedBadge') : ''}`;
   document.getElementById('meeting-meta-badge').title = document.getElementById('meeting-meta-badge').textContent;
@@ -1021,10 +1024,10 @@ function setAudioTrack(key) {
   const wasPlaying = !player.paused;
   state.audioTrack = key;
   player.src = key === 'orig' ? `/api/meetings/${m.id}/media` : `/api/meetings/${m.id}/dub/${encodeURIComponent(key)}/file`;
-  player.addEventListener('loadedmetadata', () => {
+  whenMediaReady(player, () => {
     player.currentTime = Math.min(pos, player.duration || pos);
     if (wasPlaying) player.play().catch(() => {});
-  }, { once: true });
+  });
   renderAudioTrackSwitch();
   showToast(key === 'orig' ? t('trackOriginalOn') : t('trackDubOn').replace('{lang}', () => dubLangName(key)));
 }
@@ -1401,7 +1404,7 @@ function renderDubResults() {
     return `<div class="rounded-lg bg-white/[0.03] border apple-border p-2.5 space-y-2">
       <div class="flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <div class="text-xs font-semibold text-white">${escapeHtml(dubLangName(d.lang))} · <span class="text-apple-amber">AI dub</span></div>
+          <div class="text-xs font-semibold text-white">${escapeHtml(dubLangName(d.lang))} · <span class="text-apple-amber">${escapeHtml(t('dubAiBadge'))}</span></div>
           <div class="text-[11px] text-apple-secondary truncate" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
           <div class="text-[11px] text-apple-tertiary">${escapeHtml(meta)}</div>
         </div>
@@ -1781,6 +1784,7 @@ async function deleteActiveDub() {
   if (!(await confirmDialog(t('dubDeleteTitle').replace('{lang}', () => lang.toUpperCase()), t('dubDeleteText'), t('dubDelete')))) return;
   const res = await fetch(`/api/meetings/${m.id}/dubs/${encodeURIComponent(lang)}`, { method: 'DELETE' });
   if (!res.ok) { showError((await readJson(res)).detail); return; }
+  if (!state.activeMeeting || state.activeMeeting.id !== m.id) return;  // another recording opened meanwhile: it stays
   setAudioTrack('orig');
   await selectMeeting(m.id, true);
 }
@@ -1939,7 +1943,9 @@ async function dismissVoiceSuggestion(speakerId) {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ speaker_id: speakerId, name: s.name, dismiss_suggestion: true }),
   });
-  if (res.ok) { state.activeMeeting = await readJson(res); renderSpeakersPanel(); }
+  const data = await readJson(res);
+  // another recording opened meanwhile: the answer is not put in its place
+  if (res.ok && state.activeMeeting && state.activeMeeting.id === m.id) { state.activeMeeting = data; renderSpeakersPanel(); }
 }
 
 function previewSpeakerVoice(startSec, endSec) {
@@ -2006,7 +2012,7 @@ async function renameSpeaker(spkId, value) {
   const name = String(value || '').trim();
   if (!s || !name || name === s.name) return;
   const old = s.name || spkId;
-  await updateSpeaker(spkId, name, null);
+  await updateSpeaker(spkId, name, null, m.id);
   const now = state.activeMeeting;  // updateSpeaker puts the saved recording in its place
   if (!now || now.id !== m.id || ((now.speakers || {})[spkId] || {}).name !== name) return;
   const elsewhere = await fetch('/api/people/directory').then(r => r.ok ? r.json() : []).catch(() => [])
@@ -2021,16 +2027,22 @@ async function renameSpeaker(spkId, value) {
       if (typeof spCtx !== 'undefined') spCtx.data = null;
     }
   }
-  showToast(t('spRenamed').replace('{name}', () => name), { label: t('spUndo'), onClick: () => updateSpeaker(spkId, old, null) });
+  showToast(t('spRenamed').replace('{name}', () => name), { label: t('spUndo'), onClick: () => updateSpeaker(spkId, old, null, m.id) });
 }
 
-async function updateSpeaker(speakerId, newName, newColor) {
-  if (!state.activeMeeting || spOfferNamesList()) return;
-  const current = state.activeMeeting.speakers[speakerId] || {};
+// meetingId: the recording the change belongs to (an undo pressed after another recording was opened, an
+// answer arriving after a switch): its answer is drawn only while that recording is still the open one
+async function updateSpeaker(speakerId, newName, newColor, meetingId = null) {
+  const open = state.activeMeeting;
+  const id = meetingId ?? (open && open.id);
+  if (!id) return;
+  const here = !!open && open.id === id;
+  if (here && spOfferNamesList()) return;
+  const current = here ? (open.speakers[speakerId] || {}) : {};
   const nameToSave = newName !== null ? newName.trim() : current.name;
   const colorToSave = newColor !== null ? newColor : current.color;
 
-  const res = await fetch(`/api/meetings/${state.activeMeeting.id}/speakers`, {
+  const res = await fetch(`/api/meetings/${id}/speakers`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -2040,13 +2052,15 @@ async function updateSpeaker(speakerId, newName, newColor) {
     })
   });
   const data = await readJson(res);
+  const still = state.activeMeeting && state.activeMeeting.id === id;
   // the recognition began meanwhile (app/main._ensure_not_transcribing): the list of names instead
-  if (res.status === 409 && /^Запись распознаётся/.test(String(data.detail || '')) && state.activeMeeting) {
+  if (res.status === 409 && /^Запись распознаётся/.test(String(data.detail || '')) && still) {
     state.activeMeeting.transcribing = true;
     spOfferNamesList();
     return;
   }
-  if (!res.ok) { showToast(errorText(data, res)); renderSpeakersPanel(); return; }
+  if (!res.ok) { showToast(errorText(data, res)); if (still) renderSpeakersPanel(); return; }
+  if (!still) return;  // saved; another recording is open now
   state.activeMeeting = data;
   renderSpeakerPillsBar();
   renderSpeakersPanel();
@@ -2579,10 +2593,13 @@ async function mergeSegmentWithPrevious(segId) {
     method: 'POST'
   });
   if (!res.ok) { showToast(errorText(await readJson(res), res)); return; }
-  state.activeMeeting = await readJson(res);
-  renderSpeakerPillsBar();
-  renderSpeakersPanel();
-  renderTranscript();
+  const data = await readJson(res);
+  if (state.activeMeeting && state.activeMeeting.id === m.id) {  // not put in place of another recording opened meanwhile
+    state.activeMeeting = data;
+    renderSpeakerPillsBar();
+    renderSpeakersPanel();
+    renderTranscript();
+  }
   showToast(t('uiSegmentsMerged'), pair ? { label: t('spUndo'), onClick: () => unmergeSegments(m.id, pair) } : undefined);
 }
 

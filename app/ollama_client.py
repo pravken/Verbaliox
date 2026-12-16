@@ -1417,11 +1417,13 @@ def _chat_data(resp: Any) -> Dict[str, Any]:
     parts = [json.loads(line) for line in text.splitlines() if line.strip()]
     if not parts:
         return {}
-    if len(parts) == 1:
-        return parts[0]
+    # an error is raised also when it is the whole answer (the runner stopped before the first word): returned as
+    # the answer it gave an empty text, saved as an empty summary (found in a review)
     for part in parts:
         if part.get("error"):
             raise RuntimeError(f"Ollama ответила ошибкой: {str(part['error']).strip()[:200]}")
+    if len(parts) == 1:
+        return parts[0]
     message: Dict[str, Any] = {"role": "assistant",
                                "content": "".join(str((p.get("message") or {}).get("content") or "") for p in parts)}
     thinking = "".join(str((p.get("message") or {}).get("thinking") or "") for p in parts)
@@ -1501,10 +1503,15 @@ def _ollama_chat(base_url: str, model: str, system: str, user: str, short: bool 
                 resp = client.post(f"{base_url}/api/chat", json=payload)
                 raise_for_ollama(resp)
                 data = _chat_data(resp)
+            msg = data.get("message") or {}
+            text = strip_think(str(msg.get("content") or data.get("response") or ""))
             if data.get("done_reason") == "length":
                 print(f"[ollama] {model}: the answer is cut at {payload['options']['num_predict']} tokens", flush=True)
-            msg = data.get("message") or {}
-            return strip_think(str(msg.get("content") or data.get("response") or ""))
+                # all of it spent on reasoning: no answer, not an empty summary or «no tasks» (found in a review)
+                if not text.strip():
+                    raise RuntimeError(f"Модель {model} не успела ответить: всё место ответа ушло на рассуждения. "
+                                       "Выберите другую модель в «Настройки → Анализ».")
+            return text
 
     def stop_answer() -> None:  # a cancelled job: Ollama stops writing (the model is unloaded)
         from app.vram import ollama_unload

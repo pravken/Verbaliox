@@ -692,6 +692,29 @@ class LiveCaptionFailureTest(unittest.TestCase):
         self.assertGreater(w.retry_at, 0)
 
 
+    def test_the_reaper_spares_a_worker_used_while_it_waited(self):
+        """Found in a review: the reaper saw the worker idle, waited for its lock held by a dictation, and killed the
+        worker the dictation had just used."""
+        from unittest import mock
+
+        from app import live
+
+        w = live._CaptionWorker.__new__(live._CaptionWorker)  # without the reaper thread
+        w.proc, w.lock, w.last_used = mock.Mock(), threading.Lock(), 0.0
+        w.lock.acquire()  # a dictation transcribing
+        with mock.patch.object(live, "has_sessions", return_value=False):
+            t = threading.Thread(target=w._reap)
+            t.start()
+            threading.Event().wait(0.2)
+            w.last_used = live.time.time()  # it used the worker and lets go
+            w.lock.release()
+            t.join(5)
+        self.assertIsNotNone(w.proc)
+        w.last_used = 0.0  # idle for long: reaped
+        with mock.patch.object(live, "has_sessions", return_value=False):
+            w._reap()
+        self.assertIsNone(w.proc)
+
     def test_one_bad_window_does_not_restart_the_worker(self):
         import io
         import json as _json

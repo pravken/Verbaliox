@@ -3,7 +3,7 @@ import tests  # noqa: F401 - keeps the real user data out of reach (see tests/__
 import os
 import time
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app import calendar_ics
 
@@ -97,6 +97,47 @@ class SeriesTest(unittest.TestCase):
                   "RRULE:FREQ=MONTHLY;BYDAY=FR;BYSETPOS=-1;COUNT=2\nEND:VEVENT\n")[0]
         got = [o["start"] for o in calendar_ics.occurrences(ev, datetime(2026, 10, 1), datetime(2027, 1, 1))]
         self.assertEqual(got, [datetime(2026, 10, 30, 16), datetime(2026, 11, 27, 16)])
+
+    # Found in a review: rules the calendars write often, compared with what dateutil.rrule gives
+    def test_every_weekday_by_a_daily_rule(self):
+        ev = _one("BEGIN:VEVENT\nUID:w\nSUMMARY:Планёрка\nDTSTART:20261207T090000\nDTEND:20261207T091500\n"
+                  "RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR\nEND:VEVENT\n")[0]
+        got = [o["start"].date().isoformat() for o in calendar_ics.occurrences(ev, datetime(2026, 12, 10), datetime(2026, 12, 16))]
+        self.assertEqual(got, ["2026-12-10", "2026-12-11", "2026-12-14", "2026-12-15"])  # no 12th and 13th
+        ev = _one("BEGIN:VEVENT\nUID:w2\nSUMMARY:X\nDTSTART:20261207T090000\nDTEND:20261207T091500\n"
+                  "RRULE:FREQ=DAILY;BYDAY=MO,WE;COUNT=3\nEND:VEVENT\n")[0]
+        got = [o["start"].date().isoformat() for o in calendar_ics.occurrences(ev, datetime(2026, 12, 1), datetime(2027, 1, 1))]
+        self.assertEqual(got, ["2026-12-07", "2026-12-09", "2026-12-14"])  # the count is of meetings, not of days
+
+    def test_days_of_the_month(self):
+        ev = _one("BEGIN:VEVENT\nUID:b\nSUMMARY:Бюджет\nDTSTART:20261201T100000\nDTEND:20261201T110000\n"
+                  "RRULE:FREQ=MONTHLY;BYMONTHDAY=1,15\nEND:VEVENT\n")[0]
+        got = [o["start"].date().isoformat() for o in calendar_ics.occurrences(ev, datetime(2026, 12, 1), datetime(2027, 2, 1))]
+        self.assertEqual(got, ["2026-12-01", "2026-12-15", "2027-01-01", "2027-01-15"])
+        ev = _one("BEGIN:VEVENT\nUID:l\nSUMMARY:Закрытие\nDTSTART:20270131T100000\nDTEND:20270131T110000\n"
+                  "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1\nEND:VEVENT\n")[0]
+        got = [o["start"].date().isoformat() for o in calendar_ics.occurrences(ev, datetime(2027, 1, 1), datetime(2027, 5, 1))]
+        self.assertEqual(got, ["2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"])
+
+    def test_a_yearly_rule_by_month_and_weekday(self):
+        ev = _one("BEGIN:VEVENT\nUID:y\nSUMMARY:Годовой план\nDTSTART:20260308T100000\nDTEND:20260308T110000\n"
+                  "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\nEND:VEVENT\n")[0]
+        got = [o["start"].date().isoformat() for o in calendar_ics.occurrences(ev, datetime(2026, 1, 1), datetime(2029, 1, 1))]
+        self.assertEqual(got, ["2026-03-08", "2027-03-14", "2028-03-12"])
+
+    def test_text_escapes_are_read_in_one_pass(self):
+        # found in a review: an escaped backslash before «n» («C:\\new») became a line break
+        self.assertEqual(calendar_ics._unescape("C:\\\\new, a\\, b\\; c\\nd"), "C:\\new, a, b; c\nd")
+
+    def test_meetings_over_already_do_not_take_the_places_of_the_next(self):
+        from unittest import mock
+
+        now = datetime.now().replace(second=0, microsecond=0)
+        evs = [{"title": f"M{i}", "start": now + timedelta(minutes=m), "end": now + timedelta(minutes=m + 15), "attendees": []}
+               for i, m in enumerate((-25, -20, 30, 60, 90))]
+        with mock.patch.object(calendar_ics, "window", return_value=evs), mock.patch.object(calendar_ics, "is_meeting", return_value=True):
+            got = [e["title"] for e in calendar_ics.upcoming(limit=3)]
+        self.assertEqual(got, ["M2", "M3", "M4"])
 
     def test_the_31st_comes_back_after_a_short_month(self):
         ev = _one("BEGIN:VEVENT\nUID:d\nSUMMARY:Отчёт\nDTSTART:20270131T100000\nDTEND:20270131T110000\n"

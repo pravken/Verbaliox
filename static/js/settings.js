@@ -1111,8 +1111,9 @@ function openFirstRunWizard(data) {
     if (document.body.contains(wrap) && st.page === 'sound') draw();
   };
   // The microphone's level while the check runs: the bar is looked up each frame (a redraw replaces it)
-  const meter = { stream: null, ctx: null, raf: 0 };
+  const meter = { stream: null, ctx: null, raf: 0, run: 0 };
   const stopMeter = () => {
+    meter.run++;  // a start still waiting for the microphone is no longer wanted
     cancelAnimationFrame(meter.raf);
     meter.stream?.getTracks().forEach(tr => tr.stop());
     meter.ctx?.close().catch(() => null);
@@ -1120,9 +1121,15 @@ function openFirstRunWizard(data) {
   };
   const startMeter = async () => {
     stopMeter();
+    const run = meter.run;
+    let stream;
     try {
-      meter.stream = await navigator.mediaDevices.getUserMedia({ audio: st.mic ? { deviceId: { exact: st.mic } } : true });
-    } catch (e) { showError(t('frwMicFailed')); draw(); return; }
+      stream = await navigator.mediaDevices.getUserMedia({ audio: st.mic ? { deviceId: { exact: st.mic } } : true });
+    } catch (e) { if (run === meter.run) { showError(t('frwMicFailed')); draw(); } return; }
+    // another start or a stop came while this one waited (a microphone picked right after «Проверить», a double
+    // click, the wizard closed): its stream is closed, not left in use (found in a review)
+    if (run !== meter.run) { stream.getTracks().forEach(tr => tr.stop()); return; }
+    meter.stream = stream;
     meter.ctx = new AudioContext();
     const an = meter.ctx.createAnalyser();
     an.fftSize = 1024;

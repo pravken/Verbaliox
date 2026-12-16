@@ -59,9 +59,11 @@ def api_home_recent(limit: int = 8) -> List[Dict[str, Any]]:
 
 def _parse_local(value: str) -> datetime:
     try:
-        return datetime.fromisoformat(value.strip())
+        t = datetime.fromisoformat(value.strip())
     except ValueError:
         raise HTTPException(status_code=400, detail="Нужна дата и время вида 2026-10-24T09:00")
+    # with a zone: the local time (the calendar's are without one); compared as given, it was a 500 (a review)
+    return t.astimezone().replace(tzinfo=None) if t.tzinfo else t
 
 
 def _recorded_local(m: Dict[str, Any]) -> Any:

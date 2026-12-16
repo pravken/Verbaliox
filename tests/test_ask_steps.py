@@ -69,6 +69,19 @@ class AskStepsTest(unittest.TestCase):
         self.assertEqual(reads, sorted(reads))
         self.assertEqual(reads[-1], read["total"])
 
+    def test_a_scope_too_long_with_its_headers_is_searched_not_cut(self):
+        """Found in a review: the scope was sized on its text alone; with times, names and headers its fragments ran
+        over the limit, the last were dropped silently and the model was told it had the whole transcripts."""
+        frag = lambda i: {"meeting_id": self.ids[0], "title": "Планёрка", "date": "2026-12-01", "start": i * 30.0,  # noqa: E731
+                          "end": i * 30.0 + 30, "speaker": "Анна", "text": "обсудили сроки", "context": "Анна: обсудили сроки релиза. " * 40}
+        long = [frag(i) for i in range(40)]  # about 46 000 characters as the model reads them
+        found = [frag(0), frag(1)]
+        with mock.patch.object(library_qa, "full_fragments", return_value=long), \
+                mock.patch.object(library_qa, "retrieve", return_value=found) as search:
+            res, _ = self._ask("о чём это?", "О релизе [1].")
+        self.assertEqual(res["mode"], "search")
+        search.assert_called_once()
+
     def test_a_general_question_has_only_the_writing(self):
         res, sent = self._ask("Объясни, что такое RICE", ["нет", "Это метод оценки проектов."])
         self.assertEqual(res["mode"], "general")

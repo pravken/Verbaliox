@@ -78,5 +78,42 @@ class ResumeInterruptedTest(unittest.TestCase):
         self.assertIn(bare, self._start())
 
 
+    def test_an_interrupted_side_analysis_gives_back_the_status_before_it(self):
+        """Found in a review: a section asked on a cancelled recording with part of its text, cut off by a crash, came
+        back «completed», and the retention setting deleted its sound. The status before the side job is given back."""
+        from app import meeting_guard
+
+        mid = database.create_meeting("Отменённая", "x.wav", "x.wav")["id"]
+        database.save_meeting_results(mid, segments=[{"id": 1, "start": 0, "end": 1, "text": "часть", "speaker": "SPEAKER_00"}])
+        database.update_meeting_progress(mid, status="summarizing", progress=0, return_status="cancelled")
+        meeting_guard.done(mid)
+        self.assertNotIn(mid, self._start())
+        self.assertEqual(database.get_meeting(mid)["status"], "cancelled")
+        self.assertNotIn(mid, meeting_guard.pending())  # no analysis made later on a recording not finished
+
+    def test_a_transcription_drops_the_status_a_side_job_left(self):
+        """The status kept by a side job of a cancelled recording is not given back over a transcription done since:
+        its own analysis, cut off by a crash, leaves the recording «completed»."""
+        from unittest import mock
+
+        from app import transcriber
+
+        mid = database.create_meeting("Распознана заново", "y.wav", "y.wav")["id"]
+        database.update_meeting_progress(mid, status="cancelled", return_status="cancelled")
+        seen = []
+
+        def job(meeting_id):
+            seen.append(database.get_meeting(meeting_id)["return_status"])
+            database.save_meeting_results(meeting_id, segments=[{"id": 1, "start": 0, "end": 1, "text": "всё", "speaker": "S0"}])
+            database.update_meeting_progress(meeting_id, status="summarizing", progress=90)
+
+        with mock.patch.multiple(transcriber, _process_meeting_job=job, _run_pending_exports=mock.DEFAULT,
+                                 release_whisper_model=mock.DEFAULT):
+            transcriber._run_job(mid)
+        self.assertEqual(seen, [""])
+        self.assertNotIn(mid, self._start())
+        self.assertEqual(database.get_meeting(mid)["status"], "completed")
+
+
 if __name__ == "__main__":
     unittest.main()

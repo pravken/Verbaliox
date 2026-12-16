@@ -150,6 +150,9 @@ def _finish(notify=None, type_out: bool = True) -> None:
         traceback.print_exc()
         with _lock:
             _state.update(error=str(e)[:200], busy=False)
+        # what was said is not lost with the recognition: kept in the library, to be recognized again from there
+        if audio.size > SR // 2:
+            threading.Thread(target=save_unrecognized, args=(audio, str(e)), daemon=True, name="dictation_save").start()
         if notify:
             notify(tr("Диктовка", "Dictation"), tr("Не получилось: ", "Failed: ") + str(e)[:120])
 
@@ -225,7 +228,9 @@ def recognize(audio: np.ndarray) -> "tuple[str, str]":
     if model:
         parts = asr_onnx.recognize_array(model, audio)
         return vocab.fix_text(" ".join(t for _, _, t in parts).strip(), vocab.current()), model
-    segs, _lang, _prob = live._caption_worker().transcribe(audio, lang)
+    # a dictation of minutes on the processor takes longer than a caption window: the worker was taken for hung at 60 s,
+    # killed, and the dictation lost (found in a review)
+    segs, _lang, _prob = live._caption_worker().transcribe(audio, lang, answer_sec=60.0 + 2.0 * audio.size / SR)
     text = " ".join(s.text.strip() for s in segs).strip()
     return vocab.fix_text(text, vocab.current()), live.caption_model(settings, get_hardware_info())
 
@@ -234,29 +239,17 @@ def save_to_library(audio: np.ndarray, text: str, model: str, translated_to: str
     """Keeps a dictation as a recording of the library, in its folder "Dictations": the sound
     (16 kHz WAV), the recognized text and, for a dictation with translation, the typed translation as
     the recording's translation. Returns its id (None when it is off or failed: the typing is done)."""
-    import uuid
-    import wave
     from datetime import datetime
 
     from app.database import (create_meeting, get_all_settings, save_meeting_results, save_meeting_translation,
                               update_meeting_progress)
-    from app.naming import in_date_folder
-    from app.paths import recordings_dir
 
     settings = get_all_settings()
     if (settings.get("dictation_save") or "true").lower() != "true" or not text or not audio.size:
         return None
     try:
         now = datetime.now()
-        folder = in_date_folder(recordings_dir(settings.get("recordings_dir") or ""), now)
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{uuid.uuid4().hex[:8]}_dictation_{now:%Y%m%d_%H%M%S}.wav"
-        pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes()
-        with wave.open(str(path), "wb") as w:
-            w.setnchannels(1)
-            w.setsampwidth(2)
-            w.setframerate(SR)
-            w.writeframes(pcm)
+        path = _write_wav(audio, settings, now)
         words = text.split()
         title = "Диктовка: " + " ".join(words[:6]) + ("…" if len(words) > 6 else "")
         lang = _language() or ""
@@ -272,6 +265,50 @@ def save_to_library(audio: np.ndarray, text: str, model: str, translated_to: str
             save_meeting_translation(m["id"], translated_to, merge_translated_items(
                 None, segments, {0: translation}, model="dictation", source_lang=lang or "auto"))
         update_meeting_progress(m["id"], status="completed", progress=100, stage_text="", duration=duration)
+        return m["id"]
+    except Exception:
+        traceback.print_exc()
+        return None
+
+
+def _write_wav(audio: np.ndarray, settings: Dict[str, Any], now: "Any") -> "Any":
+    """The dictation's sound as a 16 kHz WAV in the recordings folder (its date folder); the path."""
+    import uuid
+    import wave
+
+    from app.naming import in_date_folder
+    from app.paths import recordings_dir
+
+    folder = in_date_folder(recordings_dir(settings.get("recordings_dir") or ""), now)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{uuid.uuid4().hex[:8]}_dictation_{now:%Y%m%d_%H%M%S}.wav"
+    pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes()
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(pcm)
+    return path
+
+
+def save_unrecognized(audio: np.ndarray, why: str) -> Optional[int]:
+    """A dictation whose recognition failed, kept in the library with its sound («Повторить» recognizes it there):
+    up to 5 minutes said were lost with the error (found in a review). Its id; None when saving is off or failed."""
+    from datetime import datetime
+
+    from app.database import create_meeting, get_all_settings, update_meeting_progress
+
+    settings = get_all_settings()
+    if (settings.get("dictation_save") or "true").lower() != "true" or not audio.size:
+        return None
+    try:
+        now = datetime.now()
+        path = _write_wav(audio, settings, now)
+        m = create_meeting(title=f"Диктовка {now:%d.%m %H:%M}", filename=path.name, media_path=str(path),
+                           language=_language() or "auto", source="dictation", owns_media=True,
+                           recorded_at=now.strftime("%Y-%m-%d %H:%M:%S"), has_video=False)
+        update_meeting_progress(m["id"], status="failed", progress=0, stage_text="Не распознана",
+                                error_message=f"Диктовка не распознана: {why[:300]}", duration=round(audio.size / SR, 2))
         return m["id"]
     except Exception:
         traceback.print_exc()
@@ -441,24 +478,39 @@ def type_text(text: str) -> None:
         return _write_clipboard(user32, kernel32, value)
 
     VK_CONTROL, VK_V, KEYUP = 0x11, 0x56, 0x0002
-    formats = clip_formats()
-    if formats and _clipboard_holds_more_than_text(formats):
-        # An image or copied files: only text would come back, so the clipboard is left alone
+
+    def release_hotkey() -> None:
         for vk in (0x12, 0x10):  # Alt and Shift of the hotkey may still be held
             user32.keybd_event(vk, 0, KEYUP, 0)
+
+    def paste() -> None:
+        user32.keybd_event(VK_CONTROL, 0, 0, 0)
+        user32.keybd_event(VK_V, 0, 0, 0)
+        user32.keybd_event(VK_V, 0, KEYUP, 0)
+        user32.keybd_event(VK_CONTROL, 0, KEYUP, 0)
+        time.sleep(0.4)  # the program reads the clipboard before it is put back
+
+    _type_into(text, clip_formats(), read_clip, write_clip, send_keystrokes, release_hotkey, paste)
+
+
+def _type_into(text: str, formats: Optional[List[int]], read_clip, write_clip, send_keystrokes, release_hotkey, paste) -> None:
+    """How the text goes into the window: by the clipboard and Ctrl+V, the clipboard put back after; as key presses
+    when the clipboard holds more than text (only text would come back), is busy (another program or a remote desktop
+    holds it: what it holds could not be read to be put back) or does not take the text. Found in a review: a busy
+    clipboard left the window without the text while the notice said it was typed, and the user's copied text was
+    replaced by the dictation."""
+    if formats is None or _clipboard_holds_more_than_text(formats):
+        release_hotkey()
         send_keystrokes(text + " ")
         return
     previous = read_clip()
     if not write_clip(text + " "):
         if previous is not None:  # emptied, and the text not taken: what was there comes back
             write_clip(previous)
+        release_hotkey()
+        send_keystrokes(text + " ")
         return
-    for vk in (0x12, 0x10):  # Alt and Shift of the hotkey may still be held
-        user32.keybd_event(vk, 0, KEYUP, 0)
-    user32.keybd_event(VK_CONTROL, 0, 0, 0)
-    user32.keybd_event(VK_V, 0, 0, 0)
-    user32.keybd_event(VK_V, 0, KEYUP, 0)
-    user32.keybd_event(VK_CONTROL, 0, KEYUP, 0)
-    time.sleep(0.4)  # the program reads the clipboard before it is put back
+    release_hotkey()
+    paste()
     if previous is not None:
         write_clip(previous)

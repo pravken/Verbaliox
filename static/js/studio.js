@@ -89,6 +89,19 @@ async function buildCaptureStream(sourceMode, micDeviceId, systemByApp = false) 
   // When the app records system audio itself, the page does not ask for a screen share
   const needSystem = !systemByApp && (sourceMode === 'system' || sourceMode === 'both');
 
+  try {
+    await captureInto(ctx, dest, acquiredStreams, sources, needMic, needSystem, micDeviceId);
+  } catch (e) {
+    // the screen share cancelled (or no sound in it) after the microphone was opened: it is closed again, not left in
+    // use until the page reloads (found in a review)
+    acquiredStreams.forEach(s => s.getTracks().forEach(tr => tr.stop()));
+    ctx.close().catch(() => {});
+    throw e;
+  }
+  return { ctx, mixedStream: dest.stream, acquiredStreams, sources };
+}
+
+async function captureInto(ctx, dest, acquiredStreams, sources, needMic, needSystem, micDeviceId) {
   if (needMic) {
     const micConstraints = {
       audio: micDeviceId
@@ -97,6 +110,11 @@ async function buildCaptureStream(sourceMode, micDeviceId, systemByApp = false) 
     };
     const micStream = await navigator.mediaDevices.getUserMedia(micConstraints);
     acquiredStreams.push(micStream);
+    // the microphone gone while recording (a Bluetooth or USB headset dropped): said at once, not found after «Стоп» —
+    // the recording went on with silence (found in a review). A track stopped by the page fires no «ended»
+    micStream.getAudioTracks().forEach(tr => tr.addEventListener('ended', () => {
+      if (isRecording()) showError(t('recMicLost'));
+    }));
     const micNode = ctx.createMediaStreamSource(micStream);
     micNode.connect(dest);
     sources.mic = recSourceMeter(ctx, micNode);
@@ -110,7 +128,7 @@ async function buildCaptureStream(sourceMode, micDeviceId, systemByApp = false) 
         noiseSuppression: false,
         autoGainControl: false
       }
-    });
+    }).catch(e => { e.capture = 'screen'; throw e; });  // its refusal was shown as one of the microphone (found on a PC)
     acquiredStreams.push(sysStream);
     sysStream.getVideoTracks().forEach(vt => vt.stop());
     if (sysStream.getAudioTracks().length === 0) {
@@ -122,8 +140,6 @@ async function buildCaptureStream(sourceMode, micDeviceId, systemByApp = false) 
     sysNode.connect(dest);
     sources.sys = recSourceMeter(ctx, sysNode);
   }
-
-  return { ctx, mixedStream: dest.stream, acquiredStreams, sources };
 }
 
 function recSourceMeter(ctx, node) {
@@ -313,7 +329,9 @@ async function toggleSettingsAudioTest() {
     const presetId = document.getElementById('set-record-preset')?.value || defaultRecordPresetId();
     const sourceMode = (recordPresets().find(p => p.id === presetId) || {}).source || 'both';
     const micId = document.getElementById('set-record-mic').value || '';
-    const { ctx, mixedStream, acquiredStreams } = await buildCaptureStream(sourceMode, micId);
+    // the system sound is the app's own capture when it records (systemByApp): a check of the sound never asks for a
+    // screen share, which a recording does not do either (found in a review)
+    const { ctx, mixedStream, acquiredStreams } = await buildCaptureStream(sourceMode === 'system' ? 'mic' : sourceMode, micId, true);
     _settingsTestCtx = ctx;
     _settingsTestStreams = acquiredStreams;
 
@@ -774,8 +792,23 @@ function studioNotesKey(e) {
   }
 }
 
+// The draft says whether it was typed during a recording: those notes go to the server every 10 s and its watchdog saves
+// them with that recording if the window is closed; they are not put into the next recording too (found in a review:
+// the notes of meeting A were saved and analysed again with meeting B)
 function saveStudioNotesDraft() {
-  try { localStorage.setItem('verbaliox_studio_notes', document.getElementById('studio-notes-input').value); } catch (e) {}
+  const notes = document.getElementById('studio-notes-input').value;
+  try { localStorage.setItem('verbaliox_studio_notes', JSON.stringify({ notes, recording: isRecording() })); } catch (e) {}
+}
+
+function studioNotesDraft() {
+  let raw = null;
+  try { raw = localStorage.getItem('verbaliox_studio_notes'); } catch (e) { return ''; }
+  if (!raw) return '';
+  try {
+    const d = JSON.parse(raw);
+    if (d && typeof d === 'object') return d.recording ? '' : String(d.notes || '');
+  } catch (e) { /* a draft kept as plain text by an earlier version */ }
+  return raw;
 }
 
 function takeStudioNotes() {
@@ -2607,6 +2640,9 @@ function captionsHeldAtStart(settings, meeting) {
 
 async function startLiveRecording() {
   if (isRecording() || _recStarting) return;
+  // the recording before it is still being saved (its upload, then the server's finish): a new one started then lost its
+  // notes to the old one's finish, and the server's finish stopped its Teams captions (found in a review)
+  if (state.recSaving) { showToast(t('recStatusSaving')); return; }
   _recStarting = true;
   _recStopWanted = false;
   try {
@@ -2816,12 +2852,11 @@ async function startLiveRecording() {
     _recStartTime = Date.now();
     stPeople.marks = [];  // «Сейчас говорит» of this recording
     stTeamsStart();
-    // Notes left from a recording that did not finish (the window was closed) are kept
-    try {
-      const draft = localStorage.getItem('verbaliox_studio_notes');
-      const ta = document.getElementById('studio-notes-input');
-      if (ta && draft && !ta.value) ta.value = draft;
-    } catch (e) {}
+    // Notes typed before a recording and left when the window was closed are kept (those of a recording are saved
+    // with it by the server's watchdog: studioNotesDraft)
+    const draft = studioNotesDraft();
+    const notesBox = document.getElementById('studio-notes-input');
+    if (notesBox && draft && !notesBox.value) notesBox.value = draft;
     renderStudioState();
     clearInterval(_recDiskTimer);
     _recDiskTimer = setInterval(checkRecordingDisk, 15000);
@@ -3042,6 +3077,7 @@ async function stopAndTranscribeRecording(opts) {
   } finally {
     state.recSaving = null;
     syncLibLiveRow();
+    if (typeof updateRecordButtonState === 'function') updateRecordButtonState();
   }
 }
 

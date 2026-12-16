@@ -76,6 +76,8 @@ ru.AlreadyInstalled=Verbaliox уже установлен в папке:%n%1%n%n
 en.AlreadyInstalled=Verbaliox is already installed in:%n%1%n%nPress Next to update it there. Another folder: the program moves there with its Python environment and models.
 ru.Moving=Перенос среды Python и моделей в новую папку…
 en.Moving=Moving the Python environment and the models to the new folder…
+ru.OldShared=Старая папка %1 не удалена: в ней могут быть файлы других программ. Удалите файлы прежней установки Verbaliox вручную.
+en.OldShared=The old folder %1 was not removed: it may hold files of other programs. Remove the files of the previous Verbaliox install by hand.
 ru.RemoveOld=Verbaliox перенесён в %1.%n%nУдалить старую папку %2? В ней остались только файлы прежней установки.
 en.RemoveOld=Verbaliox has moved to %1.%n%nRemove the old folder %2? Only the files of the previous install are left there.
 
@@ -174,6 +176,16 @@ begin
   Moved := True;
 end;
 
+// A folder of the program's own name (as the uninstall asks): the folder chosen at the install may be a shared one
+// («D:\Tools»), and the whole of it went after a move (found in a review)
+function OwnFolder(Dir: String): Boolean;
+var
+  N: String;
+begin
+  N := ExtractFileName(RemoveBackslashUnlessRoot(Dir));
+  Result := SameText(N, 'Verbaliox') or SameText(N, 'VerbaScribe');
+end;
+
 // What of the old folder must not go with it (found in the audit: models not moved because the new place
 // had them already, robocopy that failed half-way, the data folder of a Store Python): its names, or ''
 function HeavyLeft(): String;
@@ -252,6 +264,8 @@ begin
     // still in it: those would be lost with it
     if (not WizardSilent) and DirExists(OldAppDir) and (HeavyLeft() <> '') then
       MsgBox(FmtMessage(CustomMessage('OldKept'), [OldAppDir, HeavyLeft()]), mbInformation, MB_OK)
+    else if (not WizardSilent) and DirExists(OldAppDir) and not OwnFolder(OldAppDir) then
+      MsgBox(FmtMessage(CustomMessage('OldShared'), [OldAppDir]), mbInformation, MB_OK)
     else if (not WizardSilent) and DirExists(OldAppDir) and
        (MsgBox(FmtMessage(CustomMessage('RemoveOld'), [ExpandConstant('{app}'), OldAppDir]),
                mbConfirmation, MB_YESNO) = IDYES) then

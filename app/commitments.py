@@ -416,7 +416,10 @@ def parse_due(text: str, base: date) -> Optional[date]:
     if re.search(r"через\s+неделю|in a week", s):
         return base + timedelta(days=7)
     if re.search(r"на следующей неделе|next week", s):
-        return base + timedelta(days=7 - base.weekday())  # its Monday
+        monday = base + timedelta(days=7 - base.weekday())
+        # «в пятницу на следующей неделе», «next week on Thursday»: that day of the next week, not its Monday (a review)
+        day = _weekday_in(s)
+        return monday + timedelta(days=day[0]) if day else monday
     if re.search(r"через\s+месяц|in a month", s):
         return base + timedelta(days=30)
     if re.search(r"конц\w*\s+месяц|end of (the )?month", s):
@@ -426,14 +429,23 @@ def parse_due(text: str, base: date) -> Optional[date]:
     # A weekday as a word of its own: «сред» inside «средства» or «среди» is no Wednesday. The day named
     # on that same weekday is the next week's one («в среду», «до среды», «к среде» said on a Wednesday:
     # a deadline for today is said «сегодня», handled above), unless the phrase says «эту»/«this»
+    day = _weekday_in(s)
+    if day:
+        i, m = day
+        ahead = (i - base.weekday()) % 7
+        if not ahead and not re.search(r"(?:\bэт(?:у|от|а|ой)|\bthis)\s+$", s[:m.start()]):
+            ahead = 7
+        return base + timedelta(days=ahead)
+    return None
+
+
+def _weekday_in(s: str) -> Optional[tuple]:
+    """(0 for Monday ... 6, the match) of the first weekday named in `s` (lowered) as a word of its own; None."""
     for i, (ru, en) in enumerate(_WEEKDAYS):
         ru_re = r"сред(?:а|у|ы|е|ой|ам|ами|ах)?\b" if ru == "сред" else ru
         m = re.search(r"(?<![а-яa-z])(?:" + ru_re + r"|" + en + r")", s)
         if m:
-            ahead = (i - base.weekday()) % 7
-            if not ahead and not re.search(r"(?:\bэт(?:у|от|а|ой)|\bthis)\s+$", s[:m.start()]):
-                ahead = 7
-            return base + timedelta(days=ahead)
+            return i, m
     return None
 
 
@@ -463,6 +475,15 @@ def _seconds(text: str) -> Optional[float]:
     return int(a) * 3600 + int(b) * 60 + int(c) if c else int(a) * 60 + int(b)
 
 
+# «или пусто» of the prompt written out as a word: a field left empty, not a name or a due date
+_EMPTY_WORDS = frozenset(("пусто", "пустая строка", "empty", "empty string", "null", "none", "n/a", "-", "—"))
+
+
+def _field(value: Any) -> str:
+    text = str(value or "").strip()
+    return "" if text.strip("[]()<>\"'«». ").casefold() in _EMPTY_WORDS or text in _EMPTY_WORDS else text
+
+
 def parse_answer(answer: str) -> List[Dict[str, Any]]:
     """JSON objects of the model's answer (one per line; a list or code fences are tolerated)."""
     text = re.sub(r"```(?:json)?", "", answer or "")
@@ -476,16 +497,16 @@ def parse_answer(answer: str) -> List[Dict[str, Any]]:
         what = str(obj.get("what") or "").strip()
         if not what:
             continue
-        who = str(obj.get("who") or "").strip()[:80]
+        who = _field(obj.get("who"))[:80]
         # a small model sometimes writes the kind's code («team», «none») where the name goes: nobody named
         if who.casefold() in ("team", "none", "part", "ext", "org", "null", "nobody", "unknown", "n/a", "-", "—"):
             who = ""
         found.append({
             "who": who,
             "kind": norm_kind(obj.get("kind")) if who else "none",
-            "to": str(obj.get("to") or "").strip()[:80],
+            "to": _field(obj.get("to"))[:80],
             "what": what[:300],
-            "due": str(obj.get("due") or "").strip()[:80],
+            "due": _field(obj.get("due"))[:80],
             "at": _seconds(str(obj.get("time") or "")),
             "quote": str(obj.get("quote") or "").strip().strip("«»\"")[:300],
         })
@@ -562,7 +583,9 @@ def extract(meeting_id: int, model_name: Optional[str] = None, hints: Optional[s
     for part in transcript_parts(lines, max(8000, llm.max_chars - 3000)):
         answer = llm.chat(system, head + "Расшифровка:\n" + part)
         got = parse_answer(answer)
-        if not got and (answer or "").strip() and "{" not in answer and "[" not in answer:
+        # no list in the answer, or no answer at all: the model failed, not «no tasks» (an empty answer kept the
+        # earlier tasks of the recording from nothing: found in a review)
+        if not got and "{" not in (answer or "") and "[" not in (answer or ""):
             unreadable = True
         found += got
     mfu = (m.get("mfu") or "").strip()

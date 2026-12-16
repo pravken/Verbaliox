@@ -87,6 +87,25 @@ class OllamaStreamTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "unexpectedly stopped"):
             self._chat()
 
+    def test_an_error_that_is_the_whole_answer_is_an_error(self):
+        # the runner stopped before the first word: one line, the error; was read as an empty answer (a review)
+        _Client.answers = [_lines({"error": "model runner has unexpectedly stopped"})]
+        with self.assertRaisesRegex(RuntimeError, "unexpectedly stopped"):
+            self._chat()
+
+    def test_an_answer_cut_with_no_words_is_an_error_not_an_empty_text(self):
+        # all of the room spent on reasoning, twice: an empty summary was saved as done (a review)
+        cut = _lines({"message": {"content": "", "thinking": "думаю"}, "done": False},
+                     {"message": {"content": ""}, "done": True, "done_reason": "length"})
+        _Client.answers = [cut, cut]
+        with self.assertRaisesRegex(RuntimeError, "не успела ответить"):
+            self._chat()
+
+    def test_an_answer_cut_with_words_is_kept(self):
+        cut = _lines({"message": {"content": "## Итоги"}, "done": False}, {"message": {"content": ""}, "done": True, "done_reason": "length"})
+        _Client.answers = [cut, cut]
+        self.assertEqual(self._chat(), "## Итоги")
+
     def test_a_model_writing_nothing_is_told_in_plain_words(self):
         _Client.answers = [ollama_client.httpx.ReadTimeout("timed out")]
         with self.assertRaisesRegex(RuntimeError, "не написала ни слова за 15 мин"):

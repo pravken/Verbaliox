@@ -59,6 +59,56 @@ class DictationDoublePressTest(unittest.TestCase):
                 dictation._state.update(saved)
 
 
+class DictationLongTest(unittest.TestCase):
+    """Found in a review: a dictation of minutes recognized by Whisper on the processor outlasted the caption worker's
+    60 s answer, the worker was killed and what was said was lost."""
+
+    def setUp(self):
+        init_db()
+        update_settings({"dictation_save": "true"})
+
+    def test_the_worker_is_given_time_by_the_length_of_the_dictation(self):
+        import numpy as np
+
+        from app import live
+
+        worker = mock.Mock()
+        worker.transcribe.return_value = ([], None, 0.0)
+        with mock.patch.object(live, "caption_onnx_model", return_value=None), \
+                mock.patch.object(live, "_caption_worker", return_value=worker), \
+                mock.patch.object(live, "caption_model", return_value="large-v3-turbo"):
+            dictation.recognize(np.zeros(dictation.SR * 240, dtype=np.float32))
+        self.assertGreaterEqual(worker.transcribe.call_args.kwargs["answer_sec"], 480)
+
+    def test_a_dictation_not_recognized_keeps_its_sound_in_the_library(self):
+        import numpy as np
+
+        from app.database import get_meeting
+
+        with dictation._lock:
+            saved = dict(dictation._state)
+        audio = np.full(dictation.SR * 3, 0.1, dtype=np.float32)
+        made = []
+        real = dictation.save_unrecognized
+        try:
+            with dictation._lock:
+                dictation._chunks[:] = [audio]
+            with mock.patch.object(dictation, "recognize", side_effect=RuntimeError("Субтитры остановлены: процесс не отвечает")), \
+                    mock.patch.object(dictation.threading, "Thread", side_effect=lambda target, args=(), **k: mock.Mock(
+                        start=lambda: made.append(target(*args)))):
+                dictation._finish(type_out=False)
+        finally:
+            with dictation._lock:
+                dictation._state.clear()
+                dictation._state.update(saved)
+        self.assertIs(real, dictation.save_unrecognized)
+        self.assertEqual(len(made), 1)
+        m = get_meeting(made[0])
+        self.assertEqual((m["status"], m["source"]), ("failed", "dictation"))
+        self.assertIn("не распознана", m["error_message"])
+        self.assertTrue(m["media_path"].endswith(".wav"))
+
+
 class DictationTranslateTest(unittest.TestCase):
     def setUp(self):
         init_db()

@@ -50,6 +50,13 @@ class NamesInSummaryTest(unittest.TestCase):
         for t in ("Мацулевичу всё", "Москва и Марс", "Марина пришла", "Петров тоже", "Петербург", "Александра отметила"):
             self.assertEqual(fix(t), t)
 
+    def test_the_other_gender_of_a_surname_is_no_typo(self):
+        # found in a review: «Кузнецов» beside the participant «Анна Кузнецова» was written «Кузнецовов»
+        fix = lambda t: people.fix_name_typos(t, ["Анна Кузнецова", "Ольга Мартынова", "Иван Соколов"])  # noqa: E731
+        for t in ("Кузнецов подготовит отчёт", "Мартынову передать", "Соколова согласовала"):
+            self.assertEqual(fix(t), t)
+        self.assertEqual(fix("Кузнецвой передать"), "Кузнецовой передать")  # a real typo is still put right
+
     def test_the_summary_is_told_who_was_there_and_its_answer_put_right(self):
         sent = []
         llm = mock.Mock(max_chars=100000, label="m")
@@ -78,6 +85,15 @@ class NamesInSummaryTest(unittest.TestCase):
         self.assertIn("Ксения Белкина", sent[0])  # the other contacts follow (a misheard name can still match)
         self.assertEqual(out, "Дмитрий Кравченко проверит.")
 
+
+    def test_a_short_name_of_another_person_is_not_written_out(self):
+        # found in a review: with the contact «Максим Орлов» (also «Макс»), «Макс Петров» became «Максим Орлов Петров»
+        # and the other Max's later «Макс сказал» became «Максим Орлов»
+        rows = [{"name": "Максим Орлов", "kind": "person", "aliases": ["Макс"]}]
+        text = "Макс Петров: подготовить отчёт. Макс сказал, что успеет."
+        self.assertEqual(people.expand_names(text, rows), text)
+        self.assertEqual(people.expand_names("Макс Орлов подготовит отчёт. Макс молодец", rows),
+                         "Максим Орлов подготовит отчёт. Максим Орлов молодец")
 
     def test_a_contacts_short_name_is_written_out_in_full(self):
         # asked by the user: «Дима» merged into «Дмитрий Орлов» is written as the full name in the analysis

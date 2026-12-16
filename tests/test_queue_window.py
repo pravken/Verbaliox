@@ -4,6 +4,7 @@
 import tests  # noqa: F401 - keeps the real user data out of reach (see tests/__init__.py)
 import functools
 import threading
+import time
 import unittest
 from datetime import datetime
 from unittest import mock
@@ -495,15 +496,18 @@ class HeldIsNotProcessingTest(unittest.TestCase):
         # still held: queued neither by itself nor by the check after a meeting
         self.assertFalse(transcriber.enqueue_analysis_job(mid))
         self.assertFalse(transcriber.is_job_active(mid))
-        meeting_guard.check(now=10000.0)
-        meeting_guard.check(now=10000.0 + meeting_guard.QUIET_SEC + 1)
+        # the times from now: the guard's own loop (started by a test before, with a TestClient) looks with the real
+        # clock and may set «quiet since» to now; from a fixed 10000 the quiet never came (failed on Windows CI)
+        base = time.time()
+        meeting_guard.check(now=base)
+        meeting_guard.check(now=base + meeting_guard.QUIET_SEC + 1)
         self.assertFalse(transcriber.is_job_active(mid))
         # an asked one is not held
         other = self._meeting()
         self.assertTrue(transcriber.enqueue_analysis_job(other, True))
         self.assertEqual(transcriber.park_window_analyses(), [])
         self.window = {}
-        meeting_guard.check(now=10000.0 + meeting_guard.QUIET_SEC + 30)
+        meeting_guard.check(now=base + meeting_guard.QUIET_SEC + 30)
         self.assertTrue(transcriber.is_job_active(mid))
 
     def test_an_analysis_queued_while_the_window_opened_for_a_moment_is_parked(self):

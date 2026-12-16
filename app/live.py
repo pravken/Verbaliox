@@ -146,7 +146,9 @@ class _CaptionWorker:
             self.stderr_tail = (self.stderr_tail + [text])[-20:]
 
     def transcribe(self, audio: np.ndarray, lang: Optional[str],
-                   known: Optional[str] = None) -> Tuple[List[_Seg], Optional[str], float]:
+                   known: Optional[str] = None, answer_sec: float = 0.0) -> Tuple[List[_Seg], Optional[str], float]:
+        """answer_sec: how long the answer may take (a dictation of minutes on the processor); WORKER_ANSWER_SEC for a
+        caption window."""
         pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes()
         with self.lock:
             for attempt in range(2):
@@ -159,7 +161,7 @@ class _CaptionWorker:
                     self.proc.stdin.write((json.dumps(head, ensure_ascii=False) + "\n").encode())
                     self.proc.stdin.write(pcm)
                     self.proc.stdin.flush()
-                    line = self._readline(WORKER_ANSWER_SEC)
+                    line = self._readline(max(WORKER_ANSWER_SEC, answer_sec))
                     if not line:
                         raise RuntimeError("процесс распознавания завершился")
                     res = json.loads(line)
@@ -205,12 +207,20 @@ class _CaptionWorker:
                 pass
             self.proc = None
 
+    def _idle(self) -> bool:
+        return self.proc is not None and not has_sessions() and time.time() - self.last_used > WORKER_IDLE_SEC
+
     def _reaper(self) -> None:
         while True:
             time.sleep(15)
-            active = has_sessions()
-            if self.proc is not None and not active and time.time() - self.last_used > WORKER_IDLE_SEC:
-                with self.lock:
+            self._reap()
+
+    def _reap(self) -> None:
+        if self._idle():
+            with self.lock:
+                # asked again under the lock: a dictation holding it meanwhile used the worker, and it was killed right
+                # after (its Whisper model loaded again for the next one: found in a review)
+                if self._idle():
                     self._kill()
 
 
@@ -749,7 +759,9 @@ class LiveSession:
             now = self._version
             if version is not None:
                 lines = [ln for ln in self.lines[-RECENT_LINES:] if self._changed.get(ln["id"], 0) > version]
-                translations = {ln["id"]: ln["translation"] for ln in lines if ln["translation"]}
+                # an empty one too: a line whose own translation went to the whole sentence on a later line
+                # (live_translate._whole_sentence) shows none
+                translations = {ln["id"]: ln["translation"] for ln in lines if ln["translation"] is not None}
                 targets = {ln["id"]: ln.get("target") for ln in lines if ln.get("target")}
             else:
                 recent = self.lines[-RECENT_LINES:]

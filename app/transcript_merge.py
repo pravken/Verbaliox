@@ -296,12 +296,33 @@ def merge(versions: Dict[str, Dict[str, Any]], lang: str, chat: Optional[Callabl
     for p in places:
         by_seg.setdefault(p.seg, []).append(p)
     out_segments = []
+    def gap_alts(p: _Place, word: str, before: bool) -> List[Dict[str, Any]]:
+        """The variants of a disputed place left empty, as the word beside it with and without them: «вчера» that
+        one model heard between «пошли» and «домой» is chosen at «домой» as «вчера домой»."""
+        return [{"text": " ".join(x for x in ((p.text(o), word) if before else (word, p.text(o))) if x),
+                 "models": opt["models"]} for o, opt in p.options.items()]
+
+    def gap_hint(p: _Place, alts: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """The marks of a disputed word (who picked the variant shown) for the word that carries a gap's variants."""
+        out: Dict[str, Any] = {"alts": alts, "by": "llm" if p.by_llm else "rank"}
+        if not p.by_llm:
+            out["by_model"] = next((m for m in models if m in p.options[p.choice]["models"]), "")
+        return out
+
     for si, seg in enumerate(base_segments):
         words: List[Dict[str, Any]] = []
+        gap: Optional[_Place] = None  # a disputed place whose chosen variant is no word (found in a review: its variants
+        # were shown nowhere though it was counted as disputed): they go to the next word, or the last one
         for p in by_seg.get(si, []):
             toks = p.options[p.choice]["toks"]
+            if p.disputed and not toks:
+                gap = gap or p
+                continue
             for k, t in enumerate(toks):
                 w = {"word": " " + t.surface, "start": round(t.start, 2), "end": round(t.end, 2), "prob": 1.0}
+                if gap is not None and k == 0 and not p.disputed:
+                    w.update(gap_hint(gap, gap_alts(gap, t.surface, True)))
+                    gap = None
                 if p.disputed and k == 0:
                     w["alts"] = [{"text": p.text(o), "models": opt["models"]} for o, opt in p.options.items()]
                     # Who picked the variant shown (the hint above the word says it): the analysis model
@@ -312,6 +333,8 @@ def merge(versions: Dict[str, Dict[str, Any]], lang: str, chat: Optional[Callabl
                     if len(toks) > 1:
                         w["span"] = len(toks)
                 words.append(w)
+        if gap is not None and words and not words[-1].get("alts"):
+            words[-1].update(gap_hint(gap, gap_alts(gap, words[-1]["word"].strip(), False)))
         text = "".join(w["word"] for w in words).strip()
         if text:
             out_segments.append({**{k: v for k, v in seg.items() if k not in ("words", "text")}, "text": text, "words": words})

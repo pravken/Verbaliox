@@ -203,6 +203,9 @@ class HomeApiTest(unittest.TestCase):
         self.assertEqual(evs[0]["recording"]["id"], m["id"])
         self.assertIsNone(evs[1]["recording"])
         self.assertEqual(c.get("/api/calendar/day", params={"start": "2026-10-24T18:00", "end": "2026-10-24T09:00"}).status_code, 400)
+        # a time with its zone: read as local time, not a 500 (found in a review)
+        with mock.patch.object(calendar_ics, "events", return_value=calendar_ics.parse(ICS)):
+            self.assertEqual(c.get("/api/calendar/day", params={"start": "2026-10-24T09:00+03:00", "end": "2026-10-24T18:00"}).status_code, 200)
 
     def test_calendar_day_gives_the_recordings_made_outside_its_meetings(self):
         """A day gone by shows on its timeline the recordings made that day outside any meeting, not the meetings' own."""

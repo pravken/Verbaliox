@@ -18,6 +18,59 @@ class CancelWaitingTest(unittest.TestCase):
         database.init_db()
         tests.idle_queue()  # the jobs other tests left in the queue: these count on an empty one
 
+    def test_a_queued_status_is_written_before_a_cancel_can_see_the_job(self):
+        """Found in a review: the status of a job queued was written after its entry was published; a cancel in between
+        wrote «cancelled» and the late write put «translating» back on a recording with no job. It is written under
+        the lock the entry is added by."""
+        mid = database.create_meeting("Перевод", "t.wav", "t.wav")["id"]
+        database.update_meeting_progress(mid, status="completed")
+        held, gate = [], threading.Event()
+        real = transcriber.update_meeting_progress
+
+        def watch(meeting_id, **kw):
+            if kw.get("status") == "translating":
+                held.append(transcriber._jobs_lock.locked())
+            return real(meeting_id, **kw)
+
+        with mock.patch.object(transcriber, "update_meeting_progress", watch), \
+                mock.patch.dict(transcriber._SIDE_JOB_NAMES, {len: ("перевод", "Перевод отменён")}), \
+                mock.patch.object(transcriber, "_run_pending_exports"):
+            busy = transcriber._executor.submit(gate.wait, 5, priority=-5)
+            try:
+                self.assertTrue(transcriber._enqueue_side_job(mid, "translate", "en", "translating", "Перевод в очереди...", len))
+                self.assertTrue(transcriber.cancel_waiting(mid))
+            finally:
+                gate.set()
+            busy.result(5)
+            transcriber._executor.submit(lambda: None, priority=9).result(5)
+        self.assertEqual(held, [True])
+        self.assertEqual(database.get_meeting(mid)["status"], "completed")  # given back by the cancel, not «translating»
+
+    def test_stop_all_stops_an_analysis_still_waiting(self):
+        """«Остановить и выгрузить всё» while an analysis waits: it does not load the model and run once its turn comes
+        (found in a review: the runner looks at the cancel only after its work, which loaded Ollama again)."""
+        mid = database.create_meeting("Ждёт анализа", "w.wav", "w.wav")["id"]
+        database.update_meeting_progress(mid, status="completed", stage_text="Готово")
+        gate, ran = threading.Event(), []
+
+        def runner(meeting_id):
+            ran.append(meeting_id)
+            return "Анализ готов"
+
+        with mock.patch.dict(transcriber._SIDE_JOB_NAMES, {runner: ("анализ", "Анализ отменён")}), \
+                mock.patch.object(transcriber, "_run_pending_exports"):
+            busy = transcriber._executor.submit(gate.wait, 5, priority=-5)
+            try:
+                self.assertTrue(transcriber._enqueue_side_job(mid, "analysis", "", "summarizing", "Анализ в очереди...", runner))
+                self.assertEqual(transcriber.stop_all_jobs(), 1)
+            finally:
+                gate.set()
+            busy.result(5)
+            transcriber._executor.submit(lambda: None, priority=9).result(5)
+        self.assertEqual(ran, [])
+        m = database.get_meeting(mid)
+        self.assertEqual((m["status"], m["stage_text"]), ("completed", "Анализ отменён"))
+
     def test_a_waiting_job_leaves_the_queue_at_once_and_never_runs(self):
         database.init_db()
         a = database.create_meeting("Первая", "a.wav", "a.wav")["id"]
