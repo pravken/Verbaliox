@@ -2907,10 +2907,17 @@ await step('caption models not downloaded', async () => {
       studioNeedSeen.dismissed = {};
       studioTranslateModelsChanged();
     });
-    await until(() => !document.getElementById('st-need-hint').classList.contains('hidden'), 'the callout of the missing model is not shown');
-    const hint = await page.evaluate(() => [document.getElementById('st-need-hint-text').textContent,
-      !document.getElementById('st-models-need').classList.contains('hidden'), document.getElementById('st-models-pill').title]);
-    expect(hint[0].includes('Hy-MT3 1.8B') && hint[1] && hint[2].includes('Hy-MT3 1.8B'), `the callout or the chip's mark is wrong: ${hint}`);
+    // the callout, the chip's mark and its tooltip as they settle: the list of the models (routed above) may answer after
+    // the first drawing, which used the one read before (failed once on CI: the mark read in between)
+    const hintNow = () => page.evaluate(() => [document.getElementById('st-need-hint-text').textContent,
+      !document.getElementById('st-models-need').classList.contains('hidden'), document.getElementById('st-models-pill').title,
+      !document.getElementById('st-need-hint').classList.contains('hidden')]);
+    await until(() => !document.getElementById('st-need-hint').classList.contains('hidden')
+      && !document.getElementById('st-models-need').classList.contains('hidden')
+      && document.getElementById('st-models-pill').title.includes('Hy-MT3 1.8B'), 'the callout of the missing model is not shown')
+      .catch(async e => { throw new Error(`${e.message}: ${await hintNow()}`); });
+    const hint = await hintNow();
+    expect(hint[0].includes('Hy-MT3 1.8B') && hint[1] && hint[2].includes('Hy-MT3 1.8B') && hint[3], `the callout or the chip's mark is wrong: ${hint}`);
     await page.click('#st-need-hint .tb-rec-hint-x');
     await gone('#st-need-hint', '✕ did not hide the callout');
     expect(await page.isVisible('#st-models-need'), 'the mark went with the callout');
