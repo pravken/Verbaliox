@@ -5849,6 +5849,21 @@ await step('work modes: a time typed in the schedule', async () => {
     expect(ok, `the time typed was not saved as typed: ${JSON.stringify(await ru.evaluate(() => wmMode('rec').rules.schedule))}`);
     const saved = await ru.evaluate(() => fetch('/api/work-modes').then(r => r.json()).then(d => d.modes.find(m => m.id === 'rec').rules.schedule[0]));
     expect(saved && saved.from === '09:30', `the server keeps: ${JSON.stringify(saved)}`);
+    // the answer to the first field's save comes while the second is typed in: the editor drawn again took that field and
+    // saved it half typed («01:00» of «1745»; found on a PC)
+    await ru.route('**/api/work-modes/rec', async r => { await new Promise(x => setTimeout(x, 400)); await r.continue(); });
+    await ru.locator('#modal-modes .wm-time').first().focus();
+    await ru.keyboard.type('0815A');
+    await ru.locator('#modal-modes .wm-time').nth(1).focus();
+    await ru.keyboard.type('05', { delay: 50 });
+    await ru.waitForTimeout(900);
+    await ru.keyboard.type('45P', { delay: 50 });
+    const second = await ru.locator('#modal-modes .wm-time').nth(1).evaluate(e => e.value);
+    await ru.evaluate(() => document.activeElement.blur());
+    const both = await ru.waitForFunction(() => { const x = wmMode('rec').rules.schedule[0] || {}; return x.from === '08:15' && x.to === '17:45'; },
+      null, { timeout: 5000 }).then(() => true, () => false);
+    expect(second === '17:45' && both, `the second time, typed while the first was saved: ${second}, ${JSON.stringify(await ru.evaluate(() => wmMode('rec').rules.schedule))}`);
+    await ru.unroute('**/api/work-modes/rec');
   } finally {
     await ru.evaluate(async () => { document.activeElement && document.activeElement.blur(); await new Promise(r => setTimeout(r, 200));
       await wmSave({ rules: { schedule: [], title: [], people: [] } }); }).catch(() => {});

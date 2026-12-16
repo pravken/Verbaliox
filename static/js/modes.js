@@ -512,11 +512,21 @@ function wmRow(label, cap, ctl, attrs = '') {
 
 // A part of the editor drawn again (a save, the server's «work_mode» event) only when it changed, with the focus kept
 // on the same control and the text being typed in a field kept (found in the audit: the focus went to the page and a
-// name half typed was lost when another change was saved meanwhile)
+// name half typed was lost when another change was saved meanwhile).
+// A time field being typed in is not drawn again until it is left: a half-typed time has no value to carry over, and
+// the field removed saved what it had (found on a PC: «0930», Tab, «1745» — the answer to the first save came after
+// the «1», and «01:00» was saved)
 function wmDraw(box, html) {
   if (box.dataset.html === html) return;
   const all = () => [...box.querySelectorAll('input, select, button, textarea')];
   const a = document.activeElement, at = box.contains(a) ? all().indexOf(a) : -1;
+  if (at >= 0 && a.type === 'time') {
+    if (!a.dataset.later) {
+      a.dataset.later = '1';
+      a.addEventListener('blur', () => { delete a.dataset.later; setTimeout(renderModesEditor); }, { once: true });
+    }
+    return;
+  }
   const typed = at >= 0 && a.tagName === 'INPUT' && a.value !== a.defaultValue ? { v: a.value, s: a.selectionStart, e: a.selectionEnd } : null;
   box.innerHTML = html;
   box.dataset.html = html;
