@@ -682,7 +682,7 @@ function mediaErrorText(err, what = 'mic') {
 
 // A recording that could not start: the reason and a way to the recording settings (one place for the
 // studio, the red button of the top bar and the microphone tests)
-async function showMediaError(err, what = 'mic') {
+async function showMediaError(err, what = (err && err.capture) || 'mic') {
   console.warn('media:', err);
   const go = await confirmDialog(t('recErrTitle'), mediaErrorText(err, what), t('recErrOpenSettings'), false, { cancel: t('close') });
   if (go) openModal('settings', 'record');

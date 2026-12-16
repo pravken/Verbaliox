@@ -3893,20 +3893,30 @@ await step('a failed capture start frees the microphone', async () => {
     md.getDisplayMedia = async () => { shared++; throw new DOMException('cancelled', 'NotAllowedError'); };
     try {
       let failed = false;
-      try { await buildCaptureStream('both', ''); } catch (e) { failed = true; }
+      let said = '';
+      try { await buildCaptureStream('both', ''); } catch (e) {
+        failed = true;
+        // the refusal is the screen's, not «no access to the microphone» (found on a PC)
+        showMediaError(e);
+        await new Promise(r => setTimeout(r, 300));
+        const dlg = [...document.querySelectorAll('[role="dialog"]')].filter(d => d.innerText.includes(t('recErrTitle'))).pop();
+        said = dlg ? dlg.innerText : '';
+        [...(dlg ? dlg.querySelectorAll('button') : [])].find(x => x.textContent.trim() === t('close'))?.click();
+      }
       const live = opened.flatMap(s => s.getTracks()).filter(tr => tr.readyState === 'live').length;
       // the check of the sound with the default preset («Звонок»: both sources)
       const before = shared;
       const got = await buildCaptureStream('both', '', true);
       got.acquiredStreams.forEach(s => s.getTracks().forEach(tr => tr.stop()));
       got.ctx.close();
-      return { failed, live, shared: shared - before };
+      return { failed, live, shared: shared - before, screen: said.includes(t('recErrScreenDenied')), said };
     } finally {
       [md.getUserMedia, md.getDisplayMedia] = keep;
     }
   });
   expect(r.failed && r.live === 0, `the microphone after a failed start: ${JSON.stringify(r)}`);
   expect(r.shared === 0, `a screen share was asked: ${JSON.stringify(r)}`);
+  expect(r.screen, `the refused screen share is told as: ${r.said}`);
 });
 
 // No new recording starts while the one before is still being saved (by any way: the studio, the bar, a call, the

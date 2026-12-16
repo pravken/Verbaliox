@@ -128,7 +128,7 @@ async function captureInto(ctx, dest, acquiredStreams, sources, needMic, needSys
         noiseSuppression: false,
         autoGainControl: false
       }
-    });
+    }).catch(e => { e.capture = 'screen'; throw e; });  // its refusal was shown as one of the microphone (found on a PC)
     acquiredStreams.push(sysStream);
     sysStream.getVideoTracks().forEach(vt => vt.stop());
     if (sysStream.getAudioTracks().length === 0) {
