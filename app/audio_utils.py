@@ -60,6 +60,11 @@ def extract_audio_16k_mono(
     start / duration (seconds): only that part of the file is decoded.
     """
     out_path = Path(output_wav_path)
+    if not find_tool("ffmpeg"):  # nothing written: a file there already stays (a sound kept from before)
+        raise RuntimeError(
+            "FFmpeg не найден. Установите его в Настройках (кнопка «Скачать FFmpeg») "
+            "или добавьте ffmpeg в PATH."
+        )
     try:
         return _extract(input_media_path, out_path, enhance_audio, denoise, loudnorm, check_cancel, start, duration)
     except BaseException:
@@ -76,11 +81,6 @@ def _extract(input_media_path, out_path: Path, enhance_audio, denoise, loudnorm,
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     creation_flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
-    if not find_tool("ffmpeg"):
-        raise RuntimeError(
-            "FFmpeg не найден. Установите его в Настройках (кнопка «Скачать FFmpeg») "
-            "или добавьте ffmpeg в PATH."
-        )
 
     # denoise / loudnorm (None: as enhance_audio): the two parts of the cleanup
     chain = ",".join(f for f, on in ((VOICE_DENOISE_FILTER, enhance_audio if denoise is None else denoise),

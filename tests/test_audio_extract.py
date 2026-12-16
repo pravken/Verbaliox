@@ -48,6 +48,14 @@ class PartialExtractionTest(unittest.TestCase):
                 audio_utils.extract_audio_16k_mono("in.m4a", self.out)
         self.assertFalse(self.out.exists())
 
+    def test_without_ffmpeg_a_file_there_already_stays(self):
+        # found on CI: a job without FFmpeg removed the 16 kHz sound kept from before (nothing was written over it)
+        self.out.write_bytes(b"RIFF" + b"\0" * 5000)
+        with mock.patch.object(audio_utils, "find_tool", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "FFmpeg не найден"):
+                audio_utils.extract_audio_16k_mono("in.m4a", self.out)
+        self.assertTrue(self.out.exists())
+
     def test_a_done_extraction_is_kept(self):
         def run(cmd, flags, check_cancel):
             Path(cmd[-1]).write_bytes(b"RIFF" + b"\0" * 5000)
