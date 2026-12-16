@@ -627,7 +627,8 @@ class LibraryScopeTest(unittest.TestCase):
                 mock.patch.object(library_qa, "full_fragments", return_value=many), \
                 mock.patch("app.ollama_client._ollama_chat", side_effect=["да", "Ответ [1]."]) as chat:
             res = library_qa.ask_library("а подробнее?", meeting_ids=meeting_ids_in_folder(folder["id"]), history=history)
-        self.assertEqual(res["mode"], "full")
+        # the whole scope does not fit beside the conversation: searched, not cut while said whole (a review)
+        self.assertEqual(res["mode"], "search")
         self.assertLessEqual(len(chat.call_args[0][3]), library_qa.FULL_MODE_MAX_CHARS + 4000 + 200)
 
     def test_a_follow_up_gets_the_conversation(self):
