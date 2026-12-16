@@ -6,6 +6,111 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 Описание каждой версии берётся отсюда в страницу релиза (раздел с её номером): сначала английский, затем
 русский. Бета-версии (`vX.Y.Z-beta.N`) показывают раздел своей будущей версии.
 
+## 0.9.19 — English
+
+A version of reliability: about forty fixes found by a review of the whole program and a check on a PC.
+
+### Live translation
+
+- **A sentence said with pauses is translated whole.** A pause ends a caption line, so such a sentence came as pieces
+  translated one by one. Each line is still translated at once; when the sentence ends, it is translated again as a
+  whole and the full translation stands on its last line (2.7 chrF points closer to a reference translation in our
+  measure; on a video card it arrives 0.3–0.5 s after the line).
+- Drafts that a slow model on the processor cannot translate in time are turned off instead of keeping it busy.
+
+### Nothing lost
+
+- An empty or cut answer of the analysis model no longer **removes the tasks of a recording** or saves an empty overview.
+- After a crash, an analysis of a cancelled recording no longer makes it «done» (its sound could then be deleted by
+  the retention setting).
+- **A long dictation** is given time to be recognized; one that still fails is kept in «Recordings» with its sound.
+- With the clipboard busy (a remote desktop, a clipboard manager) a dictation is typed as keys and the copied text
+  stays.
+- The notes of an unfinished recording are not copied into the next one; a new recording does not start while the
+  last one is being saved.
+- **Installer:** moving the program no longer deletes a shared old folder (such as `D:\Tools`).
+- «Retry» of a download by link uses the whole link; without FFmpeg a sound file already there is kept.
+
+### The right recording, the right time
+
+- «Undo», edits and sections of the analysis stay with their recording when another one is opened meanwhile; a title
+  being typed is not reset; a chapter clicked before the sound loaded does not move the next recording.
+- **Work modes:** times typed in a schedule are saved as typed, both of them; in the Russian interface the time fields
+  have 24 hours on an English Windows too.
+- «в пятницу на следующей неделе» is that Friday, not Monday; «пусто» from the model is an empty field.
+- **Calendar:** «every weekday», «on the 1st and 15th», «the last day of the month» and «the second Sunday of March»
+  are read right.
+- Names in the analysis: a short name of another person is not written out as a contact's, and the other gender of a
+  participant's surname is not «corrected».
+
+### Queue and processing
+
+- «Stop and unload everything» stops the analyses still waiting; «Pause» holds an analysis that was about to start.
+- A cancel in the queue is no longer overwritten by the job's status; what was recognized before a pause is kept while
+  the job waits for the captions.
+- A full disk is not taken for a failure of the video card; a finished recording does not turn «failed» by a cleanup
+  after it; half-written sound files are removed.
+- A question to the library on chosen recordings no longer cuts their transcripts silently.
+
+### Microphone, updates, interface
+
+- A headset that drops during a recording is said at once.
+- A cancelled screen share and a double check in the first-run wizard no longer leave the microphone in use; «Check
+  sound» opens no screen picker; a refused screen share is no longer called a microphone error.
+- The updater is started once, even if the window is closed right after «Restart now».
+- In the English interface the server's messages are in English, with no «[object Object]».
+
+## 0.9.19
+
+Версия надёжности: около сорока исправлений по ревью всей программы и проверке на ПК.
+
+### Живой перевод
+
+- **Предложение, сказанное с паузами, переводится целиком.** Пауза завершает строку субтитров, поэтому такое
+  предложение приходило кусками и переводилось по кускам. Каждая строка по-прежнему переводится сразу; когда
+  предложение закончилось, оно переводится ещё раз целиком, и полный перевод встаёт на его последнюю строку (в нашем
+  замере на 2,7 пункта chrF ближе к эталонному переводу; на видеокарте появляется через 0,3–0,5 с после строки).
+- Черновики, которые медленная модель на процессоре не успевает перевести, отключаются, а не держат её занятой.
+
+### Ничего не теряется
+
+- Пустой или оборванный ответ модели анализа больше **не удаляет задачи записи** и не сохраняет пустой обзор.
+- После сбоя анализ отменённой записи больше не делает её «готово» (иначе её звук мог удалиться по правилу хранения).
+- **Длинной диктовке** хватает времени на распознавание; если оно всё же не удалось, диктовка сохраняется
+  в «Записях» со звуком.
+- При занятом буфере обмена (удалённый рабочий стол, менеджер буфера) диктовка печатается клавишами, скопированное
+  остаётся.
+- Заметки незаконченной записи не переходят в следующую; новая запись не начинается, пока сохраняется предыдущая.
+- **Установщик:** перенос программы больше не удаляет общую старую папку (например, `D:\Tools`).
+- «Повторить» загрузку по ссылке берёт ссылку целиком; без FFmpeg уже готовый звук не удаляется.
+
+### Та запись и то время
+
+- «Отменить», правки и разделы анализа остаются у своей записи, даже если успели открыть другую; набираемое название
+  не сбрасывается; глава, выбранная до загрузки звука, не перематывает следующую запись.
+- **Режимы работы:** набранное время в расписании сохраняется как набрано, оба поля; в русском интерфейсе поля времени
+  24-часовые и на английской Windows.
+- «В пятницу на следующей неделе» — это пятница, а не понедельник; «пусто» от модели — пустое поле.
+- **Календарь:** верно читаются «по будням», «1-го и 15-го», «последний день месяца» и «второе воскресенье марта».
+- Имена в анализе: короткое имя другого человека не разворачивается в имя контакта, другая форма фамилии участника не
+  «исправляется».
+
+### Очередь и обработка
+
+- «Остановить и выгрузить всё» останавливает и ждущие анализы; «Пауза» держит анализ, который только собирался начаться.
+- Отмена в очереди больше не затирается статусом задачи; распознанное до паузы сохраняется, пока задача ждёт субтитров.
+- Полный диск не принимается за сбой видеокарты; готовая запись не становится «ошибкой» из-за уборки после неё;
+  недописанные звуковые файлы удаляются.
+- Вопрос к библиотеке по выбранным записям больше не обрезает расшифровки молча.
+
+### Микрофон, обновления, интерфейс
+
+- Об отключившейся во время записи гарнитуре программа сообщает сразу.
+- Отмена выбора экрана и двойная проверка в мастере первого запуска больше не оставляют микрофон занятым; «Проверить
+  звук» не открывает выбор экрана; отказ от показа экрана больше не называется ошибкой микрофона.
+- Установщик обновления запускается один раз, даже если сразу закрыть окно после «Перезапустить сейчас».
+- В английском интерфейсе сообщения сервера — на английском, без «[object Object]».
+
 ## 0.9.18 — English
 
 ### Fewer buttons, one panel each
