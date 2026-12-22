@@ -16,8 +16,9 @@ nvidia-cublas-cu12
 nvidia-cudnn-cu12>=9,<10
 speechbrain>=1.0.0
 # Nemotron 3 Diarization (who speaks when, app/nemotron_diar.py) runs through transformers (Apache-2.0);
-# its model class arrived in 5.23
-transformers>=5.23.0,<6
+# its model class arrived in 5.23; 5.25 fixes CVE-2026-145808. Python 3.11 only (transformers 5.23+ needs it): a
+# Python 3.10 environment of an older version's updater goes without it until the app moves itself to 3.11
+transformers>=5.25.0,<6 ; python_version >= "3.11"
 scikit-learn>=1.5.0
 scipy>=1.13.0
 soundfile>=0.12.1
