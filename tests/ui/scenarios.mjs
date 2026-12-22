@@ -942,7 +942,9 @@ await step('dictionary section', async () => {
   await page.fill('#settings-dict-variants', 'пиксель студия');
   await page.fill('#settings-dict-cat', 'Компании');
   await page.click('#settings-dict-add');
-  await sleep(600);
+  // the word is saved and the list read again (two requests): waited for, not a fixed pause (a slow runner of CI)
+  await page.waitForFunction(() => [...document.querySelectorAll('#dc-words .dc-row:not(.dc-thead)')]
+    .some(x => x.textContent.includes('Пиксель-Студио')), null, { timeout: 8000 }).catch(() => {});
   const r = await page.evaluate(() => ({
     row: [...document.querySelectorAll('#dc-words .dc-row:not(.dc-thead)')].some(x => x.textContent.includes('Пиксель-Студио') && x.textContent.includes('пиксель студия')),
     group: [...document.querySelectorAll('#dc-words .dc-filters button')].some(b => b.textContent.includes('Компании')),
