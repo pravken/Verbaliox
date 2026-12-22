@@ -144,11 +144,15 @@ class NoGapBetweenTranscriptionAndAnalysisTest(unittest.TestCase):
             idle_unload.touch("gemma4:e4b")  # the analysis model asked from the job
             seen["keep_alive"] = idle_unload.ollama_keep_alive()
 
+        # the queue of this test alone, and the mark seen as it is made: a background thread left by another test
+        # (a preload, a touch) changed the shared state between the end of the job and the check (a Windows run)
         with mock.patch.object(transcriber, "_process_meeting_job", side_effect=job), \
                 mock.patch.object(transcriber, "release_whisper_model"), \
                 mock.patch("app.asr_onnx.release_gpu"), \
                 mock.patch("app.pending_exports.process"), \
-                mock.patch.object(transcriber, "_publish_queue_changed"):
+                mock.patch.object(transcriber, "_publish_queue_changed"), \
+                mock.patch.object(transcriber, "_queue", []), mock.patch.object(transcriber, "_preloading", False), \
+                mock.patch.object(idle_unload, "work_done", wraps=idle_unload.work_done) as done:
             with transcriber._jobs_lock:
                 transcriber._active_jobs.add(mid)
                 transcriber._queue_add(mid, "transcribe")
@@ -157,8 +161,7 @@ class NoGapBetweenTranscriptionAndAnalysisTest(unittest.TestCase):
         self.assertFalse(seen["unloaded"])
         self.assertNotIn("gemma4:e4b", idle_unload._interactive)  # a queued job's use is no question of the user
         self.assertEqual(seen["keep_alive"], f"{idle_unload.BACKGROUND_KEEP_ALIVE_MIN}m")
-        self.assertIsNotNone(idle_unload._after_work)  # the queue empty: the minute starts now
-        self.assertEqual(idle_unload._after_work[1], "the processing finished")
+        done.assert_called_with("the processing finished")  # the queue empty: the minute starts now
         idle_unload._after_work = None
 
     def test_no_mark_while_another_job_waits(self):
