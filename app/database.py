@@ -197,6 +197,7 @@ def init_db() -> None:
             # live_translate_to and live_speed (the studio's translation and «Качество / Скорость») have no default:
             # absent until chosen, so the page takes the choice an earlier version kept in its localStorage once
             "vad_filter": "true",
+            "language_guard": "true",  # a language chosen by hand is checked on the first minute (app/speech_route.py)
             "audio_enhance": "true",
             "clean_fillers": "true",
             "ui_level": "full",  # «Всё»; «Основное» (basic) is chosen in the rail or the first-run wizard

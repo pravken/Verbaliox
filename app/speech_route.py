@@ -39,18 +39,47 @@ OTHER_CYRILLIC = set("іїєґўђћљњџјѓќѕәғқңөұүһҳҷӣӯҙҫҡ
 MIN_LANG_PROBABILITY = 0.5
 
 
-def lang_of_text(text: str) -> Optional[str]:
+# The check of a language chosen by hand (guarded_language) changes it only on a clear answer: this share of the
+# letters in one script, and Whisper this sure
+SURE_SHARE = 0.8
+SURE_PROBABILITY = 0.8
+
+
+def lang_of_text(text: str, sure: bool = False) -> Optional[str]:
     """"ru", another language, or None when there is too little text to tell. Ukrainian, Belarusian and
-    the like are written in Cyrillic too: their own letters keep them away from the Russian model."""
+    the like are written in Cyrillic too: their own letters keep them away from the Russian model.
+    sure: None unless SURE_SHARE of the letters are in one script (a check of a language chosen by hand)."""
     letters = [ch for ch in text if ch.isalpha()]
     if len(letters) < 20:
         return None
     cyr = [ch for ch in letters if "Ѐ" <= ch <= "ӿ"]
-    if len(cyr) < len(letters) * 0.5:
+    share = len(cyr) / len(letters)
+    if sure and 1 - SURE_SHARE < share < SURE_SHARE:
+        return None
+    if share < 0.5:
         return "other"
     if any(ch in OTHER_CYRILLIC for ch in cyr):
         return "other"
     return "ru"
+
+
+# Languages written in Cyrillic besides Russian: speech in them may read as Russian, the check leaves them as chosen
+CYRILLIC_LANGS = {"uk", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt", "ba"}
+
+
+def guarded_language(chosen: Optional[str], found: Optional[str]) -> Optional[str]:
+    """The language to recognize a recording in when the first minute clearly says another one than chosen by hand
+    (asked by the user: Russian chosen by default, an English meeting came out as Cyrillic nonsense from the Russian
+    model, and the other way round): "auto" for speech that is not Russian with Russian chosen, "ru" for Russian
+    speech with another language chosen; None to keep the choice. `found`: "ru", "other" or None (no clear answer)."""
+    chosen = (chosen or AUTO).strip()
+    if chosen in (AUTO, "mixed", "") or not found:
+        return None
+    if chosen == "ru" and found == "other":
+        return AUTO
+    if chosen != "ru" and chosen[:2] not in CYRILLIC_LANGS and found == "ru":
+        return "ru"
+    return None
 
 
 def resolve(settings: Dict[str, str], lang_setting: Optional[str],
