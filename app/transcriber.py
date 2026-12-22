@@ -2017,10 +2017,21 @@ def _batch_size_for(device: str, hw: Dict[str, Any]) -> int:
 AUTO_CHAPTERS_MIN_SEC = 600  # chapters are made by themselves for recordings this long
 
 
-def _detect_speech_language(wav_path: Path, main: str, device: str, compute_type: str) -> Optional[str]:
+def _model_hears(model: str, lang: str) -> bool:
+    """The model recognizes speech in `lang` ("auto": any language heard, so not a model for Russian only)."""
+    from app import asr_onnx
+
+    if not asr_onnx.is_onnx_model(model):
+        return True  # Whisper: every language
+    langs = asr_onnx.ONNX_MODELS.get(model, {}).get("languages") or []
+    return lang in langs if lang != "auto" else len(langs) > 1
+
+
+def _detect_speech_language(wav_path: Path, main: str, device: str, compute_type: str, sure: bool = False) -> Optional[str]:
     """The language of the first minute, heard by the main model (app/speech_route.py): Whisper names
     it, GigaAM / Parakeet write text whose letters show it. None when it cannot tell (too little
-    speech, the model not downloaded: it is not fetched only for this)."""
+    speech, the model not downloaded: it is not fetched only for this). sure: None unless the answer is clear
+    (the check of a language chosen by hand, speech_route.guarded_language)."""
     import soundfile as sf
 
     from app import asr_onnx, speech_route
@@ -2042,13 +2053,14 @@ def _detect_speech_language(wav_path: Path, main: str, device: str, compute_type
                                        gpu=onnx_gpu.gpu_for_job(main))
         finally:
             clip.unlink(missing_ok=True)
-        return speech_route.lang_of_text(" ".join(s["text"] for s in segs))
+        return speech_route.lang_of_text(" ".join(s["text"] for s in segs), sure=sure)
     if not is_whisper_model_installed(main):
         return None
     model, _ = _get_whisper_model(main, device, compute_type)  # kept: the recording likely needs it next
     _segments, info = model.transcribe(audio, language=None, vad_filter=True, beam_size=1)
     # Silence or music in the first minute: Whisper still names a language, with a low probability
-    if float(getattr(info, "language_probability", 0.0) or 0.0) < speech_route.MIN_LANG_PROBABILITY:
+    least = speech_route.SURE_PROBABILITY if sure else speech_route.MIN_LANG_PROBABILITY
+    if float(getattr(info, "language_probability", 0.0) or 0.0) < least:
         return None
     return "ru" if (info.language or "") == "ru" else "other"
 
@@ -2902,13 +2914,36 @@ def _process_meeting_job(meeting_id: int) -> None:
             update_meeting_fields(meeting_id, language_choice=lang_setting)
         from app import speech_route
 
+        # A language chosen by hand is checked on the first minute (setting language_guard): Russian chosen by default
+        # and an English meeting came out as Cyrillic nonsense from the Russian model, and the other way round (asked by
+        # the user). On a clear answer the language heard is taken; the choice stays for the next run
+        heard: Optional[str] = None
+        language_note = ""  # said in the recording's state at the end
+        if lang_setting not in ("auto", "mixed", "", None) and str(settings.get("language_guard") or "true").lower() != "false":
+            update_meeting_progress(meeting_id, stage_text="Проверка языка речи...")
+            try:
+                heard = _detect_speech_language(wav_path, speech_route.main_model(settings), device, compute_type, sure=True)
+            except Exception as e:  # the choice is kept: never worse than before the check
+                print(f"[speech_route] language not checked: {e}", flush=True)
+            _check_cancel(meeting_id)
+            corrected = speech_route.guarded_language(lang_setting, heard)
+            if corrected:
+                print(f"[speech_route] meeting {meeting_id}: «{lang_setting}» chosen, the first minute is "
+                      f"{'Russian' if heard == 'ru' else 'not Russian'}: recognized as {corrected}", flush=True)
+                language_note = ("выбран русский язык, речь не на русском: распознана по услышанному языку"
+                                 if corrected == "auto" else f"выбран язык {lang_setting.upper()}, речь на русском: "
+                                 "распознана как русская")
+                lang_setting = corrected
+                if model_name != speech_route.AUTO and not _model_hears(model_name, corrected):
+                    model_name = speech_route.AUTO  # a model for Russian only on speech that is not Russian
         if model_name == speech_route.AUTO:
             # The model for Russian or the main one, by the language of the speech (app/speech_route.py)
-            if speech_route.routing_on(settings) and lang_setting in ("auto", "", None):
+            if speech_route.routing_on(settings) and lang_setting in ("auto", "", None) and heard is None:
                 update_meeting_progress(meeting_id, stage_text="Определение языка речи...")
             model_name, routed_lang = speech_route.resolve(
                 settings, lang_setting,
-                lambda: _detect_speech_language(wav_path, speech_route.main_model(settings), device, compute_type))
+                (lambda: heard) if heard is not None else
+                (lambda: _detect_speech_language(wav_path, speech_route.main_model(settings), device, compute_type)))
             if routed_lang == "ru" and lang_setting in ("auto", "", None):
                 lang_setting = "ru"
             from app import asr_onnx as _onnx
@@ -3306,6 +3341,8 @@ def _process_meeting_job(meeting_id: int) -> None:
             notes = ["анализ отменён", *notes]
         if ensemble_note:
             notes = [ensemble_note, *notes]
+        if language_note:
+            notes = [language_note, *notes]
         if speakers_note:
             notes = [speakers_note, *notes]
         if marks_named:

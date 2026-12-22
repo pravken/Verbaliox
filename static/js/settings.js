@@ -239,6 +239,7 @@ ${t('modelsFolder')}: ${data.paths.models}`;
     document.getElementById('set-start-with-windows').checked = s.start_with_windows === 'true';
     document.getElementById('set-close-to-tray').checked = s.close_to_tray === 'true';
     document.getElementById('set-vad').checked = s.vad_filter !== 'false';
+    document.getElementById('set-language-guard').checked = s.language_guard !== 'false';
     // proc_*: one switch each (shared with the import window); before they were saved, both follow audio_enhance
     const sound = (key) => (s[key] ? s[key] !== 'false' : s.audio_enhance !== 'false');
     document.getElementById('set-proc-denoise').checked = sound('proc_denoise');
@@ -2759,6 +2760,7 @@ function settingsFormValues() {
     cpu_threads: document.getElementById('set-cpu-threads').value || 'auto',
     ...queueWhenPayload(),
     vad_filter: String(document.getElementById('set-vad').checked),
+    language_guard: String(document.getElementById('set-language-guard').checked),
     proc_denoise: String(document.getElementById('set-proc-denoise').checked),
     proc_loudnorm: String(document.getElementById('set-proc-loudnorm').checked),
     proc_leveling: String(document.getElementById('set-proc-leveling').checked),
@@ -3251,7 +3253,7 @@ const SETTINGS_RESET = {
     ['set-import-copy', 'import_copy', 'check'], ['set-ask-import', 'ask_import_params', 'check'], ['set-voice-filter', 'rec_voice_filter', 'check'],
     ['set-file-name-template', 'file_name_template', 'value'], ['set-date-folders', 'date_folders', 'value']],
   recognition: [['set-diarization', 'diarization_enabled', 'check'], ['set-voice-profiles', 'voice_profiles', 'check'],
-    ['set-vad', 'vad_filter', 'check'], ['set-proc-denoise', 'proc_denoise', 'check'], ['set-proc-loudnorm', 'proc_loudnorm', 'check'],
+    ['set-vad', 'vad_filter', 'check'], ['set-language-guard', 'language_guard', 'check'], ['set-proc-denoise', 'proc_denoise', 'check'], ['set-proc-loudnorm', 'proc_loudnorm', 'check'],
     ['set-proc-leveling', 'proc_leveling', 'check'], ['set-clean-fillers', 'clean_fillers', 'check'],
     ['set-onnx-gigaam-device', 'onnx_gigaam_device', 'value'],
     ['set-onnx-parakeet-device', 'onnx_parakeet_device', 'value'], ['set-asr-ensemble', 'asr_ensemble', 'check']],
@@ -3273,7 +3275,7 @@ const SETTINGS_DEFAULTS = {
   mem_reserve_ram: 'auto', mem_reserve_vram: 'auto',
   queue_when: 'always', queue_cpu_max: '30', queue_gpu_max: '30', queue_from: '19:00', queue_to: '08:00',
   live_whisper_model: 'auto', call_auto_record: 'false', meeting_follow: 'true', rec_echo_cancel: 'true', teams_captions: 'false', rec_sounds: 'true', import_copy: 'false', rec_voice_filter: 'true',
-  diarization_enabled: 'true', voice_profiles: 'true', vad_filter: 'true', proc_denoise: 'true', proc_loudnorm: 'true', proc_leveling: 'true', ask_import_params: 'true', clean_fillers: 'true', onnx_gpu: 'true', onnx_gigaam_device: 'auto', onnx_parakeet_device: 'auto', asr_ensemble: 'false',
+  diarization_enabled: 'true', voice_profiles: 'true', vad_filter: 'true', language_guard: 'true', proc_denoise: 'true', proc_loudnorm: 'true', proc_leveling: 'true', ask_import_params: 'true', clean_fillers: 'true', onnx_gpu: 'true', onnx_gigaam_device: 'auto', onnx_parakeet_device: 'auto', asr_ensemble: 'false',
   auto_summary: 'true', analysis_after_meetings: 'true', auto_title: 'true', analysis_lang: 'auto', summary_grounding: 'true', analysis_chain: 'true', auto_commitments: 'true', auto_chapters: 'true', semantic_search: 'false', dictionary_fuzzy: 'true', feature_suggest: 'true',
   live_translate_model_quality: '', live_translate_model_fast: '',
   work_day_start: '09:00', work_day_end: '18:00', meet_auto_all: 'false', meet_ask_inperson: 'true',  // as the controls show them

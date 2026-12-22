@@ -40,5 +40,20 @@ class SpeechRouteTest(unittest.TestCase):
         self.assertEqual(sr.lang_of_text("Сәлеметсіз бе, осы аптада не істегенімізден бастайық"), "other")  # Kazakh
 
 
+    def test_a_chosen_language_is_corrected_only_on_a_clear_answer(self):
+        g = sr.guarded_language
+        self.assertEqual(g("ru", "other"), "auto")  # Russian chosen, English heard
+        self.assertEqual(g("en", "ru"), "ru")  # English chosen, Russian heard
+        for chosen, found in (("ru", "ru"), ("en", "other"), ("ru", None), ("auto", "other"), ("mixed", "ru"),
+                              ("uk", "ru"), ("kk", "ru")):  # Cyrillic languages may read as Russian: kept
+            self.assertIsNone(g(chosen, found), (chosen, found))
+
+    def test_a_sure_answer_needs_most_letters_in_one_script(self):
+        mixed = "Давайте обсудим по проекту наши сроки, потом roadmap и deadline на следующую неделю"
+        self.assertEqual(sr.lang_of_text(mixed), "ru")
+        self.assertIsNone(sr.lang_of_text(mixed, sure=True))
+        self.assertEqual(sr.lang_of_text("Let us start with what we finished this week, then the plans", sure=True), "other")
+        self.assertEqual(sr.lang_of_text("Давайте начнём с того, что успели сделать за эту неделю", sure=True), "ru")
+
 if __name__ == "__main__":
     unittest.main()

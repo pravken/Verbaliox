@@ -430,6 +430,59 @@ if __name__ == "__main__":
 
 
 @unittest.skipIf(transcriber is None, "app dependencies not installed")
+class LanguageGuardJobTest(unittest.TestCase):
+    """A language chosen by hand is checked on the first minute (asked by the user: Russian chosen by default, an
+    English meeting came out as Cyrillic nonsense from the Russian model, and the other way round)."""
+
+    _run = ProcessMeetingJobTest._run
+
+    def setUp(self):
+        ProcessMeetingJobTest.setUp(self)
+        update_settings({"whisper_model": "parakeet-v3", "speech_model_ru": "gigaam-v4", "language_guard": "true"})
+        self.addCleanup(update_settings, {"language_guard": "true"})
+
+    def _job(self, model, chosen, heard):
+        from app.database import update_meeting_fields
+
+        update_meeting_fields(self.mid, model_name=model, language=chosen, language_choice=chosen)
+        used, langs = [], []
+
+        def transcribe(model, wav, dur, progress, cancel, out, gpu=False, leveling=True, offset=0.0):
+            used.append(model)
+            return NEW
+
+        with mock.patch.object(transcriber, "_detect_speech_language", return_value=heard) as detect:
+            m = self._run(transcribe)
+        return used, m, detect
+
+    def test_russian_chosen_english_heard_goes_to_the_main_model(self):
+        for model in ("auto", "gigaam-v4"):  # «Авто» with Russian chosen, and the Russian model chosen by hand
+            used, m, detect = self._job(model, "ru", "other")
+            self.assertEqual(used[-1], "parakeet-v3", model)
+            self.assertTrue(detect.call_args.kwargs.get("sure"))
+            self.assertIn("речь не на русском", m["stage_text"])
+            self.assertEqual(m["language_choice"], "ru")  # the choice stays for the next run
+
+    def test_english_chosen_russian_heard_goes_to_the_russian_model(self):
+        used, m, _detect = self._job("auto", "en", "ru")
+        self.assertEqual(used, ["gigaam-v4"])
+        self.assertIn("выбран язык EN, речь на русском", m["stage_text"])
+
+    def test_a_clear_match_or_no_answer_keeps_the_choice(self):
+        used, m, _d = self._job("auto", "ru", "ru")
+        self.assertEqual(used, ["gigaam-v4"])
+        used, m, _d = self._job("auto", "ru", None)  # silence or music in the first minute
+        self.assertEqual(used, ["gigaam-v4"])
+        self.assertNotIn("речь не на русском", m["stage_text"])
+
+    def test_off_in_the_settings(self):
+        update_settings({"language_guard": "false"})
+        used, _m, detect = self._job("auto", "ru", "other")
+        detect.assert_not_called()
+        self.assertEqual(used, ["gigaam-v4"])
+
+
+@unittest.skipIf(transcriber is None, "app dependencies not installed")
 class AutoModelJobTest(unittest.TestCase):
     """model "auto": the language of the first minute picks the Russian model or the main one."""
 
