@@ -941,16 +941,24 @@ await step('dictionary section', async () => {
   await page.fill('#settings-dict-term', 'Пиксель-Студио');
   await page.fill('#settings-dict-variants', 'пиксель студия');
   await page.fill('#settings-dict-cat', 'Компании');
+  // the word is saved and the list read again (two requests): waited for, not a fixed pause. On the CI runner the
+  // save has taken over 8 s at times (the request finished later in the server log): its answer is waited for
+  const t0 = Date.now();
+  const saved = page.waitForResponse(r => r.url().endsWith('/api/dictionary') && r.request().method() === 'POST',
+    { timeout: 30000 }).then(r => r.status()).catch(() => 'no answer in 30 s');
   await page.click('#settings-dict-add');
-  // the word is saved and the list read again (two requests): waited for, not a fixed pause (a slow runner of CI)
+  const status = await saved;
+  const saveMs = Date.now() - t0;
   await page.waitForFunction(() => [...document.querySelectorAll('#dc-words .dc-row:not(.dc-thead)')]
     .some(x => x.textContent.includes('Пиксель-Студио')), null, { timeout: 8000 }).catch(() => {});
+  if (saveMs > 3000) console.log(`dictionary section: the word was saved in ${saveMs} ms (${status})`);
   const r = await page.evaluate(() => ({
     row: [...document.querySelectorAll('#dc-words .dc-row:not(.dc-thead)')].some(x => x.textContent.includes('Пиксель-Студио') && x.textContent.includes('пиксель студия')),
     group: [...document.querySelectorAll('#dc-words .dc-filters button')].some(b => b.textContent.includes('Компании')),
     used: document.querySelectorAll('#dc-words .dc-row:not(.dc-thead) .dc-used').length > 0,
   }));
   if (!(r.row && r.group && r.used)) {  // what the page holds, for a run that fails on CI only
+    r.save = { status, ms: saveMs };
     r.page = await page.evaluate(() => ({ view: state.appView, terms: (state.dictionary || []).map(d => d.term),
       q: DC.q, group: DC.group, term: document.getElementById('settings-dict-term').value,
       words: document.getElementById('dc-words').textContent.replace(/\s+/g, ' ').slice(0, 200) }));

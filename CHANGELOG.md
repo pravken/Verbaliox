@@ -6,6 +6,21 @@ Betas (`vX.Y.Z-beta.N`) show the sections of their coming version.
 Описание каждой версии берётся отсюда в страницу релиза (раздел с её номером): сначала английский, затем
 русский. Бета-версии (`vX.Y.Z-beta.N`) показывают раздел своей будущей версии.
 
+## 0.9.20 — English
+
+### The right language of the speech
+
+- **A recording in another language than chosen is recognized in the language heard.** With Russian chosen (new
+  recordings take the default language) an English meeting went to the model for Russian and came out as Cyrillic
+  nonsense; Russian speech with English chosen was forced into English. The first minute is now checked by the main
+  model also when the language is chosen by hand; on a clear answer the recording is recognized in the language heard
+  and says so in its state. Silence or music in the first minute, mixed speech and other languages written in
+  Cyrillic keep the choice. Settings → Recognition → «Check the speech language», on by default.
+
+### Security
+
+- transformers 5.25 (CVE-2026-145808) in the program and in the dubbing environment.
+
 ## 0.9.19 — English
 
 A version of reliability: about forty fixes found by a review of the whole program and a check on a PC.
@@ -59,6 +74,21 @@ A version of reliability: about forty fixes found by a review of the whole progr
   sound» opens no screen picker; a refused screen share is no longer called a microphone error.
 - The updater is started once, even if the window is closed right after «Restart now».
 - In the English interface the server's messages are in English, with no «[object Object]».
+
+## 0.9.20
+
+### Правильный язык речи
+
+- **Запись на другом языке, чем выбран, распознаётся на услышанном языке.** При выбранном русском (новые записи
+  берут язык по умолчанию) английская встреча уходила в модель для русского и превращалась в кириллическую кашу;
+  русская речь при выбранном английском принудительно распознавалась как английская. Теперь первая минута
+  проверяется основной моделью и при языке, выбранном вручную; при ясном ответе запись распознаётся на услышанном
+  языке, а в её состоянии это сказано. Тишина или музыка в первой минуте, смешанная речь и другие языки на кириллице
+  оставляют выбор как есть. «Настройки → Распознавание → Проверять язык речи», включено по умолчанию.
+
+### Безопасность
+
+- transformers 5.25 (CVE-2026-145808) в программе и в среде дубляжа.
 
 ## 0.9.19
 
