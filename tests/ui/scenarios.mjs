@@ -950,6 +950,11 @@ await step('dictionary section', async () => {
     group: [...document.querySelectorAll('#dc-words .dc-filters button')].some(b => b.textContent.includes('Компании')),
     used: document.querySelectorAll('#dc-words .dc-row:not(.dc-thead) .dc-used').length > 0,
   }));
+  if (!(r.row && r.group && r.used)) {  // what the page holds, for a run that fails on CI only
+    r.page = await page.evaluate(() => ({ view: state.appView, terms: (state.dictionary || []).map(d => d.term),
+      q: DC.q, group: DC.group, term: document.getElementById('settings-dict-term').value,
+      words: document.getElementById('dc-words').textContent.replace(/\s+/g, ' ').slice(0, 200) }));
+  }
   expect(r.row && r.group && r.used, `the word is not in its group: ${JSON.stringify(r)}`);
   await page.evaluate(() => { const d = state.dictionary.find(x => x.term === 'Пиксель-Студио'); return deleteDictItem(d.id); });
   await page.evaluate(() => { openModal('settings', 'dictionary'); });
